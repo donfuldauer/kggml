@@ -22,6 +22,7 @@ class ArchitectureTest {
         "kggml-whisper" to "com.donfuldauer.kggml.whisper",
         "kggml-llama" to "com.donfuldauer.kggml.llama",
         "kggml-llama-multimodal" to "com.donfuldauer.kggml.llama.multimodal",
+        "kggml-llama-agent" to "com.donfuldauer.kggml.llama.agent",
         "kggml-diffusion" to "com.donfuldauer.kggml.diffusion",
         "kggml-diffusion-tokenizer-t5" to "com.donfuldauer.kggml.diffusion.tokenizer.t5",
         "kggml-diffusion-tokenizer-umt5" to "com.donfuldauer.kggml.diffusion.tokenizer.umt5",

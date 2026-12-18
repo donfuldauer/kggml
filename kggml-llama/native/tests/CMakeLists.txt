@@ -78,6 +78,30 @@ kggml_test_warnings(kggml_llama_mtmd_tests)
 kggml_copy_runtime_dlls(kggml_llama_mtmd_tests)
 gtest_discover_tests(kggml_llama_mtmd_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
 
+# The agent add-on (libkggml_llama_agent, #407): llama.cpp's chat layer, tested with the templates and reply strings of
+# llama.cpp's own tests/test-chat.cpp.
+add_executable(kggml_llama_agent_tests test_agent.cpp tiny_model.cpp)
+target_include_directories(
+    kggml_llama_agent_tests
+    PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/agent ${KGGML_SHARED_INCLUDE_DIR}
+)
+target_link_libraries(
+    kggml_llama_agent_tests
+    PRIVATE kggml::llama_agent kggml::llama GTest::gtest_main Threads::Threads
+)
+target_compile_definitions(
+    kggml_llama_agent_tests
+    PRIVATE
+        KGGML_TEST_TEMPLATES_DIR="${KGGML_LLAMA_SOURCE_DIR}/models/templates"
+        $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
+)
+if(MSVC)
+    target_compile_options(kggml_llama_agent_tests PRIVATE /EHsc /utf-8)
+endif()
+kggml_test_warnings(kggml_llama_agent_tests)
+kggml_copy_runtime_dlls(kggml_llama_agent_tests)
+gtest_discover_tests(kggml_llama_agent_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
+
 # Fuzz targets (GBNF grammars, KV-cache snapshots, libmtmd images): replayed over their seed corpus here, or built for
 # libFuzzer with KGGML_LLAMA_FUZZ=ON (tests/fuzz/CMakeLists.txt).
 add_subdirectory(fuzz)

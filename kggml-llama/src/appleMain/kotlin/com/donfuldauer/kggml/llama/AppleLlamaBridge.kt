@@ -535,6 +535,9 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
             m.role = roles[i]
             m.content = allocArrayOf(if (bytes.isEmpty()) ByteArray(1) else bytes) // the length passed stays bytes.size
             m.content_len = bytes.size.convert()
+            val reasoning = request.reasonings.getOrNull(i)
+            m.reasoning = reasoning?.let { allocArrayOf(if (it.isEmpty()) ByteArray(1) else it) } // NULL: no reasoning
+            m.reasoning_len = (reasoning?.size ?: 0).convert()
         }
         val variables = variablesJson?.let { allocArrayOf(if (it.isEmpty()) ByteArray(1) else it) }
         val length = alloc<size_tVar>()
@@ -542,7 +545,7 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
             templatePtr(template),
             messages,
             contents.size,
-            request.addGenerationPrompt.toInt(),
+            request.generation,
             request.enableThinking,
             variables,
             (variablesJson?.size ?: 0).convert(),

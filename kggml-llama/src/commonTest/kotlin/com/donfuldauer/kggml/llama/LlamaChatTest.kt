@@ -34,7 +34,7 @@ class LlamaChatTest {
     private val rgb = LlamaImage.Rgb(1, 1, ByteArray(3))
     private val marker = FakeLlamaBridge.MARKER
 
-    private suspend fun LlamaEngine.chatEvents(
+    private suspend fun LlamaEngine.collectChat(
         messages: List<ChatMessage>,
         options: GenerationOptions = GenerationOptions.GREEDY,
         chatOptions: ChatOptions = ChatOptions.DEFAULT,
@@ -83,7 +83,7 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("hey"))
         openTestEngine(bridge).use { engine ->
             assertEquals(FakeLlamaBridge.FAKE_TEMPLATE, engine.chatTemplate)
-            val events = engine.chatEvents(listOf(ChatMessage.system("Be brief."), ChatMessage.user("Hi")))
+            val events = engine.collectChat(listOf(ChatMessage.system("Be brief."), ChatMessage.user("Hi")))
             assertEquals("hey", events.text())
             assertEquals(TokenEvent.Completed(3, StopReason.END_OF_GENERATION), events.last())
             val apply = bridge.applies.items.single()
@@ -174,14 +174,13 @@ class LlamaChatTest {
         openTestEngine(bridge).use { engine ->
             val cases = mapOf(
                 emptyList<ChatMessage>() to "must not be empty",
-                listOf(ChatMessage.user("q"), ChatMessage.assistant("a")) to "last message",
                 listOf(ChatMessage.system("only")) to "last message",
                 listOf(ChatMessage.user("q"), ChatMessage.system("late"), ChatMessage.user("q2")) to "system messages must come first",
                 listOf(ChatMessage.user("$marker no image")) to "1 media marker(s) for 0 media item(s)",
                 listOf(ChatMessage.user("$marker$marker", listOf(image))) to "2 media marker(s) for 1 media item(s)",
             )
             for ((messages, expected) in cases) {
-                val error = engine.chatEvents(messages).invalidInput()
+                val error = engine.collectChat(messages).invalidInput()
                 assertTrue(expected in error.message.orEmpty(), "${error.message} should mention '$expected'")
             }
             assertTrue(bridge.samplers.items.isEmpty(), "no generation started")
@@ -199,7 +198,7 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"), chatTemplate = null)
         openTestEngine(bridge).use { engine ->
             assertNull(engine.chatTemplate)
-            val error = engine.chatEvents(listOf(ChatMessage.user("Hi"))).invalidInput()
+            val error = engine.collectChat(listOf(ChatMessage.user("Hi"))).invalidInput()
             assertTrue("ChatTemplate.Builtin(\"chatml\")" in error.message.orEmpty(), error.message)
             assertTrue("ChatTemplate.Jinja" in error.message.orEmpty(), error.message)
             assertTrue(bridge.templateInits.items.isEmpty())
@@ -220,7 +219,7 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))
         openTestEngine(bridge).use { engine ->
             val messages = listOf(ChatMessage.user("Hi"))
-            val parse = engine.chatEvents(messages, chatOptions = ChatOptions(ChatTemplate.Jinja("x {% bad"))).invalidInput()
+            val parse = engine.collectChat(messages, chatOptions = ChatOptions(ChatTemplate.Jinja("x {% bad"))).invalidInput()
             assertTrue("line 1, column 3" in parse.message.orEmpty(), parse.message)
             assertTrue("kggml_llama_chat_template_init" in parse.message.orEmpty(), parse.message)
 
@@ -256,10 +255,8 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256)
         openTestEngine(bridge).use { engine ->
             assertEquals("<system>s</system>", engine.formatChat(listOf(ChatMessage.system("s")), addGenerationPrompt = false))
-            assertEquals(
-                "<user>q</user><assistant>a</assistant><assistant>",
-                engine.formatChat(listOf(ChatMessage.user("q"), ChatMessage.assistant("a"))),
-            )
+            // A final assistant message is continued (#407).
+            assertEquals("<user>q</user><assistant>a", engine.formatChat(listOf(ChatMessage.user("q"), ChatMessage.assistant("a"))))
             assertFailsWith<InvalidInputException> { engine.formatChat(emptyList()) }
             assertFailsWith<InvalidInputException> { engine.formatChat(listOf(ChatMessage.user("q"), ChatMessage.system("s"))) }
             assertEquals(0, engine.sessionTokenCount, "formatting never touches the session")
@@ -412,9 +409,9 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))
         openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
             bridge.renderOrder = { it.drop(1) }
-            assertTrue("dropped media item 0" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertTrue("dropped media item 0" in engine.collectChat(messages).invalidInput().message.orEmpty())
             bridge.renderOrder = { it + it.last() }
-            assertTrue("media item 1 more than once" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertTrue("media item 1 more than once" in engine.collectChat(messages).invalidInput().message.orEmpty())
             assertFailsWith<InvalidInputException> { engine.formatChat(messages) }
             assertTrue(bridge.tokenizes.items.isEmpty(), "nothing reaches libmtmd")
             bridge.renderOrder = { it }
@@ -442,12 +439,12 @@ class LlamaChatTest {
         val messages = listOf(ChatMessage.user("look", listOf(image)))
         val noProjector = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))
         openTestEngine(noProjector).use { engine ->
-            assertTrue("projectorPath" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertTrue("projectorPath" in engine.collectChat(messages).invalidInput().message.orEmpty())
             assertEquals("k", engine.chatText(listOf(ChatMessage.user("text only"))).text)
         }
         val blind = FakeLlamaBridge(contextSize = 256, projectorVision = false)
         openTestEngine(blind, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
-            engine.chatEvents(messages).invalidInput()
+            engine.collectChat(messages).invalidInput()
             assertTrue(blind.tokenizes.items.isEmpty())
         }
     }

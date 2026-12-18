@@ -4,17 +4,41 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import kotlin.random.Random
 
-/** What [ChatTemplateCache.render] renders: the conversation, its template options and the message-list rules. */
+/**
+ * What [ChatTemplateCache.render] renders: the conversation, its template options and the message-list rules. With
+ * [addGenerationPrompt] a final ASSISTANT message is continued (#407) instead of followed by a new assistant turn.
+ */
 internal class ChatRenderRequest(
     val messages: List<ChatMessage>,
     val chatOptions: ChatOptions,
     val addGenerationPrompt: Boolean,
-    /** [LlamaEngine.chat] requires a final USER message; [LlamaEngine.formatChat] does not. */
+    /** [LlamaEngine.chat] requires a final USER message or an ASSISTANT message to continue; [LlamaEngine.formatChat] does not. */
     val requireUserLast: Boolean,
-)
+    /**
+     * Whether the reply will be parsed ([LlamaEngine.chatEvents] with [ChatReasoning.PARSE] / [ChatReasoning.HIDE]): a
+     * Jinja template (the model's or [ChatTemplate.Jinja]) is then rendered by the agent add-on, which also prepares the
+     * parser of the reply ([ChatTemplateCache.takeSession]). Every rendering of one chat uses the same renderer, so the
+     * prompt cache and the context shift's turn alignment compare like with like.
+     */
+    val parse: Boolean = false,
+) {
+    /** Whether the rendering continues the final ASSISTANT message. */
+    val continues: Boolean get() = addGenerationPrompt && messages.lastOrNull()?.role == ChatRole.ASSISTANT
+
+    /** The `KGGML_LLAMA_CHAT_GENERATION_*` value of this request. */
+    val generation: Int
+        get() = when {
+            continues -> LlamaChatAbi.GENERATION_CONTINUE
+            addGenerationPrompt -> LlamaChatAbi.GENERATION_PROMPT
+            else -> LlamaChatAbi.GENERATION_NONE
+        }
+}
 
 /** A conversation rendered by its chat template, with every media item of the conversation in order. */
 internal class RenderedChat(val text: String, val media: List<LlamaMedia>)
+
+/** The agent add-on's parsed templates of one [ChatTemplate] ([ChatTemplateCache]'s second set of slots). */
+private class AgentTemplates(val key: ChatTemplate, val handle: Long)
 
 /**
  * The parsed chat templates of one [LlamaEngine]'s model: the model's own ([ChatTemplate.Model]) and the most recently
@@ -26,6 +50,13 @@ internal class ChatTemplateCache {
     private var modelHandle: Long = 0L
     private var overrideHandle: Long = 0L
     private var overrideKey: ChatTemplate? = null
+
+    /** The agent add-on's templates: the model's own and the last override, as for the engine's own above. */
+    private var agentModel: AgentTemplates? = null
+    private var agentOverride: AgentTemplates? = null
+
+    /** The parser session of the last rendering with [ChatRenderRequest.parse], until [takeSession] takes it. */
+    private var pendingSession: Long = 0L
 
     /**
      * Validates the messages of [request] and renders them for [model] ([modelHasTemplate]: whether its GGUF has a
@@ -52,7 +83,8 @@ internal class ChatTemplateCache {
         val raw = RawChatRequest(
             roles = IntArray(messages.size) { messages[it].role.abiValue() },
             contents = Array(messages.size) { (rendered ?: contents)[it].encodeToByteArray() },
-            addGenerationPrompt = request.addGenerationPrompt,
+            reasonings = Array(messages.size) { messages[it].reasoning?.encodeToByteArray() },
+            generation = request.generation,
             enableThinking = when (options.enableThinking) {
                 null -> -1
                 false -> 0
@@ -60,20 +92,88 @@ internal class ChatTemplateCache {
             },
             variablesJson = options.templateVariablesJson?.encodeToByteArray(),
         )
-        val template = handle(bridge, model, modelHasTemplate, options.template)
-        val result = bridge.chatTemplateApply(template, raw)
-        bridge.check(result.status, "kggml_llama_chat_template_apply")
-        val text = result.bytes.decodeToString()
+        val text = if (request.parse && options.template !is ChatTemplate.Builtin) {
+            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw)
+        } else {
+            discardSession(bridge) // a builtin format is not parsed: no session
+            val template = handle(bridge, model, modelHasTemplate, options.template)
+            val result = bridge.chatTemplateApply(template, raw)
+            bridge.check(result.status, "kggml_llama_chat_template_apply")
+            result.bytes.decodeToString()
+        }
         return placeholders?.restore(text, media, marker) ?: RenderedChat(text, media)
     }
 
-    /** Frees every parsed template. Idempotent. */
+    /**
+     * Takes the parser session of the last rendering with [ChatRenderRequest.parse] (the prompt about to be generated
+     * from): the caller frees it with [LlamaAgentBridge.sessionFree]. 0 when that rendering used a builtin format.
+     */
+    fun takeSession(): Long = pendingSession.also { pendingSession = 0L }
+
+    /** Frees the session of the last rendering, if [takeSession] did not take it. */
+    fun discardSession(bridge: NativeLlamaBridge) {
+        if (pendingSession != 0L) bridge.agent()?.sessionFree(pendingSession)
+        pendingSession = 0L
+    }
+
+    /** Frees every parsed template and the pending session. Idempotent. */
     fun free(bridge: NativeLlamaBridge) {
+        discardSession(bridge)
+        val agent = bridge.agent()
+        agentOverride?.let { agent?.templatesFree(it.handle) }
+        agentModel?.let { agent?.templatesFree(it.handle) }
+        agentOverride = null
+        agentModel = null
         if (overrideHandle != 0L) bridge.chatTemplateFree(overrideHandle)
         if (modelHandle != 0L) bridge.chatTemplateFree(modelHandle)
         overrideHandle = 0L
         overrideKey = null
         modelHandle = 0L
+    }
+
+    /** Renders [raw] with the agent add-on's templates for [template]; the session becomes the pending one. */
+    private fun renderWithAgent(
+        bridge: NativeLlamaBridge,
+        model: Long,
+        modelHasTemplate: Boolean,
+        template: ChatTemplate,
+        raw: RawChatRequest,
+    ): String {
+        val agent = bridge.requireAgent()
+        val templates = agentHandle(bridge, agent, model, modelHasTemplate, template)
+        val request = LlamaAgentRequest(raw.roles, raw.contents, raw.reasonings, raw.generation, raw.enableThinking, raw.variablesJson)
+        val created = agent.sessionInit(templates, request)
+        bridge.check(created.status, "kggml_llama_agent_session_init")
+        discardSession(bridge)
+        pendingSession = created.handle
+        val prompt = agent.sessionPrompt(created.handle)
+            ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_prompt")
+        return prompt.decodeToString()
+    }
+
+    /** The agent add-on's templates for [template], created on first use. */
+    private fun agentHandle(
+        bridge: NativeLlamaBridge,
+        agent: LlamaAgentBridge,
+        model: Long,
+        modelHasTemplate: Boolean,
+        template: ChatTemplate,
+    ): Long {
+        val isModel = template == ChatTemplate.Model
+        (if (isModel) agentModel else agentOverride)?.takeIf { it.key == template }?.let { return it.handle }
+        if (isModel && !modelHasTemplate) throw InvalidInputException(NO_TEMPLATE)
+        val source = (template as? ChatTemplate.Jinja)?.source?.encodeToByteArray()
+        val created = agent.templatesInit(model, source)
+        bridge.check(created.status, "kggml_llama_agent_templates_init")
+        val entry = AgentTemplates(template, created.handle)
+        if (isModel) {
+            agentModel = entry
+        } else {
+            // Parsed before the slot changes: a template that fails to parse leaves the previous override in place.
+            agentOverride?.let { agent.templatesFree(it.handle) }
+            agentOverride = entry
+        }
+        return entry.handle
     }
 
     /** The parsed template for [template], created on first use. */
@@ -114,16 +214,16 @@ internal class ChatTemplateCache {
 }
 
 /**
- * The first message-list rule [messages] break, or `null`: not empty, a final USER message ([requireUserLast]), and
- * SYSTEM messages only before the first other message.
+ * The first message-list rule [messages] break, or `null`: not empty, a final USER message or an ASSISTANT message to
+ * continue ([requireUserLast]), and SYSTEM messages only before the first other message.
  */
 internal fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boolean): String? {
     val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
     val late = if (firstOther < 0) null else (firstOther until messages.size).firstOrNull { messages[it].role == ChatRole.SYSTEM }
     return when {
         messages.isEmpty() -> "messages must not be empty"
-        requireUserLast && messages.last().role != ChatRole.USER ->
-            "the last message must be a USER message, was ${messages.last().role}"
+        requireUserLast && messages.last().role == ChatRole.SYSTEM ->
+            "the last message must be a USER message, or an ASSISTANT message to continue, was ${messages.last().role}"
         late != null -> "SYSTEM message $late follows a non-system message; system messages must come first"
         else -> null
     }

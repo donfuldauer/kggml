@@ -1,0 +1,14 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-llama-agent>
+final object com.donfuldauer.kggml.llama.agent/LlamaAgent { // com.donfuldauer.kggml.llama.agent/LlamaAgent|null[0]
+    final val isInstalled // com.donfuldauer.kggml.llama.agent/LlamaAgent.isInstalled|{}isInstalled[0]
+        final fun <get-isInstalled>(): kotlin/Boolean // com.donfuldauer.kggml.llama.agent/LlamaAgent.isInstalled.<get-isInstalled>|<get-isInstalled>(){}[0]
+
+    final fun install() // com.donfuldauer.kggml.llama.agent/LlamaAgent.install|install(){}[0]
+}

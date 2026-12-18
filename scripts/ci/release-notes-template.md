@@ -26,6 +26,7 @@ dependencies {
     implementation("com.donfuldauer:kggml-whisper")        // speech-to-text (whisper.cpp)
     implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings (llama.cpp)
     implementation("com.donfuldauer:kggml-llama-multimodal") // optional: image input for vision models (libmtmd)
+    implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer
     implementation("com.donfuldauer:kggml-diffusion")      // text-to-image (stable-diffusion.cpp)
     implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: T5 vocabulary (SD3, FLUX.1, Chroma)
     implementation("com.donfuldauer:kggml-upscaler")       // optional: ESRGAN image upscaling, no diffusion model needed
@@ -50,6 +51,7 @@ dependencies {
 | `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, Core ML encoder on iOS and macOS Kotlin/Native, iOS CPU-only background safety) |
 | `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings) |
 | `com.donfuldauer:kggml-llama-multimodal` | Optional, experimental add-on: `libmtmd` for in-memory image input to vision-language models (`LlamaMultimodal.install()`) |
+| `com.donfuldauer:kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, separating a reasoning model's chain of thought from its answer (`LlamaAgent.install()`) |
 | `com.donfuldauer:kggml-diffusion` | `DiffusionEngine` (SD 1.x / 2.x / XL / Flux / SD 3.5 image generation with step progress and cancellation) |
 | `com.donfuldauer:kggml-diffusion-tokenizer-t5` | Optional, experimental: the T5 tokenizer vocabulary of SD3 / 3.5, FLUX.1, Chroma and Anima (`T5Tokenizer.install()`; SD 1.x / 2.x / XL need no tokenizer add-on) |
 | `com.donfuldauer:kggml-diffusion-tokenizer-umt5` | Optional, experimental: the UMT5 tokenizer vocabulary of Wan 2.1 / 2.2 (`Umt5Tokenizer.install()`) |

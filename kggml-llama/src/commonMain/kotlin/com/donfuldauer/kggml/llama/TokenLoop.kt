@@ -4,10 +4,22 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
-import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+
+/**
+ * Receives the events of one generation on the engine thread ([LlamaEngine.generate] and [LlamaEngine.chat]: the flow's
+ * channel; [LlamaEngine.chatEvents]: the reply parser in front of it). [send] may suspend; while it does, the engine thread
+ * is free and the engine may be closed.
+ */
+internal fun interface TokenSink {
+    /** Delivers [event]. */
+    suspend fun send(event: TokenEvent)
+
+    /** Releases what the sink holds natively, on the engine thread once the generation ended. */
+    fun release() {}
+}
 
 /** What a [TokenLoop] reads and changes of its [LlamaEngine]; engine thread only. */
 internal interface TokenLoopHost {
@@ -80,7 +92,7 @@ internal class TokenLoop(
      * [held] token (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every token emitted
      * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed.
      */
-    suspend fun run(out: ProducerScope<TokenEvent>) {
+    suspend fun run(out: TokenSink) {
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -98,12 +110,12 @@ internal class TokenLoop(
     }
 
     /** Sends the [held] token, if any, with the decoder's incomplete bytes flushed into its text (U+FFFD). */
-    private suspend fun sendHeld(out: ProducerScope<TokenEvent>) {
+    private suspend fun sendHeld(out: TokenSink) {
         held?.let { send(out, it.copy(text = it.text + decoder.flush())) }
     }
 
     /** Takes, emits and commits one token; returns the reason to stop, if any. */
-    private suspend fun produce(out: ProducerScope<TokenEvent>): StopReason? {
+    private suspend fun produce(out: TokenSink): StopReason? {
         val token = takeToken() ?: return StopReason.CONTEXT_FULL
         val inCache = stepIndex in 0 until queued - 1
         val stop = if (bridge.tokenIsEog(host.model, token)) StopReason.END_OF_GENERATION else emit(out, token)
@@ -119,7 +131,7 @@ internal class TokenLoop(
      * Sends [token] (after the [held] one; holds it instead while its piece leaves bytes in the decoder); returns
      * [StopReason.STOP_SEQUENCE] when it completes a stop sequence.
      */
-    private suspend fun emit(out: ProducerScope<TokenEvent>, token: Int): StopReason? {
+    private suspend fun emit(out: TokenSink, token: Int): StopReason? {
         val pieceText = decoder.decode(bridge.piece(host.model, token, options.renderSpecialTokens))
         val event = TokenEvent.Token(
             produced,
@@ -134,7 +146,7 @@ internal class TokenLoop(
     }
 
     /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
-    private suspend fun send(out: ProducerScope<TokenEvent>, event: TokenEvent.Token) {
+    private suspend fun send(out: TokenSink, event: TokenEvent.Token) {
         held = null
         out.send(event)
         // While `send` was suspended the engine thread was free: close() may have released every native handle.

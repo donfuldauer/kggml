@@ -39,6 +39,7 @@ kggml-runtime-opencl = { module = "com.donfuldauer:kggml-runtime-opencl" }
 kggml-whisper = { module = "com.donfuldauer:kggml-whisper" }
 kggml-llama = { module = "com.donfuldauer:kggml-llama" }
 kggml-llama-multimodal = { module = "com.donfuldauer:kggml-llama-multimodal" }
+kggml-llama-agent = { module = "com.donfuldauer:kggml-llama-agent" }
 kggml-diffusion = { module = "com.donfuldauer:kggml-diffusion" }
 kggml-diffusion-tokenizer-t5 = { module = "com.donfuldauer:kggml-diffusion-tokenizer-t5" }
 kggml-diffusion-tokenizer-umt5 = { module = "com.donfuldauer:kggml-diffusion-tokenizer-umt5" }

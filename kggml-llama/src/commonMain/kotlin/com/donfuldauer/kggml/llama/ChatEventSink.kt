@@ -1,0 +1,90 @@
+package com.donfuldauer.kggml.llama
+
+import com.donfuldauer.kggml.core.TokenEvent
+
+/**
+ * Turns the [TokenEvent]s of one [LlamaEngine.chatEvents] generation into [ChatEvent]s (#407), on the engine thread.
+ *
+ * With a parser session (the agent add-on rendered the prompt, [ChatTemplateCache.takeSession]) every token id is fed to
+ * llama.cpp's chat parser, which detokenizes it itself (the template's preserved tokens as their text, as llama-server
+ * does) and returns the new reasoning and content bytes; without one ([ChatReasoning.RAW], or a builtin format) the
+ * token texts are the content. Every native call of an event happens before its first suspension: while [out] is
+ * suspended the engine may be closed (the token loop checks that after each event).
+ *
+ * @param takeSession the session of the rendered prompt; called once, at the first event.
+ * @param prefill the content of the continued ASSISTANT message, `""` when the reply starts a new turn: the start of the
+ *   raw reply's content (a parsed message includes it already).
+ */
+internal class ChatEventSink(
+    private val bridge: NativeLlamaBridge,
+    private val mode: ChatReasoning,
+    private val prefill: String,
+    private val takeSession: () -> Long,
+    private val out: suspend (ChatEvent) -> Unit,
+) : TokenSink {
+    private var session = 0L
+    private var started = false
+    private val raw = StringBuilder()
+    private val one = IntArray(1)
+
+    override suspend fun send(event: TokenEvent) {
+        when (event) {
+            is TokenEvent.Token -> token(event)
+            is TokenEvent.Completed -> completed(event)
+            is TokenEvent.Error -> out(ChatEvent.Error(event.exception))
+        }
+    }
+
+    /** Frees the parser session (engine thread, once the generation ended). */
+    override fun release() {
+        if (session != 0L) bridge.agent()?.sessionFree(session)
+        session = 0L
+    }
+
+    private fun start() {
+        if (started) return
+        started = true
+        if (mode != ChatReasoning.RAW) session = takeSession()
+    }
+
+    private suspend fun token(event: TokenEvent.Token) {
+        start()
+        if (session == 0L) {
+            raw.append(event.text)
+            if (event.text.isNotEmpty()) out(ChatEvent.ContentDelta(event.text))
+            return
+        }
+        one[0] = event.tokenId
+        val fed = bridge.requireAgent().sessionFeed(session, one, 1, final = false)
+        bridge.check(fed.status, "kggml_llama_agent_session_feed")
+        emit(fed)
+    }
+
+    private suspend fun completed(event: TokenEvent.Completed) {
+        start()
+        val message = if (session == 0L) {
+            ChatMessage.assistant(prefill + raw.toString())
+        } else {
+            val agent = bridge.requireAgent()
+            val fed = agent.sessionFeed(session, one, 0, final = true)
+            bridge.check(fed.status, "kggml_llama_agent_session_feed")
+            val reasoning = agent.sessionMessage(session, LlamaAgentBridge.PART_REASONING)
+                ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_message")
+            val content = agent.sessionMessage(session, LlamaAgentBridge.PART_CONTENT)
+                ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_message")
+            // Every native call is done: only now may the deltas suspend.
+            emit(fed)
+            val thoughts = reasoning.decodeToString().takeIf { it.isNotEmpty() && mode == ChatReasoning.PARSE }
+            ChatMessage.assistant(content.decodeToString(), thoughts)
+        }
+        out(ChatEvent.Completed(ChatReply(message, event.stopReason, event.tokenCount)))
+    }
+
+    /** Sends the deltas of [fed]: reasoning first (dropped by [ChatReasoning.HIDE]), then content. */
+    private suspend fun emit(fed: LlamaAgentFeed) {
+        val reasoning = fed.reasoning?.decodeToString().orEmpty()
+        val content = fed.content?.decodeToString().orEmpty()
+        if (reasoning.isNotEmpty() && mode == ChatReasoning.PARSE) out(ChatEvent.ReasoningDelta(reasoning))
+        if (content.isNotEmpty()) out(ChatEvent.ContentDelta(content))
+    }
+}

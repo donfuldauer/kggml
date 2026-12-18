@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -138,6 +139,12 @@ object LlmChatTags {
 
     fun panel(panel: LlmPanel) = "llm-tab-${panel.name.lowercase()}"
     fun message(index: Int) = "chat-msg-$index"
+
+    /** The collapsible thinking block of a message ([message] index), or of the reply streaming in ([STREAMING]). */
+    fun reasoning(owner: String) = "$owner-reasoning"
+
+    /** The toggle of a [reasoning] block. */
+    fun reasoningToggle(owner: String) = "$owner-reasoning-toggle"
     fun snapshotRestore(id: Int) = "snapshot-$id-restore"
     fun snapshotDelete(id: Int) = "snapshot-$id-delete"
     fun snapshot(id: Int) = "snapshot-$id"
@@ -417,7 +424,9 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text("Assistant (streaming)", style = MaterialTheme.typography.labelSmall)
-                Text(text.ifEmpty { "…" }, fontStyle = FontStyle.Italic)
+                // Open while the model is still thinking, so the thinking is visible as it streams.
+                state.streamingReasoning?.let { ReasoningBlock(it, LlmChatTags.STREAMING, initiallyExpanded = text.isEmpty()) }
+                if (text.isNotEmpty() || state.streamingReasoning == null) Text(text.ifEmpty { "…" }, fontStyle = FontStyle.Italic)
             }
         }
     }
@@ -480,7 +489,25 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
                 val durationMs = CaptureFormat(clip.sampleRate, clip.channels).durationMs(clip.samples.size)
                 Text(audioClipLabel(durationMs), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
             }
+            message.reasoning?.takeIf { it.isNotBlank() }?.let { ReasoningBlock(it, tag, initiallyExpanded = false) }
             if (message.content.isNotBlank()) Text(message.content.trim())
+        }
+    }
+}
+
+/**
+ * A reasoning model's thinking (#407): a "Thinking" toggle and, when expanded, the text in a smaller italic style, so a
+ * long chain of thought does not bury the answer.
+ */
+@Composable
+private fun ReasoningBlock(reasoning: String, owner: String, initiallyExpanded: Boolean) {
+    var expanded by rememberSaveable(owner) { mutableStateOf(initiallyExpanded) }
+    Column(Modifier.fillMaxWidth().testTag(LlmChatTags.reasoning(owner))) {
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag(LlmChatTags.reasoningToggle(owner))) {
+            Text(if (expanded) "Thinking ▾" else "Thinking ▸", style = MaterialTheme.typography.labelSmall)
+        }
+        if (expanded) {
+            Text(reasoning.trim(), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
         }
     }
 }

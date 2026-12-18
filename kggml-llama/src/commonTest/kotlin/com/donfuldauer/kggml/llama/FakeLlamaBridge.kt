@@ -52,6 +52,8 @@ internal data class ApplyCall(
     val addGenerationPrompt: Boolean,
     val enableThinking: Int,
     val variablesJson: String?,
+    val generation: Int = LlamaChatAbi.GENERATION_PROMPT,
+    val reasonings: List<String?> = emptyList(),
 )
 
 internal data class ScoreCall(
@@ -224,13 +226,13 @@ internal class FakeLlamaBridge(
 
     fun kvLength(context: Long): Int = kv[context] ?: 0
 
-    private fun alloc(kind: String): Long {
+    fun alloc(kind: String): Long {
         val h = nextHandle.addAndFetch(1).toLong()
         liveRef.update { it + (h to kind) }
         return h
     }
 
-    private fun release(h: Long, kind: String) {
+    fun release(h: Long, kind: String) {
         if (h == 0L) return
         val m = liveRef.load()
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
@@ -244,7 +246,7 @@ internal class FakeLlamaBridge(
         frees.add(kind)
     }
 
-    private fun checkLive(h: Long, kind: String) = check(live[h] == kind) { "$kind $h is not live" }
+    fun checkLive(h: Long, kind: String) = check(live[h] == kind) { "$kind $h is not live" }
 
     override fun moduleVersion(): String = "1.0.0"
     override fun upstreamVersion(): String = "b12816"
@@ -600,6 +602,11 @@ internal class FakeLlamaBridge(
 
     override fun mtmdAvailable(): Boolean = multimodalInstalled
 
+    /** The agent add-on (#407), `null` when it counts as not installed. */
+    var agentBridge: LlamaAgentBridge? = null
+
+    override fun agent(): LlamaAgentBridge? = agentBridge
+
     // The add-on keeps its own last error natively; the fake shares one message for both.
     override fun mtmdLastError(): String = lastErrorText
 
@@ -745,7 +752,19 @@ internal class FakeLlamaBridge(
         val roles = request.roles
         val texts = request.contents.map { it.decodeToString() }
         val variables = request.variablesJson?.decodeToString()
-        applies.add(ApplyCall(template, roles.toList(), texts, request.addGenerationPrompt, request.enableThinking, variables))
+        val reasonings = request.reasonings.map { it?.decodeToString() }
+        applies.add(
+            ApplyCall(
+                template,
+                roles.toList(),
+                texts,
+                request.addGenerationPrompt,
+                request.enableThinking,
+                variables,
+                request.generation,
+                reasonings,
+            ),
+        )
         if (variables != null && !variables.trim().startsWith("{")) {
             lastErrorText = "template variables must be a JSON object"
             return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
@@ -754,14 +773,22 @@ internal class FakeLlamaBridge(
             lastErrorText = applyError
             return RawBytesResult(applyStatus)
         }
+        val continues = request.generation == LlamaChatAbi.GENERATION_CONTINUE
+        if (continues && (roles.lastOrNull() != LlamaChatAbi.ROLE_ASSISTANT || reasonings.last() != null)) {
+            lastErrorText = "continuing a message needs a final assistant message without reasoning"
+            return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
+        }
         val rendered = buildString {
             append(templatePrefixes.getValue(template))
-            val parts = roles.indices.map { i ->
+            val head = if (continues) roles.size - 1 else roles.size
+            val parts = (0 until head).map { i ->
                 val name = ROLE_NAMES.getValue(roles[i])
-                "<$name>${texts[i]}</$name>"
+                val thoughts = reasonings[i]?.let { "<think>$it</think>" }.orEmpty()
+                "<$name>$thoughts${texts[i]}</$name>"
             }
             renderOrder(parts).forEach { append(it) }
             if (request.addGenerationPrompt) append("<assistant>")
+            if (continues) append(texts.last())
         }
         return RawBytesResult(LlamaStatus.OK, rendered.encodeToByteArray())
     }

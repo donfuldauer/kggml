@@ -68,9 +68,9 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   uses that builtin format. A model **without** a template is an error, not a silent ChatML guess: a wrong format makes
   small models ramble without ever ending their turn. Pass `ChatTemplate.Builtin("chatml")` (or the right format) when
   you know it.
-- **Messages.** The list must not be empty and must end with a `USER` message; `SYSTEM` messages are only allowed at
-  the start. A template without a system role (e.g. Gemma 2) gets the system text merged into the first user message,
-  as `llama-server` does. Continuing a partial assistant message ("prefill") is not supported.
+- **Messages.** The list must not be empty and must end with a `USER` message, or with an `ASSISTANT` message, which is
+  continued (see "Reasoning and prefill"); `SYSTEM` messages are only allowed at the start. A template without a system
+  role (e.g. Gemma 2) gets the system text merged into the first user message, as `llama-server` does.
 - **Prefix reuse.** The rendered prompt reuses the longest common token prefix with the session
   (`GenerationOptions.reusePromptCache`). The reply's end-of-turn token is never decoded, so after appending the reply
   as `ASSISTANT` and a new `USER` message, normally only the end-of-turn marker and the new turn are evaluated. Reuse
@@ -85,7 +85,8 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   `LlamaEngine.MEDIA_MARKER` per image in the text, or none (one marker per image is then prepended). A conversation
   with images starts a new session like `generate` with images, so every turn re-encodes its images.
 - **Thinking and template variables.** `ChatOptions.enableThinking` sets the template variable `enable_thinking`
-  (Qwen3, SmolLM3, ...; `null` keeps the template's default). `ChatOptions.templateVariablesJson` is a JSON object
+  for Qwen3, SmolLM3, ... (`null` keeps the template's default; to split the thinking from the answer, see "Reasoning
+  and prefill"). `ChatOptions.templateVariablesJson` is a JSON object
   whose keys become template variables (`llama-server`'s `chat_template_kwargs`), e.g. `{"date_string":"26 Jul 2024"}`
   for Llama 3.x. Builtin formats ignore both.
 - **Stopping.** Generation stops on the vocabulary's end-of-generation tokens (`<|im_end|>`, `<|eot_id|>`,
@@ -106,6 +107,42 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   untrusted text that could contain such markers, or strip them first.
 - `formatChat(messages, chatOptions, addGenerationPrompt)` returns the prompt `chat` would evaluate (leading BOS text
   removed when the vocabulary adds it), for logging or for building prompts by hand.
+
+## Reasoning and prefill
+
+Experimental (`@OptIn(ExperimentalKggmlApi::class)`, #407).
+
+**Reasoning.** Reasoning models write their chain of thought before the answer, each family in its own format:
+`<think>...</think>` (Qwen3, the DeepSeek-R1 distills, SmolLM3, GLM), gpt-oss's `analysis` / `final` channels, and
+others. `chatEvents` (and `chatReply`, which returns the `ChatReply` of its `ChatEvent.Completed`) separates them as
+`llama-server` does: it renders the conversation with llama.cpp's chat layer, which reads the template to find the
+model's format (llama.cpp's dedicated handlers, or the analysis that renders the template with test messages), and
+parses the reply as it streams:
+
+- `ChatEvent.ReasoningDelta` / `ContentDelta`: the new reasoning / answer text, never retracted and never split inside
+  a UTF-8 character; a marker split across tokens is held back until it is complete.
+- `ChatEvent.Completed(reply)`: `reply.message` is the parsed assistant message (`reasoning` and `content`), ready to
+  append to the conversation. The template renders an earlier turn's reasoning as `reasoning_content`, which is what
+  the model expects (Qwen3 drops it from older turns, gpt-oss keeps the analysis of the current one). A reply cut off
+  inside its markers (`maxTokens`, a full context) keeps what had been parsed.
+- `ChatOptions.reasoning`: `PARSE` (default), `HIDE` (no `ReasoningDelta`, `reply.message.reasoning` `null`) or `RAW`
+  (the reply unparsed, as `ContentDelta`s, rendered by the engine's own renderer as `chat` does).
+
+`PARSE` and `HIDE` need the add-on [`kggml-llama-agent`](../kggml-llama-agent/README.md): add
+`com.donfuldauer:kggml-llama-agent` and call `LlamaAgent.install()` once; without it they fail with an
+`InvalidInputException` that names it. A template whose format the parser does not know (it has no reasoning markers
+llama.cpp can find) is parsed as content only. Builtin templates (`ChatTemplate.Builtin`) are never parsed. `chat`
+and `chatText` are unchanged: they stream `TokenEvent`s of the raw reply and never need the add-on. The prompt cache,
+prefix reuse and context shifting work as for `chat`; a context shift re-renders the kept turns with the same renderer.
+
+**Prefill.** A conversation that ends with an `ASSISTANT` message continues it instead of opening a new turn
+(`continue_final_message`, as in Hugging Face `transformers` and `llama-server`): use it to start the answer the way
+you want ("`{"`", "Sure, here is"). `chat`, `chatText` and `formatChat` continue the message's content with the
+engine's renderer, which cannot continue inside a reasoning block: a final assistant message with `reasoning` fails
+there with an `InvalidInputException`. `chatEvents` with the add-on continues the reasoning too (an assistant message
+with reasoning and empty content continues the reasoning). A template that cannot continue a message (one whose
+rendering of the message cannot be cut after its text) fails with `InvalidInputException`. The prefill is not part of
+the deltas; `reply.message` holds the whole message, prefill included.
 
 ## Sampling
 
@@ -516,3 +553,10 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     all three answers must reflect what was said. In the showcase's LLM chat, record a question with "Attach audio" and
     send it: the reply must answer it. Cancel a prompt with a 90 s clip: it must stop within one 30 s chunk's encode
     time. The app's cache / temp directories must gain no files.
+13. Reasoning and prefill (#407): with `kggml-llama-agent` installed, chat with Qwen3-0.6B Q8_0 (`enableThinking`
+    default), DeepSeek-R1-Distill-Qwen-1.5B Q4_K_M and gpt-oss-20b MXFP4 (desktop only) on desktop, an iPhone and
+    Android through `chatEvents`: the thinking must arrive as `ReasoningDelta`s and the answer as `ContentDelta`s with
+    no `<think>` / channel markers in either, and `ChatReasoning.HIDE` must stream the answer alone. In the showcase's
+    LLM chat the reply must show a collapsed "Thinking" block above the answer that expands on tap. Send the reply
+    back in a follow-up turn: the model must answer coherently. Prefill: end a conversation with
+    `ChatMessage.assistant("{\"name\":")` and a JSON request: the reply must continue the object.
