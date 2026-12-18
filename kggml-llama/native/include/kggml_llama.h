@@ -719,8 +719,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_step(kggml_llama_speculativ
  * ignore it.
  */
 typedef struct kggml_llama_chat_message {
-    int32_t role;           /* KGGML_LLAMA_CHAT_ROLE_*                                   */
-    const char * content;   /* UTF-8, `content_len` bytes, need not be NUL-terminated    */
+    int32_t role;         /* KGGML_LLAMA_CHAT_ROLE_*                                   */
+    const char * content; /* UTF-8, `content_len` bytes, need not be NUL-terminated    */
     size_t content_len;
     const char * reasoning; /* UTF-8, `reasoning_len` bytes, or NULL for none            */
     size_t reasoning_len;

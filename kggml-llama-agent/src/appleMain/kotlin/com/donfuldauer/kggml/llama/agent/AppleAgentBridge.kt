@@ -124,12 +124,13 @@ internal object AppleAgentBridge : LlamaAgentBridge {
             }
         }.toInt()
         if (status != AGENT_STATUS_OK) return@memScoped LlamaAgentFeed(status)
-        val reasoning = if (reasoningLength.value == 0uL) null else delta(session, LlamaAgentBridge.PART_REASONING)
-        val content = if (contentLength.value == 0uL) null else delta(session, LlamaAgentBridge.PART_CONTENT)
-        if ((reasoningLength.value != 0uL && reasoning == null) || (contentLength.value != 0uL && content == null)) {
+        // A part with a delta whose read fails (null) is a native failure; a part without one reads as null.
+        val reasoning = if (reasoningLength.value == 0uL) EMPTY else delta(session, LlamaAgentBridge.PART_REASONING)
+        val content = if (contentLength.value == 0uL) EMPTY else delta(session, LlamaAgentBridge.PART_CONTENT)
+        if (reasoning == null || content == null) {
             LlamaAgentFeed(NATIVE_FAILURE)
         } else {
-            LlamaAgentFeed(status, reasoning, content)
+            LlamaAgentFeed(status, reasoning.takeIf { it.isNotEmpty() }, content.takeIf { it.isNotEmpty() })
         }
     }
 
@@ -178,6 +179,9 @@ internal object AppleAgentBridge : LlamaAgentBridge {
 
     /** `KGGML_STATUS_BUFFER_TOO_SMALL`. */
     private const val BUFFER_TOO_SMALL = 101
+
+    /** The delta of a part that has none ([sessionFeed]). */
+    private val EMPTY = ByteArray(0)
 }
 
 /** The archive is linked statically: nothing to load, only the engine check (after the engine's bridge exists). */

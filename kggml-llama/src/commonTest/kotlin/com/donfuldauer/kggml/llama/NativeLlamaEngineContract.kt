@@ -717,54 +717,9 @@ abstract class NativeLlamaEngineContract {
     // ---- reasoning (the agent add-on, #407) ---------------------------------------------------------------
 
     @Test
-    fun parsedChatPutsAForcedOpenThinkingBlockIntoTheReasoning() = nativeTest {
+    fun reasoningIsParsedApartFromTheAnswerAndAFinalAssistantMessageIsContinued() = nativeTest {
         LlamaAgent.install()
-        chatEngine().use { engine ->
-            val messages = listOf(ChatMessage.user("ab"))
-            // The generation prompt opens the thinking block, so every generated letter is reasoning.
-            val parse = ChatOptions(THINKING)
-            val events = engine.chatEvents(messages, TWO_LETTERS, parse).toList()
-            val reply = assertIs<ChatEvent.Completed>(events.last()).reply
-            assertEquals(StopReason.END_OF_GENERATION, reply.stopReason)
-            assertEquals(2, reply.tokenCount)
-            val reasoning = assertNotNull(reply.message.reasoning)
-            assertEquals(2, reasoning.length, reasoning)
-            assertTrue(reasoning.all { it in 'a'..'z' }, reasoning)
-            assertEquals("", reply.message.content)
-            assertEquals(reasoning, events.filterIsInstance<ChatEvent.ReasoningDelta>().joinToString("") { it.text })
-            assertTrue(events.none { it is ChatEvent.ContentDelta })
-
-            // HIDE drops the reasoning; RAW keeps the reply text as it was generated, unparsed.
-            val hidden = engine.chatEvents(messages, TWO_LETTERS, parse.copy(reasoning = ChatReasoning.HIDE)).toList()
-            assertTrue(hidden.none { it is ChatEvent.ReasoningDelta })
-            assertNull(assertIs<ChatEvent.Completed>(hidden.last()).reply.message.reasoning)
-            val raw = engine.chatReply(messages, TWO_LETTERS, parse.copy(reasoning = ChatReasoning.RAW))
-            assertEquals(reasoning, raw.message.content, "greedy: the same letters, unparsed")
-            assertNull(raw.message.reasoning)
-        }
-    }
-
-    @Test
-    fun earlierReasoningIsRenderedAndAFinalAssistantMessageIsContinued() = nativeTest {
-        LlamaAgent.install()
-        chatEngine().use { engine ->
-            val history = listOf(ChatMessage.user("ab"), ChatMessage.assistant("z", reasoning = "ab"), ChatMessage.user("ba"))
-            assertEquals(
-                "user ab</s>assistant <think>ab</think>z</s>user ba</s>assistant <think>",
-                engine.formatChat(history, ChatOptions(THINKING)),
-            )
-            // Prefill: the reply continues "<think>a" inside the thinking block, and no new turn is opened.
-            val prefill = listOf(ChatMessage.user("ab"), ChatMessage.assistant("", reasoning = "a"))
-            // formatChat's renderer (the engine's) does not know the template's reasoning markers: only the add-on continues reasoning.
-            val unparsed = assertFailsWith<InvalidInputException> { engine.formatChat(prefill, ChatOptions(THINKING)) }
-            assertTrue("kggml-llama-agent" in unparsed.message.orEmpty(), unparsed.message)
-            val reply = engine.chatReply(prefill, TWO_LETTERS, ChatOptions(THINKING))
-            val reasoning = assertNotNull(reply.message.reasoning)
-            assertTrue(reasoning.startsWith("a") && reasoning.length == 3, reasoning)
-            // The model's own template continues a final assistant message too.
-            val plain = listOf(ChatMessage.user("ab"), ChatMessage.assistant("a"))
-            assertEquals("user ab</s>assistant a", engine.formatChat(plain))
-        }
+        chatEngine().use { it.checkReasoning(TWO_LETTERS) }
     }
 
     protected companion object {
@@ -783,17 +738,6 @@ abstract class NativeLlamaEngineContract {
         val LETTERS: LlamaGrammar = LlamaGrammar.gbnf("root ::= [a-z] root")
 
         val SMALL: LlamaContextConfig = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingContextLength = 64)
-
-        /**
-         * The tiny chat model's format with a reasoning block (`<think>...</think>` before an assistant message's
-         * content, from its `reasoning_content`) that the generation prompt opens (a "forced-open" thinking template,
-         * as DeepSeek-R1's).
-         */
-        val THINKING: ChatTemplate = ChatTemplate.Jinja(
-            "{{ bos_token }}{% for m in messages %}{{ m['role'] }} " +
-                "{% if m['role'] == 'assistant' and m['reasoning_content'] %}<think>{{ m['reasoning_content'] }}</think>{% endif %}" +
-                "{{ m['content'] }}</s>{% endfor %}{% if add_generation_prompt %}assistant <think>{% endif %}",
-        )
 
         /** The CPU with two threads, no GPU layers. */
         val CPU2: BackendConfig = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2)

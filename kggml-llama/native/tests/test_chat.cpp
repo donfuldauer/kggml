@@ -334,8 +334,8 @@ TEST_F(ChatTemplate, ContinuingNeedsAFinalAssistantMessageAndAGenerationPrompt) 
 TEST_F(ChatTemplate, ReasoningIsRenderedAsReasoningContent) {
     auto t = init(model_.get(), read_template("Qwen-Qwen3-0.6B.jinja"));
     ASSERT_TRUE(t);
-    const std::string out = render(
-        t.get(), {user_msg("Hi"), {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hello", std::string("greet back")}}, 0);
+    const std::string out =
+        render(t.get(), {user_msg("Hi"), {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hello", std::string("greet back")}}, 0);
     EXPECT_TRUE(contains(out, "<|im_start|>assistant\n<think>\ngreet back\n</think>\n\nHello<|im_end|>")) << out;
     // Without reasoning there is no think block for that turn.
     const std::string none = render(t.get(), {user_msg("Hi"), assistant_msg("Hello")}, 0);

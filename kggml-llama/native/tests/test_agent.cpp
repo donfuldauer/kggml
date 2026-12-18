@@ -105,8 +105,9 @@ Parsed feed_chunks(kggml_llama_agent_session * s, const std::vector<std::string>
         const bool final = i + 1 == chunks.size();
         size_t r = 0;
         size_t c = 0;
-        EXPECT_EQ(kggml_llama_agent_test_session_feed_text(s, chunks[i].data(), chunks[i].size(), final ? 1 : 0, &r, &c),
-                  KGGML_STATUS_OK)
+        EXPECT_EQ(
+            kggml_llama_agent_test_session_feed_text(s, chunks[i].data(), chunks[i].size(), final ? 1 : 0, &r, &c),
+            KGGML_STATUS_OK)
             << kggml_llama_agent_last_error();
         const std::string rd = read_part(kggml_llama_agent_session_delta, s, KGGML_LLAMA_AGENT_REASONING);
         const std::string cd = read_part(kggml_llama_agent_session_delta, s, KGGML_LLAMA_AGENT_CONTENT);
@@ -229,10 +230,10 @@ TEST(LlamaAgentParse, Qwen3RendersReasoningOfEarlierTurns) {
     auto t = templates_from(read_template("Qwen-Qwen3-0.6B.jinja"));
     const std::string earlier = "secret plan";
     // Qwen3 keeps the reasoning of the turns after the last user message only: here, the continued turn.
-    auto s = start(t.get(),
-                   {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser),
-                    message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hel", &earlier)},
-                   KGGML_LLAMA_CHAT_GENERATION_CONTINUE);
+    auto s =
+        start(t.get(),
+              {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser), message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hel", &earlier)},
+              KGGML_LLAMA_CHAT_GENERATION_CONTINUE);
     ASSERT_NE(s, nullptr);
     const std::string prompt = prompt_of(s.get());
     EXPECT_NE(prompt.find("<think>\nsecret plan\n</think>"), std::string::npos) << prompt;
@@ -253,7 +254,8 @@ TEST(LlamaAgentParse, DeepSeekR1ThinkingIsForcedOpen) {
 
 TEST(LlamaAgentParse, DeepSeekR1ContinuesAnAssistantMessage) {
     auto t = templates_from(read_template("deepseek-ai-DeepSeek-R1-Distill-Llama-8B.jinja"));
-    auto s = start(t.get(), {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser), message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hello, ")},
+    auto s = start(t.get(),
+                   {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser), message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hello, ")},
                    KGGML_LLAMA_CHAT_GENERATION_CONTINUE, 1);
     ASSERT_NE(s, nullptr);
     const std::string prompt = prompt_of(s.get());
@@ -270,9 +272,9 @@ TEST(LlamaAgentParse, GptOssChannelsSplitAnalysisFromFinal) {
     auto s = start(t.get(), {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser)});
     ASSERT_NE(s, nullptr);
     // One chunk per token, as a model generates them: a special token is never split.
-    const Parsed p = feed_chunks(s.get(), {"<|channel|>", "analysis", "<|message|>", "I'm", "\nthinking", "<|end|>",
-                                           "<|start|>", "assistant", "<|channel|>", "final", "<|message|>", "Hello, ",
-                                           "world!\nWhat's up?"});
+    const Parsed p =
+        feed_chunks(s.get(), {"<|channel|>", "analysis", "<|message|>", "I'm", "\nthinking", "<|end|>", "<|start|>",
+                              "assistant", "<|channel|>", "final", "<|message|>", "Hello, ", "world!\nWhat's up?"});
     EXPECT_EQ(p.final_reasoning, kThinking);
     EXPECT_EQ(p.final_content, kContent);
     EXPECT_EQ(p.reasoning, kThinking);
@@ -294,7 +296,8 @@ TEST(LlamaAgentParse, ACutOffReplyKeepsWhatWasParsed) {
 TEST(LlamaAgentParse, DeltasNeverSplitAUtf8Character) {
     auto t = templates_from(read_template("Qwen-Qwen3-0.6B.jinja"));
     auto s = start(t.get(), {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser)});
-    const std::string text = "Gr\xC3\xBC\xC3\x9F" "e \xF0\x9F\x99\x82!";
+    const std::string text = "Gr\xC3\xBC\xC3\x9F"
+                             "e \xF0\x9F\x99\x82!";
     std::string seen;
     for (size_t i = 0; i < text.size(); ++i) {
         size_t r = 0;
@@ -330,13 +333,13 @@ TEST(LlamaAgentParse, SessionInputsAreValidated) {
     size_t n = 0;
     EXPECT_EQ(kggml_llama_agent_session_init(t.get(), user.data(), 1, 3, -1, nullptr, 0, &s, &n),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_agent_session_init(t.get(), user.data(), 1, KGGML_LLAMA_CHAT_GENERATION_CONTINUE, -1,
-                                             nullptr, 0, &s, &n),
+    EXPECT_EQ(kggml_llama_agent_session_init(t.get(), user.data(), 1, KGGML_LLAMA_CHAT_GENERATION_CONTINUE, -1, nullptr,
+                                             0, &s, &n),
               KGGML_STATUS_INVALID_ARGUMENT);
     const std::string not_object = "[1]";
-    EXPECT_EQ(kggml_llama_agent_session_init(t.get(), user.data(), 1, 1, -1, not_object.data(), not_object.size(), &s,
-                                             &n),
-              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(
+        kggml_llama_agent_session_init(t.get(), user.data(), 1, 1, -1, not_object.data(), not_object.size(), &s, &n),
+        KGGML_STATUS_INVALID_ARGUMENT);
     const std::string bad_json = "{";
     EXPECT_EQ(kggml_llama_agent_session_init(t.get(), user.data(), 1, 1, -1, bad_json.data(), bad_json.size(), &s, &n),
               KGGML_STATUS_INVALID_ARGUMENT);

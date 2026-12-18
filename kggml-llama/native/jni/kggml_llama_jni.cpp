@@ -847,9 +847,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateIsJinja)(JNIEnv * env, jclass
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateApply)(JNIEnv * env, jclass, jlong handle, jintArray roles,
                                                           jobjectArray contents, jobjectArray reasonings,
-                                                          jint add_generation_prompt,
-                                                          jint enable_thinking, jbyteArray variables_utf8,
-                                                          jobjectArray out) {
+                                                          jint add_generation_prompt, jint enable_thinking,
+                                                          jbyteArray variables_utf8, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (roles == nullptr || contents == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const jsize n = env->GetArrayLength(contents);

@@ -54,7 +54,30 @@ internal data class ApplyCall(
     val variablesJson: String?,
     val generation: Int = LlamaChatAbi.GENERATION_PROMPT,
     val reasonings: List<String?> = emptyList(),
-)
+) {
+    /** Whether the call continues its final ASSISTANT message (prefill, #407). */
+    val continues: Boolean get() = generation == LlamaChatAbi.GENERATION_CONTINUE
+
+    /** Each message as the fake template renders it, `<role><think>reasoning</think>content</role>`, but the continued one. */
+    fun renderedTurns(roleNames: Map<Int, String>): List<String> = (0 until if (continues) roles.size - 1 else roles.size).map { i ->
+        val name = roleNames.getValue(roles[i])
+        "<$name>${reasonings[i]?.let { "<think>$it</think>" }.orEmpty()}${contents[i]}</$name>"
+    }
+
+    companion object {
+        /** The call [request] makes to [template], decoded. */
+        fun of(template: Long, request: RawChatRequest): ApplyCall = ApplyCall(
+            template,
+            request.roles.toList(),
+            request.contents.map { it.decodeToString() },
+            request.addGenerationPrompt,
+            request.enableThinking,
+            request.variablesJson?.decodeToString(),
+            request.generation,
+            request.reasonings.map { it?.decodeToString() },
+        )
+    }
+}
 
 internal data class ScoreCall(
     val context: Long,
@@ -749,22 +772,9 @@ internal class FakeLlamaBridge(
 
     override fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult {
         checkLive(template, "template")
-        val roles = request.roles
-        val texts = request.contents.map { it.decodeToString() }
-        val variables = request.variablesJson?.decodeToString()
-        val reasonings = request.reasonings.map { it?.decodeToString() }
-        applies.add(
-            ApplyCall(
-                template,
-                roles.toList(),
-                texts,
-                request.addGenerationPrompt,
-                request.enableThinking,
-                variables,
-                request.generation,
-                reasonings,
-            ),
-        )
+        val call = ApplyCall.of(template, request)
+        applies.add(call)
+        val variables = call.variablesJson
         if (variables != null && !variables.trim().startsWith("{")) {
             lastErrorText = "template variables must be a JSON object"
             return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
@@ -773,22 +783,15 @@ internal class FakeLlamaBridge(
             lastErrorText = applyError
             return RawBytesResult(applyStatus)
         }
-        val continues = request.generation == LlamaChatAbi.GENERATION_CONTINUE
-        if (continues && (roles.lastOrNull() != LlamaChatAbi.ROLE_ASSISTANT || reasonings.last() != null)) {
+        if (call.continues && (call.roles.lastOrNull() != LlamaChatAbi.ROLE_ASSISTANT || call.reasonings.last() != null)) {
             lastErrorText = "continuing a message needs a final assistant message without reasoning"
             return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
         }
         val rendered = buildString {
             append(templatePrefixes.getValue(template))
-            val head = if (continues) roles.size - 1 else roles.size
-            val parts = (0 until head).map { i ->
-                val name = ROLE_NAMES.getValue(roles[i])
-                val thoughts = reasonings[i]?.let { "<think>$it</think>" }.orEmpty()
-                "<$name>$thoughts${texts[i]}</$name>"
-            }
-            renderOrder(parts).forEach { append(it) }
+            renderOrder(call.renderedTurns(ROLE_NAMES)).forEach { append(it) }
             if (request.addGenerationPrompt) append("<assistant>")
-            if (continues) append(texts.last())
+            if (call.continues) append(call.contents.last())
         }
         return RawBytesResult(LlamaStatus.OK, rendered.encodeToByteArray())
     }

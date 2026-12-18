@@ -261,8 +261,7 @@ kggml_status templates_init(const std::string & source, const llama_model * mode
                             const std::string & eos, kggml_llama_agent_templates & t) {
     return chat_guarded([&]() -> kggml_status {
         // The analysis renders the template many times with sample conversations; it runs under one budget.
-        const kggml::llama::jinja_budget::Budget budget(
-            kggml::llama::jinja_budget::limits_for_input(source.size(), 0));
+        const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(source.size(), 0));
         t.tmpls = common_chat_templates_init(model, source, bos, eos);
         budget.check();
         return KGGML_STATUS_OK;
@@ -316,13 +315,10 @@ KGGML_LLAMA_AGENT_API void kggml_llama_agent_templates_free(kggml_llama_agent_te
     }
 }
 
-KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(const kggml_llama_agent_templates * templates,
-                                                                  const kggml_llama_chat_message * messages,
-                                                                  int32_t n_messages, int32_t generation,
-                                                                  int32_t enable_thinking, const char * variables_json,
-                                                                  size_t variables_json_len,
-                                                                  kggml_llama_agent_session ** out_session,
-                                                                  size_t * out_prompt_length) {
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
+    const kggml_llama_agent_templates * templates, const kggml_llama_chat_message * messages, int32_t n_messages,
+    int32_t generation, int32_t enable_thinking, const char * variables_json, size_t variables_json_len,
+    kggml_llama_agent_session ** out_session, size_t * out_prompt_length) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_session == nullptr || out_prompt_length == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_session / out_prompt_length is NULL");
@@ -438,7 +434,8 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_feed(kggml_llama_ag
         for (int32_t i = 0; i < n_tokens; ++i) {
             const llama_token token = tokens[i];
             if (token < 0 || token >= n_vocab) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT, ("token " + std::to_string(token) + " is outside the vocabulary").c_str());
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            ("token " + std::to_string(token) + " is outside the vocabulary").c_str());
             }
             // As llama-server renders its output: the template's preserved tokens as their text.
             const bool special = session->preserved.count(token) != 0;
@@ -483,9 +480,8 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_test_templates_init_source(
         }
         *out_templates = nullptr;
         auto t = std::make_unique<kggml_llama_agent_templates>();
-        const kggml_status s = kggml::llama_agent::templates_init(std::string(source, source_len), nullptr,
-                                                                  bos != nullptr ? bos : "", eos != nullptr ? eos : "",
-                                                                  *t);
+        const kggml_status s = kggml::llama_agent::templates_init(
+            std::string(source, source_len), nullptr, bos != nullptr ? bos : "", eos != nullptr ? eos : "", *t);
         if (s != KGGML_STATUS_OK) return s;
         if (n_specials > 0) {
             // Fake ids as llama.cpp's chat tests use them (tests/test-chat.cpp, peg_tester::specials).
@@ -507,10 +503,10 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_test_templates_init_source(
 }
 
 KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_test_session_feed_text(kggml_llama_agent_session * session,
-                                                                           const char * text, size_t text_len,
-                                                                           int32_t is_final,
-                                                                           size_t * out_reasoning_length,
-                                                                           size_t * out_content_length) {
+                                                                            const char * text, size_t text_len,
+                                                                            int32_t is_final,
+                                                                            size_t * out_reasoning_length,
+                                                                            size_t * out_content_length) {
     return guarded(__func__, [&]() -> kggml_status {
         if (session == nullptr || out_reasoning_length == nullptr || out_content_length == nullptr ||
             (text == nullptr && text_len > 0)) {

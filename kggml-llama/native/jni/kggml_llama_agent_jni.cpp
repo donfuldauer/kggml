@@ -175,10 +175,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTemplatesInit)(JNIEnv * env, jclass, jlon
         if (!has_length(env, out_handle, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const Utf8Bytes source(env, source_utf8);
         kggml_llama_agent_templates * templates = nullptr;
-        const kggml_status s =
-            kggml_llama_agent_templates_init(from_handle<kggml_llama_model>(model),
-                                             source.present ? source.value.data() : nullptr, source.value.size(),
-                                             &templates);
+        const kggml_status s = kggml_llama_agent_templates_init(from_handle<kggml_llama_model>(model),
+                                                                source.present ? source.value.data() : nullptr,
+                                                                source.value.size(), &templates);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(templates) : 0);
         return s;
     });

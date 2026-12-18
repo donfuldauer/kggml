@@ -113,13 +113,10 @@ typedef struct kggml_llama_agent_session kggml_llama_agent_session;
  * range, CONTINUE without a final assistant message, JSON that does not parse or is not an object, a template error
  * or one over the execution budget, with the message.
  */
-KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(const kggml_llama_agent_templates * templates,
-                                                                  const kggml_llama_chat_message * messages,
-                                                                  int32_t n_messages, int32_t generation,
-                                                                  int32_t enable_thinking, const char * variables_json,
-                                                                  size_t variables_json_len,
-                                                                  kggml_llama_agent_session ** out_session,
-                                                                  size_t * out_prompt_length);
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
+    const kggml_llama_agent_templates * templates, const kggml_llama_chat_message * messages, int32_t n_messages,
+    int32_t generation, int32_t enable_thinking, const char * variables_json, size_t variables_json_len,
+    kggml_llama_agent_session ** out_session, size_t * out_prompt_length);
 
 /** Frees a session. NULL is a no-op. */
 KGGML_LLAMA_AGENT_API void kggml_llama_agent_session_free(kggml_llama_agent_session * session);

@@ -446,8 +446,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
         std::string prefill;
         if (continuing) {
             if (msgs.empty() || msgs.back().role != "assistant") {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            "continuing a message (KGGML_LLAMA_CHAT_GENERATION_CONTINUE) needs a final assistant message");
+                return fail(
+                    KGGML_STATUS_INVALID_ARGUMENT,
+                    "continuing a message (KGGML_LLAMA_CHAT_GENERATION_CONTINUE) needs a final assistant message");
             }
             if (msgs.back().has_reasoning) {
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,

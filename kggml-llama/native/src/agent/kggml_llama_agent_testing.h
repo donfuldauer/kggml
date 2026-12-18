@@ -34,10 +34,10 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_test_templates_init_source(
  * specials become their fake tokens, everything else plain text.
  */
 KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_test_session_feed_text(kggml_llama_agent_session * session,
-                                                                           const char * text, size_t text_len,
-                                                                           int32_t is_final,
-                                                                           size_t * out_reasoning_length,
-                                                                           size_t * out_content_length);
+                                                                            const char * text, size_t text_len,
+                                                                            int32_t is_final,
+                                                                            size_t * out_reasoning_length,
+                                                                            size_t * out_content_length);
 
 #ifdef __cplusplus
 }

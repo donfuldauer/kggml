@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -20,6 +21,9 @@ internal fun interface TokenSink {
     /** Releases what the sink holds natively, on the engine thread once the generation ended. */
     fun release() {}
 }
+
+/** The [TokenSink] of a plain generation ([LlamaEngine.generate], [LlamaEngine.chat]): every event as it is, into [out]. */
+internal fun tokenEvents(out: SendChannel<TokenEvent>): TokenSink = TokenSink { out.send(it) }
 
 /** What a [TokenLoop] reads and changes of its [LlamaEngine]; engine thread only. */
 internal interface TokenLoopHost {

@@ -111,7 +111,8 @@ std::vector<llama_token> common_tokenize(const struct llama_vocab * vocab, const
     int32_t n_tokens = llama_tokenize(vocab, text.data(), text_len, result.data(), static_cast<int32_t>(result.size()),
                                       add_special, parse_special);
     if (n_tokens == std::numeric_limits<int32_t>::min()) {
-        throw std::runtime_error("Tokenization failed: input text too large, tokenization result exceeds int32_t limit");
+        throw std::runtime_error(
+            "Tokenization failed: input text too large, tokenization result exceeds int32_t limit");
     }
     if (n_tokens < 0) {
         result.resize(static_cast<size_t>(-n_tokens));
@@ -127,8 +128,7 @@ std::vector<llama_token> common_tokenize(const struct llama_vocab * vocab, const
 // common/common.cpp:1899-1913 (a failed retry throws instead of GGML_ASSERT).
 std::string common_token_to_piece(const struct llama_vocab * vocab, llama_token token, bool special) {
     std::string piece(16, '\0');
-    int32_t n_chars =
-        llama_token_to_piece(vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, special);
+    int32_t n_chars = llama_token_to_piece(vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, special);
     if (n_chars < 0) {
         piece.resize(static_cast<size_t>(-n_chars));
         const int32_t check =
