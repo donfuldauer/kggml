@@ -460,11 +460,7 @@ target_include_directories(
         ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
 )
 # common/ first: its unicode.h, not libllama's src/unicode.h (which is not on this path at all).
-target_include_directories(
-    kggml_llama_agent
-    SYSTEM
-    PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor
-)
+target_include_directories(kggml_llama_agent SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
 target_compile_definitions(
     kggml_llama_agent
     PRIVATE
@@ -487,7 +483,10 @@ if(NOT ANDROID)
     set_target_properties(kggml_llama_agent PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 endif()
 if(MSVC)
-    target_compile_options(kggml_llama_agent PRIVATE /EHsc /utf-8 /bigobj /Gy /Gw)
+    target_compile_options(
+        kggml_llama_agent
+        PRIVATE /EHsc /utf-8 /bigobj /Gy /Gw
+    )
     target_link_options(kggml_llama_agent PRIVATE /OPT:REF /OPT:ICF)
 else()
     target_compile_options(kggml_llama_agent PRIVATE -ffunction-sections -fdata-sections)
