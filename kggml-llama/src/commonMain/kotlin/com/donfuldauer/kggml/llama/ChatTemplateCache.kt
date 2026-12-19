@@ -58,6 +58,9 @@ internal class ChatTemplateCache {
     /** The parser session of the last rendering with [ChatRenderRequest.parse], until [takeSession] takes it. */
     private var pendingSession: Long = 0L
 
+    /** Whether [pendingSession] was rendered with tools (#408): its sampler constraints then apply ([takeConstraints]). */
+    private var pendingTools: Boolean = false
+
     /**
      * Validates the messages of [request] and renders them for [model] ([modelHasTemplate]: whether its GGUF has a
      * `tokenizer.chat_template`). Media markers are counted (or prepended) per message.
@@ -67,12 +70,18 @@ internal class ChatTemplateCache {
      * and the media are listed in the order their placeholders appear in the rendered text, which then carries the
      * media marker again.
      *
-     * @throws InvalidInputException for invalid messages, template failures, and a template that drops or repeats an
-     *   media item's marker.
+     * @throws InvalidInputException for invalid messages, template failures, a template that drops or repeats an
+     *   media item's marker, and tool calling (#408) without a parsed rendering or with invalid tools.
      */
     fun render(bridge: NativeLlamaBridge, model: Long, modelHasTemplate: Boolean, request: ChatRenderRequest): RenderedChat {
         val messages = request.messages
         chatRuleViolation(messages, request.requireUserLast)?.let { throw InvalidInputException(it) }
+        val usesTools = ChatTools.used(messages, request.chatOptions)
+        if (usesTools && (!request.parse || request.chatOptions.template is ChatTemplate.Builtin)) {
+            val builtin = if (request.parse) " (and a Jinja template: builtin formats have no tool calls)" else ""
+            throw InvalidInputException(ChatTools.NEEDS_PARSING + builtin)
+        }
+        val toolsJson = if (usesTools) ChatTools.json(messages, request.chatOptions) else null
         val marker = bridge.mtmdDefaultMarker()
         val options = request.chatOptions
         val contents = messages.mapIndexed { index, message -> contentWithMarkers(message, index, marker) }
@@ -93,7 +102,7 @@ internal class ChatTemplateCache {
             variablesJson = options.templateVariablesJson?.encodeToByteArray(),
         )
         val text = if (request.parse && options.template !is ChatTemplate.Builtin) {
-            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw)
+            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw, toolsJson)
         } else {
             discardSession(bridge) // a builtin format is not parsed: no session
             val template = handle(bridge, model, modelHasTemplate, options.template)
@@ -110,10 +119,25 @@ internal class ChatTemplateCache {
      */
     fun takeSession(): Long = pendingSession.also { pendingSession = 0L }
 
+    /**
+     * The sampler constraints of the pending session's reply (#408: its tool-call grammar and stop strings), or `null`
+     * when it was rendered without tools or constrains nothing. Read before generating from it, while it is pending.
+     *
+     * @throws InvalidInputException if the add-on's document cannot be read.
+     */
+    fun takeConstraints(bridge: NativeLlamaBridge): ToolConstraints? {
+        if (pendingSession == 0L || !pendingTools) return null
+        pendingTools = false
+        val json = bridge.requireAgent().sessionJson(pendingSession, LlamaAgentBridge.JSON_CONSTRAINTS)
+            ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_json")
+        return ChatTools.parseConstraints(json.decodeToString())
+    }
+
     /** Frees the session of the last rendering, if [takeSession] did not take it. */
     fun discardSession(bridge: NativeLlamaBridge) {
         if (pendingSession != 0L) bridge.agent()?.sessionFree(pendingSession)
         pendingSession = 0L
+        pendingTools = false
     }
 
     /** Frees every parsed template and the pending session. Idempotent. */
@@ -138,14 +162,24 @@ internal class ChatTemplateCache {
         modelHasTemplate: Boolean,
         template: ChatTemplate,
         raw: RawChatRequest,
+        toolsJson: String?,
     ): String {
         val agent = bridge.requireAgent()
         val templates = agentHandle(bridge, agent, model, modelHasTemplate, template)
-        val request = LlamaAgentRequest(raw.roles, raw.contents, raw.reasonings, raw.generation, raw.enableThinking, raw.variablesJson)
+        val request = LlamaAgentRequest(
+            raw.roles,
+            raw.contents,
+            raw.reasonings,
+            raw.generation,
+            raw.enableThinking,
+            raw.variablesJson,
+            toolsJson?.encodeToByteArray(),
+        )
         val created = agent.sessionInit(templates, request)
         bridge.check(created.status, "kggml_llama_agent_session_init")
         discardSession(bridge)
         pendingSession = created.handle
+        pendingTools = toolsJson != null
         val prompt = agent.sessionPrompt(created.handle)
             ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_prompt")
         return prompt.decodeToString()
@@ -327,6 +361,7 @@ private fun ChatRole.abiValue(): Int = when (this) {
     ChatRole.SYSTEM -> LlamaChatAbi.ROLE_SYSTEM
     ChatRole.USER -> LlamaChatAbi.ROLE_USER
     ChatRole.ASSISTANT -> LlamaChatAbi.ROLE_ASSISTANT
+    ChatRole.TOOL -> LlamaAgentBridge.ROLE_TOOL // only rendered by the agent add-on (ChatTools.NEEDS_PARSING)
 }
 
 /** The model's `tokenizer.chat_template`, or `null` if its GGUF has none. */

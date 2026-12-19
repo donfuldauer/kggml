@@ -650,6 +650,19 @@ public class LlamaEngine internal constructor(
      * - [ChatReasoning.RAW]: no parsing, as [chat]: every token's text is a [ChatEvent.ContentDelta].
      *
      * A continued ASSISTANT message (prefill) is part of the reply's [ChatMessage.content] but of no delta.
+     *
+     * **Tool calling (#408).** With [ChatOptions.tools] (PARSE or HIDE, the agent add-on, a Jinja template) the tools are
+     * described to the model as its template does it, and the reply's tool calls are parsed for its format (Qwen3 /
+     * Hermes `<tool_call>`, Llama 3.x JSON, Mistral `[TOOL_CALLS]`, gpt-oss, ...): each finished call is a
+     * [ChatEvent.ToolCallParsed], and [ChatReply]'s [ChatMessage.toolCalls] lists them all (the call markup is not part
+     * of the content). Generation stays free until the model starts a call; from the format's call marker on it is
+     * constrained by a grammar built from the tools' schemas, so the arguments are valid JSON for the schema (a lazy
+     * grammar; [ToolChoice.Required] and [ToolChoice.Named] constrain from the first token). The app runs the tools
+     * itself: append the reply, then one [ChatMessage.tool] per call, and call again. Reported as [InvalidInputException]:
+     * tools together with [GenerationOptions.grammar], invalid tools or tool choices (at most
+     * [ChatTool.MAX_TOOLS] tools, schemas of at most [ChatTool.MAX_SCHEMA_LENGTH] characters that llama.cpp can turn
+     * into a grammar), and tools, TOOL messages or tool calls in the history with [ChatReasoning.RAW], [chat],
+     * [chatText], [formatChat] or a [ChatTemplate.Builtin] format. Without the add-on they fail like PARSE does.
      * Experimental: the chat API (#289) is new and may still change.
      * @throws IllegalStateException immediately if the engine is closed.
      */
@@ -662,7 +675,12 @@ public class LlamaEngine internal constructor(
         val conversation = messages.toList()
         val parse = chatOptions.reasoning != ChatReasoning.RAW
         val sink = { out: ProducerScope<ChatEvent> -> ChatEventSink.of(bridges.get(), chatOptions, conversation, chatTemplates, out) }
-        return generation(options, chatOptions.contextShift, sink) { shifting.chatPrompt(conversation, options, chatOptions, parse) }
+        return generation(options, chatOptions.contextShift, sink) {
+            if (chatOptions.tools.isNotEmpty() && options.grammar != null) {
+                throw InvalidInputException("GenerationOptions.grammar and ChatOptions.tools cannot be used together")
+            }
+            shifting.chatPrompt(conversation, options, chatOptions, parse)
+        }
     }
 
     /**
@@ -1167,7 +1185,7 @@ public class LlamaEngine internal constructor(
      */
     private suspend fun runGeneration(
         input: suspend (NativeLlamaBridge) -> PromptInput,
-        options: GenerationOptions,
+        requested: GenerationOptions,
         contextShift: ContextShift?,
         out: TokenSink,
     ) {
@@ -1176,6 +1194,9 @@ public class LlamaEngine internal constructor(
         try {
             loras.reconcile(bridges)
             val prompt = input(bridge)
+            // A chat with tools (#408): the add-on's tool-call grammar and stop strings for this reply.
+            val constraints = chatTemplates.takeConstraints(bridge)
+            val options = constraints?.applyTo(requested) ?: requested
             val nCtx = contextLength
             var promptTokens = IntArray(0)
             if (prompt.media.isEmpty()) {
@@ -1183,7 +1204,8 @@ public class LlamaEngine internal constructor(
             } else {
                 chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, nCtx)
             }
-            val created = bridge.samplerCreate(model, options.toRaw())
+            val raw = options.toRaw()
+            val created = bridge.samplerCreate(model, constraints?.applyTo(raw) ?: raw)
             bridge.check(created.status, "kggml_llama_sampler_create")
             activeSampler.store(created.handle)
             val sampler = created.handle

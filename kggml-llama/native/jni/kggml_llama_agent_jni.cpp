@@ -187,12 +187,13 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeTemplatesFree)(JNIEnv *, jclass, jlong ha
     kggml_llama_agent_templates_free(from_handle<kggml_llama_agent_templates>(handle));
 }
 
-/// `roles[i]` (KGGML_LLAMA_CHAT_ROLE_*), `contents[i]` and `reasonings[i]` (null: none) are message i;
-/// `variables_json`: null or a JSON object. `out_handle`: the session.
+/// `roles[i]` (KGGML_LLAMA_CHAT_ROLE_*, KGGML_LLAMA_AGENT_ROLE_TOOL), `contents[i]` and `reasonings[i]` (null: none)
+/// are message i; `variables_json`: null or a JSON object; `tools_json`: null or the tools object (#408).
+/// `out_handle`: the session.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeSessionInit)(JNIEnv * env, jclass, jlong templates, jintArray roles,
                                                     jobjectArray contents, jobjectArray reasonings, jint generation,
                                                     jint enable_thinking, jbyteArray variables_json,
-                                                    jlongArray out_handle) {
+                                                    jbyteArray tools_json, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (roles == nullptr || contents == nullptr || reasonings == nullptr || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -220,12 +221,13 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSessionInit)(JNIEnv * env, jclass, jlong 
             m.reasoning_len = r.value.size();
         }
         const Utf8Bytes variables(env, variables_json);
+        const Utf8Bytes tools(env, tools_json);
         kggml_llama_agent_session * session = nullptr;
         size_t prompt_length = 0;
         const kggml_status s = kggml_llama_agent_session_init(
             from_handle<kggml_llama_agent_templates>(templates), messages.data(), static_cast<int32_t>(n), generation,
-            enable_thinking, variables.present ? variables.value.data() : nullptr, variables.value.size(), &session,
-            &prompt_length);
+            enable_thinking, variables.present ? variables.value.data() : nullptr, variables.value.size(),
+            tools.present ? tools.value.data() : nullptr, tools.value.size(), &session, &prompt_length);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(session) : 0);
         return s;
     });
@@ -284,6 +286,27 @@ JNIEXPORT jbyteArray JNICALL KGGML_JNI(nativeSessionMessage)(JNIEnv * env, jclas
         kggml_status s = KGGML_STATUS_OK;
         return read_part(env, kggml_llama_agent_session_message, from_handle<kggml_llama_agent_session>(handle), part,
                          &s);
+    }));
+}
+
+/// The number of complete tool calls (#408) into `out_count[0]`.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSessionToolCallCount)(JNIEnv * env, jclass, jlong handle, jintArray out_count) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_count, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t count = 0;
+        const kggml_status s =
+            kggml_llama_agent_session_tool_call_count(from_handle<kggml_llama_agent_session>(handle), &count);
+        const jint value = s == KGGML_STATUS_OK ? count : 0;
+        env->SetIntArrayRegion(out_count, 0, 1, &value);
+        return s;
+    });
+}
+
+/// A JSON document (KGGML_LLAMA_AGENT_JSON_*, #408) of the session (UTF-8), or null on failure.
+JNIEXPORT jbyteArray JNICALL KGGML_JNI(nativeSessionJson)(JNIEnv * env, jclass, jlong handle, jint what) {
+    return static_cast<jbyteArray>(jni_guard_object([&]() -> jobject {
+        kggml_status s = KGGML_STATUS_OK;
+        return read_part(env, kggml_llama_agent_session_json, from_handle<kggml_llama_agent_session>(handle), what, &s);
     }));
 }
 

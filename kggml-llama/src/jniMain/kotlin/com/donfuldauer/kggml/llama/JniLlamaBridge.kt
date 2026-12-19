@@ -182,6 +182,7 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
             params.dryPenaltyLastN,
             params.mirostat,
             params.topLogprobs,
+            if (params.grammarLazy) 1 else 0,
         )
         val floats = floatArrayOf(
             params.temperature,
@@ -213,6 +214,9 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
                 IntArray(bias.size) { i -> bias[i].key },
                 FloatArray(bias.size) { i -> bias[i].value },
                 params.drySequenceBreakers?.map(String::encodeToByteArray)?.toTypedArray(),
+                params.grammarTriggerPatterns.map(String::encodeToByteArray).toTypedArray(),
+                params.grammarTriggerTokens.toIntArray(),
+                params.grammarPrefill.toIntArray(),
                 it,
             )
         }

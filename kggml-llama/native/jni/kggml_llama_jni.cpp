@@ -46,8 +46,8 @@ constexpr jsize kModelInfoInts = 10;     // n_vocab, n_ctx_train, n_embd, n_laye
 constexpr jsize kModelInfoLongs = 2;     // size_bytes, n_params
 constexpr jsize kContextParamCount = 12; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
                                          // flash_attn, embeddings, pooling, type_k, type_v, n_outputs_max
-constexpr jsize kSamplerIntCount = 7;    // top_k, repeat_last_n, seed (uint32 bits), dry_allowed_length,
-                                         // dry_penalty_last_n, mirostat, n_top_logprobs
+constexpr jsize kSamplerIntCount = 8;    // top_k, repeat_last_n, seed (uint32 bits), dry_allowed_length,
+                                         // dry_penalty_last_n, mirostat, n_top_logprobs, grammar_lazy
 constexpr jsize kSamplerFloatCount = 16; // temperature, top_p, min_p, repeat_penalty, frequency_penalty,
                                          // presence_penalty, dry_multiplier, dry_base, xtc_probability,
                                          // xtc_threshold, typical_p, top_n_sigma, dynatemp_range,
@@ -627,14 +627,18 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStateLoad)(JNIEnv * env, jclass, jlong ha
 
 /// `ints` / `floats`: see kSamplerIntCount / kSamplerFloatCount. Grammar strings are UTF-8. `bias_tokens` /
 /// `bias_values`: the logit biases (same length). `breakers_utf8`: the DRY sequence breakers as UTF-8, null = llama.cpp's
-/// defaults. Everything is copied before kggml_llama_sampler_create() runs (no critical regions).
+/// defaults. `trigger_patterns_utf8` / `trigger_tokens` / `grammar_prefill`: the lazy-grammar triggers and the grammar
+/// prefill (#408). Everything is copied before kggml_llama_sampler_create() runs (no critical regions).
 JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
                                                       jfloatArray floats, jbyteArray grammar_utf8, jbyteArray root_utf8,
                                                       jintArray bias_tokens, jfloatArray bias_values,
-                                                      jobjectArray breakers_utf8, jlongArray out_handle) {
+                                                      jobjectArray breakers_utf8, jobjectArray trigger_patterns_utf8,
+                                                      jintArray trigger_tokens, jintArray grammar_prefill,
+                                                      jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kSamplerIntCount) || !has_length(env, floats, kSamplerFloatCount) ||
-            !has_length(env, out_handle, 1) || bias_tokens == nullptr || bias_values == nullptr) {
+            !has_length(env, out_handle, 1) || bias_tokens == nullptr || bias_values == nullptr ||
+            trigger_patterns_utf8 == nullptr || trigger_tokens == nullptr || grammar_prefill == nullptr) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
         const jsize n_bias = env->GetArrayLength(bias_tokens);
@@ -672,6 +676,28 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlon
         breaker_ptrs.reserve(breakers.size());
         for (const auto & b : breakers) breaker_ptrs.push_back(b.c_str());
 
+        const jsize n_patterns = env->GetArrayLength(trigger_patterns_utf8);
+        std::vector<std::string> patterns;
+        patterns.reserve(static_cast<size_t>(n_patterns));
+        for (jsize i = 0; i < n_patterns; ++i) {
+            auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(trigger_patterns_utf8, i));
+            if (element == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+            const Utf8Bytes pattern(env, element);
+            env->DeleteLocalRef(element);
+            if (pattern.value.find('\0') != std::string::npos) return KGGML_STATUS_INVALID_ARGUMENT;
+            patterns.push_back(pattern.value);
+        }
+        std::vector<const char *> pattern_ptrs;
+        pattern_ptrs.reserve(patterns.size());
+        for (const auto & p : patterns) pattern_ptrs.push_back(p.c_str());
+        const auto read_tokens = [env](jintArray array) {
+            std::vector<jint> ids(static_cast<size_t>(env->GetArrayLength(array)));
+            if (!ids.empty()) env->GetIntArrayRegion(array, 0, static_cast<jsize>(ids.size()), ids.data());
+            return std::vector<kggml_llama_token>(ids.begin(), ids.end());
+        };
+        const std::vector<kggml_llama_token> trigger_ids = read_tokens(trigger_tokens);
+        const std::vector<kggml_llama_token> prefill_ids = read_tokens(grammar_prefill);
+
         kggml_llama_sampler_params params{};
         if (const auto s = kggml_llama_sampler_default_params(&params); s != KGGML_STATUS_OK) return s;
         params.top_k = iv[0];
@@ -681,6 +707,13 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlon
         params.dry_penalty_last_n = iv[4];
         params.mirostat = iv[5];
         params.n_top_logprobs = iv[6];
+        params.grammar_lazy = iv[7];
+        params.grammar_trigger_patterns = pattern_ptrs.empty() ? nullptr : pattern_ptrs.data();
+        params.n_grammar_trigger_patterns = static_cast<int32_t>(pattern_ptrs.size());
+        params.grammar_trigger_tokens = trigger_ids.empty() ? nullptr : trigger_ids.data();
+        params.n_grammar_trigger_tokens = static_cast<int32_t>(trigger_ids.size());
+        params.grammar_prefill = prefill_ids.empty() ? nullptr : prefill_ids.data();
+        params.n_grammar_prefill = static_cast<int32_t>(prefill_ids.size());
         params.temperature = fv[0];
         params.top_p = fv[1];
         params.min_p = fv[2];

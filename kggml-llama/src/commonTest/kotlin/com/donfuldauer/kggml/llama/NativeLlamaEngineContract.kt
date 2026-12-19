@@ -722,6 +722,14 @@ abstract class NativeLlamaEngineContract {
         chatEngine().use { it.checkReasoning(TWO_LETTERS) }
     }
 
+    // ---- tool calling (the agent add-on, #408) ------------------------------------------------------------
+
+    @Test
+    fun toolCallsAreConstrainedParsedAndAnswered() = nativeTest {
+        LlamaAgent.install()
+        chatEngine().use { it.checkToolCalls() }
+    }
+
     protected companion object {
         /** Two letters, then the grammar is complete and only an end-of-generation token is admissible. */
         val TWO_LETTERS: GenerationOptions =

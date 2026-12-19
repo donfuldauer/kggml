@@ -11,6 +11,7 @@ internal data class AgentSessionCall(
     val generation: Int,
     val enableThinking: Int,
     val variablesJson: String?,
+    val toolsJson: String? = null,
 )
 
 /**
@@ -23,6 +24,9 @@ internal data class AgentSessionCall(
  *   `</think>`, and content after it; text that may still become a marker is held back until it cannot. A continued
  *   message (generation CONTINUE) starts the content. [feedStatus] injects feed failures; [promptMissing],
  *   [messageMissing] and [contentMissing] (content part only) make [sessionPrompt] / [sessionMessage] fail (null).
+ * - Tool calls (#408): `[[name|arguments]]` in the content is a call (not content); an unclosed `[[` is held back. Every
+ *   closed call is complete. [constraintsJson] is every session's constraints document; [countFails] / [callsMissing] /
+ *   [constraintsMissing] make [sessionToolCallCount] / [sessionJson] fail; [callIds] gives the calls ids.
  */
 internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBridge {
     val sessions = ConcurrentLog<AgentSessionCall>()
@@ -30,6 +34,11 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
     var promptMissing: Boolean = false
     var messageMissing: Boolean = false
     var contentMissing: Boolean = false
+    var constraintsJson: String = DEFAULT_CONSTRAINTS
+    var countFails: Boolean = false
+    var callsMissing: Boolean = false
+    var constraintsMissing: Boolean = false
+    var callIds: Boolean = false
     private var lastErrorText = ""
     private val state = HashMap<Long, Session>()
 
@@ -67,6 +76,7 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
                 request.generation,
                 request.enableThinking,
                 request.variablesJson?.decodeToString(),
+                request.toolsJson?.decodeToString(),
             ),
         )
         val continues = request.generation == LlamaChatAbi.GENERATION_CONTINUE
@@ -128,8 +138,46 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
         return (if (part == LlamaAgentBridge.PART_REASONING) reasoning else prefill + content).encodeToByteArray()
     }
 
-    /** (reasoning, content) of what [s] received so far, holding back a possible marker start unless final. */
-    private fun parse(s: Session): Pair<String, String> {
+    override fun sessionToolCallCount(session: Long): Int {
+        host.checkLive(session, "agent-session")
+        if (countFails) return -1
+        return calls(state.getValue(session)).size
+    }
+
+    override fun sessionJson(session: Long, what: Int): ByteArray? {
+        host.checkLive(session, "agent-session")
+        return when (what) {
+            LlamaAgentBridge.JSON_CONSTRAINTS -> constraintsJson.takeUnless { constraintsMissing }
+            LlamaAgentBridge.JSON_TOOL_CALLS -> if (callsMissing) {
+                null
+            } else {
+                calls(state.getValue(session)).mapIndexed { i, (name, arguments) ->
+                    val id = if (callIds) "id$i" else ""
+                    "{\"id\":\"$id\",\"name\":\"$name\",\"arguments\":${quote(arguments)}}"
+                }.joinToString(",", "[", "]")
+            }
+            else -> null
+        }?.encodeToByteArray()
+    }
+
+    /** The closed `[[name|arguments]]` calls of the content so far. */
+    private fun calls(s: Session): List<Pair<String, String>> =
+        CALL.findAll(parse(s, keepCalls = true).second).map { it.groupValues[1] to it.groupValues[2] }.toList()
+
+    /**
+     * (reasoning, content) of what [s] received so far, holding back a possible marker start unless final; the content
+     * without its tool calls (and an unclosed one) unless [keepCalls].
+     */
+    private fun parse(s: Session, keepCalls: Boolean = false): Pair<String, String> {
+        val (reasoning, content) = parseThinking(s)
+        if (keepCalls) return reasoning to content
+        val open = if (s.final) -1 else content.indexOf("[[", startIndex = CALL.findAll(content).lastOrNull()?.range?.last?.plus(1) ?: 0)
+        val closed = if (open >= 0) content.substring(0, open) else content
+        val held = if (open < 0 && !s.final && closed.endsWith("[")) closed.dropLast(1) else closed
+        return reasoning to CALL.replace(held, "")
+    }
+
+    private fun parseThinking(s: Session): Pair<String, String> {
         val text = s.bytes.toByteArray().decodeToString()
         val open = "<think>"
         val close = "</think>"
@@ -146,11 +194,20 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
         return text.substring(open.length, end) to text.substring(end + close.length)
     }
 
-    private companion object {
-        val ROLE_NAMES = mapOf(
+    companion object {
+        private val ROLE_NAMES = mapOf(
             LlamaChatAbi.ROLE_SYSTEM to "system",
             LlamaChatAbi.ROLE_USER to "user",
             LlamaChatAbi.ROLE_ASSISTANT to "assistant",
+            LlamaAgentBridge.ROLE_TOOL to "tool",
         )
+
+        private val CALL = Regex("\\[\\[([^|\\]]*)\\|(.*?)\\]\\]")
+
+        /** A lazy grammar triggered by `[[`, and the stop string `<stop>`. */
+        const val DEFAULT_CONSTRAINTS: String = "{\"grammar\":\"root ::= [a-z]+\",\"lazy\":true,\"trigger_patterns\":[\"\\\\[\\\\[\"]," +
+            "\"trigger_tokens\":[7],\"prefill\":[1,2],\"stops\":[\"<stop>\",\"\"]}"
+
+        private fun quote(text: String): String = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
 }

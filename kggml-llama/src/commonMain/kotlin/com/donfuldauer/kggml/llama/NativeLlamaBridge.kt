@@ -350,6 +350,13 @@ internal data class RawSamplerParams(
     val mirostatTau: Float = 5f,
     val mirostatEta: Float = 0.1f,
     val topLogprobs: Int = 0,
+    // ---- #408: lazy tool-call grammars ----
+    /** `grammar_lazy`: the grammar applies only from a trigger on. */
+    val grammarLazy: Boolean = false,
+    val grammarTriggerPatterns: List<String> = emptyList(),
+    val grammarTriggerTokens: List<Int> = emptyList(),
+    /** Tokens accepted into a non-lazy grammar at create and reset (the chat template's generation prompt). */
+    val grammarPrefill: List<Int> = emptyList(),
 ) {
     internal companion object {
         const val MIROSTAT_OFF: Int = 0

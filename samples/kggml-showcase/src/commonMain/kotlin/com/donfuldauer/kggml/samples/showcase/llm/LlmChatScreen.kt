@@ -108,6 +108,9 @@ object LlmChatTags {
     const val AUDIO_REMOVE = "llm-audio-remove"
     const val CONTEXT_SHIFT = "llm-context-shift"
 
+    /** The switch of the tools demo (#408). */
+    const val TOOLS = "llm-tools"
+
     const val SCHEMA = "llm-schema"
     const val SCHEMA_ERROR = "llm-schema-error"
     const val EXTRACT_INPUT = "llm-extract-input"
@@ -437,6 +440,7 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     )
     AudioAttachment(state, actions)
     ContextShiftSwitch(state, actions)
+    ToolsSwitch(state, actions)
     FlowRowButtons {
         Button(onClick = actions::send, enabled = state.canSend, modifier = Modifier.testTag(LlmChatTags.SEND)) { Text("Send") }
         OutlinedButton(onClick = actions::clearConversation, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.CLEAR)) {
@@ -472,6 +476,21 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     }
 }
 
+/** "Tools": the model may call the demo's calculator and clock (#408). */
+@Composable
+private fun ToolsSwitch(state: LlmChatState, actions: LlmChatController) {
+    val label = "Tools: let the model call a calculator and a clock (needs a Jinja chat template)"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Switch(
+            checked = state.toolsEnabled,
+            onCheckedChange = actions::setToolsEnabled,
+            enabled = !state.isBusy,
+            modifier = Modifier.testTag(LlmChatTags.TOOLS).semantics { contentDescription = label },
+        )
+        Text(label)
+    }
+}
+
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage, tag: String) {
@@ -483,13 +502,24 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
         ),
     ) {
         Column(Modifier.padding(12.dp)) {
-            Text(if (user) "You" else "Assistant", style = MaterialTheme.typography.labelSmall)
+            val author = when (message.role) {
+                ChatRole.USER -> "You"
+                ChatRole.TOOL -> "Tool result"
+                else -> "Assistant"
+            }
+            Text(author, style = MaterialTheme.typography.labelSmall)
             message.media.filterIsInstance<LlamaAudio.Pcm>().forEach { clip ->
                 val durationMs = CaptureFormat(clip.sampleRate, clip.channels).durationMs(clip.samples.size)
                 Text(audioClipLabel(durationMs), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
             }
             message.reasoning?.takeIf { it.isNotBlank() }?.let { ReasoningBlock(it, tag, initiallyExpanded = false) }
             if (message.content.isNotBlank()) Text(message.content.trim())
+            message.toolCalls.forEach { call ->
+                Text(
+                    "Calls ${call.name}(${call.argumentsJson})",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
         }
     }
 }
