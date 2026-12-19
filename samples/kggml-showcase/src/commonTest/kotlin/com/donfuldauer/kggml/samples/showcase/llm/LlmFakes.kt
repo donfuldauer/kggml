@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
@@ -75,6 +76,8 @@ class FakeChatModel(
     /** What [chatDroppedMessages] reports after the next chat: messages a shifting engine discarded. */
     override var chatDroppedMessages: Int = 0,
     override var supportsAudio: Boolean = false,
+    /** A reasoning model's thinking, streamed by [chatEvents] before the [chat] reply; `null` for none (#407). */
+    var thinking: String? = null,
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
     val formatCalls = mutableListOf<ChatCall>()
@@ -104,6 +107,25 @@ class FakeChatModel(
     override val estimatedBytes: Long = 1000
     override val appliedConfig: BackendConfig get() = profileConfig ?: spec.config
     override val builtinTemplates: List<String> = listOf("chatml", "gemma", "llama3")
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override fun chatEvents(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<ChatEvent> {
+        val answer = super.chatEvents(messages, options, chatOptions)
+        val reasoning = thinking ?: return answer
+        return flow {
+            emit(ChatEvent.ReasoningDelta(reasoning))
+            answer.collect { event ->
+                emit(
+                    if (event is ChatEvent.Completed) {
+                        val message = ChatMessage.assistant(event.reply.message.content, reasoning)
+                        ChatEvent.Completed(event.reply.copy(message = message))
+                    } else {
+                        event
+                    },
+                )
+            }
+        }
+    }
 
     override fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent> = flow {
         val call = ChatCall(messages, options, chatOptions)

@@ -52,6 +52,7 @@ include(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",

@@ -416,11 +416,102 @@ if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
     kggml_apple_static_prelink(kggml_llama_mtmd kggml_llama_mtmd) # -> apple-static/libkggml_llama_mtmd.a
 endif()
 
+# ---------------------------------------------------------------------------------------------------------
+# kggml_llama_agent: the agent add-on (#407) = llama.cpp's chat layer (common/chat*.cpp: templates rendered as
+# llama-server renders them, the per-model reply parsers separating reasoning from content) + its Kggml C ABI
+# (include/kggml_llama_agent.h, src/agent/)
+# ---------------------------------------------------------------------------------------------------------
+
+# It links kggml_llama for llama.cpp's API and the add-on interface. common.cpp / sampling.cpp / log.cpp are not built
+# (common.cpp reaches into libllama's internals): src/agent/common_shim.cpp defines the few helpers the chat layer uses.
+# The Jinja engine (with json.cpp, unicode.cpp and the budget of #335) is compiled again, hidden: the chat layer drives
+# it directly, and C++ objects cannot cross the engine library's C ABI portably (no dllexport on Windows, typeinfo
+# identity on libc++). Unreferenced sections are dropped at link time.
+include("${_kggml_common_dir}/parsers/sources.cmake")
+set(_kggml_agent_upstream_src
+    "${_kggml_common_dir}/chat.cpp"
+    "${_kggml_common_dir}/chat-auto-parser-generator.cpp"
+    "${_kggml_common_dir}/chat-auto-parser-helpers.cpp"
+    "${_kggml_common_dir}/chat-diff-analyzer.cpp"
+    "${_kggml_common_dir}/chat-peg-parser.cpp"
+    "${_kggml_common_dir}/chat-tts-norm.cpp"
+    "${_kggml_common_dir}/peg-parser.cpp"
+    "${_kggml_common_dir}/json-schema-to-grammar.cpp"
+    "${_kggml_common_dir}/json-schema.cpp"
+    "${_kggml_common_dir}/trie.cpp"
+    ${LLAMA_CHAT_PARSERS_SOURCES}
+    ${_kggml_chat_src}
+)
+list(FILTER _kggml_agent_upstream_src EXCLUDE REGEX "\\.h$")
+set(_kggml_agent_own_sources
+    src/agent/agent_bridge.cpp
+    src/agent/common_shim.cpp
+    src/agent/errors.cpp
+    src/jinja_budget.cpp
+)
+add_library(kggml_llama_agent ${_kggml_llama_library_type} ${_kggml_agent_own_sources} ${_kggml_agent_upstream_src})
+add_library(kggml::llama_agent ALIAS kggml_llama_agent)
+target_include_directories(
+    kggml_llama_agent
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/agent
+        ${CMAKE_CURRENT_SOURCE_DIR}/src # kggml_llama_addon.h, jinja_budget.hpp
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
+)
+# common/ first: its unicode.h, not libllama's src/unicode.h (which is not on this path at all).
+target_include_directories(kggml_llama_agent SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
+target_compile_definitions(
+    kggml_llama_agent
+    PRIVATE
+        KGGML_LLAMA_AGENT_BUILD
+        KGGML_LLAMA_AGENT_VERSION_STRING="${PROJECT_VERSION}"
+        _USE_MATH_DEFINES
+        $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
+        $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_AGENT_TEST_HOOKS=1>
+    PUBLIC KGGML_LLAMA_AGENT_SHARED
+)
+set_target_properties(
+    kggml_llama_agent
+    PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME llama_agent
+)
+if(NOT ANDROID)
+    set_target_properties(kggml_llama_agent PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
+if(MSVC)
+    target_compile_options(
+        kggml_llama_agent
+        PRIVATE /EHsc /utf-8 /bigobj /Gy /Gw
+    )
+    target_link_options(kggml_llama_agent PRIVATE /OPT:REF /OPT:ICF)
+else()
+    target_compile_options(kggml_llama_agent PRIVATE -ffunction-sections -fdata-sections)
+    if(APPLE)
+        if(NOT KGGML_RUNTIME_MONOLITHIC)
+            target_link_options(kggml_llama_agent PRIVATE LINKER:-dead_strip)
+        endif()
+    else()
+        target_link_options(kggml_llama_agent PRIVATE LINKER:--gc-sections)
+    endif()
+endif()
+set_source_files_properties(${_kggml_agent_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
+target_link_libraries(kggml_llama_agent PUBLIC kggml_llama kggml::runtime kggml::ggml PRIVATE Threads::Threads)
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    # Only the C ABI stays global: the add-on's private copies of llama.cpp's Jinja engine and chat helpers (also compiled
+    # into libkggml_llama.a) become local, so both archives link into one app. llama.cpp's vocabulary API stays
+    # unresolved and resolves against the :kggml-llama klib, as for kggml_llama_mtmd.
+    kggml_apple_static_prelink(kggml_llama_agent kggml_llama_agent EXPORTED_SYMBOLS "_kggml_llama_agent_*") # -> apple-static/libkggml_llama_agent.a
+endif()
+
 include(CMakePackageConfigHelpers)
 set(KGGML_LLAMA_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/kggml-llama")
 
 install(
-    TARGETS kggml_llama kggml_llama_mtmd
+    TARGETS kggml_llama kggml_llama_mtmd kggml_llama_agent
     EXPORT kggmlLlamaTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -432,6 +523,7 @@ install(
     FILES
         include/kggml_llama.h
         include/kggml_llama_mtmd.h
+        include/kggml_llama_agent.h
         "${KGGML_LLAMA_SOURCE_DIR}/include/llama.h"
         "${_kggml_mtmd_dir}/mtmd.h"
         "${_kggml_mtmd_dir}/mtmd-helper.h"
@@ -542,6 +634,36 @@ if(KGGML_LLAMA_BUILD_JNI)
     kggml_target_warnings(kggml_llama_mtmd_jni)
     install(
         TARGETS kggml_llama_mtmd_jni
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    # The agent add-on's JNI bridge (com.donfuldauer.kggml.llama.agent.KggmlLlamaAgentJni, #407).
+    add_library(kggml_llama_agent_jni SHARED jni/kggml_llama_agent_jni.cpp)
+    target_include_directories(
+        kggml_llama_agent_jni
+        PRIVATE ${KGGML_LLAMA_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR}
+    )
+    target_link_libraries(kggml_llama_agent_jni PRIVATE kggml_llama_agent kggml_llama kggml::runtime)
+    target_compile_definitions(
+        kggml_llama_agent_jni
+        PRIVATE $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
+    )
+    set_target_properties(
+        kggml_llama_agent_jni
+        PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(NOT APPLE AND NOT WIN32)
+        set(_kggml_agent_jni_map "${CMAKE_CURRENT_SOURCE_DIR}/jni/kggml_llama_agent_jni.map")
+        target_link_options(kggml_llama_agent_jni PRIVATE "LINKER:--version-script=${_kggml_agent_jni_map}")
+        set_property(TARGET kggml_llama_agent_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_agent_jni_map}")
+    endif()
+    if(MSVC)
+        target_compile_options(kggml_llama_agent_jni PRIVATE /EHsc)
+    endif()
+    kggml_target_warnings(kggml_llama_agent_jni)
+    install(
+        TARGETS kggml_llama_agent_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )

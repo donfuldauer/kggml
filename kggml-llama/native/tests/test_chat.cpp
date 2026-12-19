@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -56,6 +57,7 @@ TemplatePtr init(const kggml_llama_model * model, const std::string & source,
 struct Msg {
     int32_t role;
     std::string content;
+    std::optional<std::string> reasoning = std::nullopt;
 };
 
 Msg system_msg(std::string c) {
@@ -70,7 +72,14 @@ Msg assistant_msg(std::string c) {
 
 std::vector<kggml_llama_chat_message> raw(const std::vector<Msg> & msgs) {
     std::vector<kggml_llama_chat_message> out;
-    for (const auto & m : msgs) out.push_back({m.role, m.content.data(), m.content.size()});
+    for (const auto & m : msgs) {
+        kggml_llama_chat_message r{m.role, m.content.data(), m.content.size(), nullptr, 0};
+        if (m.reasoning) {
+            r.reasoning = m.reasoning->data();
+            r.reasoning_len = m.reasoning->size();
+        }
+        out.push_back(r);
+    }
     return out;
 }
 
@@ -273,6 +282,71 @@ TEST_F(ChatTemplate, MistralNemoRejectsNonAlternatingRolesWithItsOwnMessage) {
               "[INST]a[/INST]b</s>[INST]S\n\nc[/INST]");
 }
 
+TEST_F(ChatTemplate, ContinuingAnAssistantMessageOpensNoNewTurn) {
+    auto t = init(model_.get(), read_template("Qwen-Qwen2.5-7B-Instruct.jinja"));
+    ASSERT_TRUE(t);
+    const std::string head = "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n"
+                             "<|im_start|>assistant\n";
+    // The prefill follows the generation prompt: no <|im_end|>, no second assistant turn.
+    const std::string continued =
+        render(t.get(), {system_msg("Be brief."), user_msg("Hi"), assistant_msg("Sure, the answer")},
+               KGGML_LLAMA_CHAT_GENERATION_CONTINUE);
+    EXPECT_EQ(continued, head + "Sure, the answer");
+    // An empty prefill continues from the generation prompt itself.
+    EXPECT_EQ(render(t.get(), {system_msg("Be brief."), user_msg("Hi"), assistant_msg("")},
+                     KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              head);
+
+    // Builtin formats continue the same way.
+    auto chatml = init(model_.get(), "chatml", KGGML_LLAMA_CHAT_TEMPLATE_BUILTIN);
+    ASSERT_TRUE(chatml);
+    EXPECT_EQ(render(chatml.get(), {user_msg("Hi"), assistant_msg("Hel")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHel");
+
+    // The tiny chat model's own template (BOS stripped, as for any render).
+    auto tiny = init(chat_model_.get(), kTinyChatTemplate);
+    ASSERT_TRUE(tiny);
+    EXPECT_EQ(render(tiny.get(), {user_msg("hi"), assistant_msg("ab")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              "user hi</s>assistant ab");
+}
+
+TEST_F(ChatTemplate, ContinuingNeedsAFinalAssistantMessageAndAGenerationPrompt) {
+    auto t = init(model_.get(), read_template("Qwen-Qwen2.5-7B-Instruct.jinja"));
+    ASSERT_TRUE(t);
+    std::string out;
+    EXPECT_EQ(apply(t.get(), {user_msg("Hi")}, out, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(apply(t.get(), {}, out, KGGML_LLAMA_CHAT_GENERATION_CONTINUE), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(apply(t.get(), {user_msg("Hi"), {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "a", std::string("plan")}}, out,
+                    KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(apply(t.get(), {user_msg("Hi")}, out, 3), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(apply(t.get(), {user_msg("Hi")}, out, -1), KGGML_STATUS_INVALID_ARGUMENT);
+
+    // A template without a generation prompt cannot tell where the assistant's turn starts.
+    auto plain = init(model_.get(), "{% for m in messages %}{{ m['content'] }}\n{% endfor %}");
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(apply(plain.get(), {user_msg("Hi"), assistant_msg("He")}, out, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_TRUE(contains(kggml_llama_last_error(), "cannot continue")) << kggml_llama_last_error();
+}
+
+TEST_F(ChatTemplate, ReasoningIsRenderedAsReasoningContent) {
+    auto t = init(model_.get(), read_template("Qwen-Qwen3-0.6B.jinja"));
+    ASSERT_TRUE(t);
+    const std::string out =
+        render(t.get(), {user_msg("Hi"), {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, "Hello", std::string("greet back")}}, 0);
+    EXPECT_TRUE(contains(out, "<|im_start|>assistant\n<think>\ngreet back\n</think>\n\nHello<|im_end|>")) << out;
+    // Without reasoning there is no think block for that turn.
+    const std::string none = render(t.get(), {user_msg("Hi"), assistant_msg("Hello")}, 0);
+    EXPECT_FALSE(contains(none, "greet back")) << none;
+    // A NULL reasoning with a length is rejected.
+    std::vector<kggml_llama_chat_message> m{{KGGML_LLAMA_CHAT_ROLE_USER, "Hi", 2, nullptr, 3}};
+    size_t n = 0;
+    EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, nullptr, 0, &n),
+              KGGML_STATUS_INVALID_ARGUMENT);
+}
+
 TEST_F(ChatTemplate, BuiltinTemplates) {
     int32_t count = 0;
     EXPECT_EQ(kggml_llama_chat_builtin_templates(nullptr, 0, &count), KGGML_STATUS_BUFFER_TOO_SMALL);
@@ -329,9 +403,9 @@ TEST_F(ChatTemplate, ContentRoundTripsByLength) {
     // Contents are taken by length: the bytes after `content_len` (here "IGNORED") are never read.
     const std::string backing = nul + "IGNORED";
     const kggml_llama_chat_message msgs[] = {
-        {KGGML_LLAMA_CHAT_ROLE_USER, backing.data(), nul.size()},
-        {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, utf8.data(), utf8.size()},
-        {KGGML_LLAMA_CHAT_ROLE_USER, nullptr, 0},
+        {KGGML_LLAMA_CHAT_ROLE_USER, backing.data(), nul.size(), nullptr, 0},
+        {KGGML_LLAMA_CHAT_ROLE_ASSISTANT, utf8.data(), utf8.size(), nullptr, 0},
+        {KGGML_LLAMA_CHAT_ROLE_USER, nullptr, 0, nullptr, 0},
     };
     size_t n = 0;
     ASSERT_EQ(kggml_llama_chat_template_apply(t.get(), msgs, 3, 0, -1, nullptr, 0, &n), KGGML_STATUS_OK)
@@ -362,7 +436,7 @@ TEST_F(ChatTemplate, InvalidVariablesAndArgumentsAreInvalidArgument) {
     EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), &bad_role, 1, 1, -1, nullptr, 0, &n),
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_TRUE(contains(kggml_llama_last_error(), "invalid role 7")) << kggml_llama_last_error();
-    kggml_llama_chat_message null_content{KGGML_LLAMA_CHAT_ROLE_USER, nullptr, 3};
+    kggml_llama_chat_message null_content{KGGML_LLAMA_CHAT_ROLE_USER, nullptr, 3, nullptr, 0};
     EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), &null_content, 1, 1, -1, nullptr, 0, &n),
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, 2, nullptr, 0, &n),

@@ -416,6 +416,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#297] Audio prompt with a real audio-language model (Ultravox / Qwen2-Audio mmproj) on Android, iOS and desktop:
   PCM, WAV and MP3 clips answered correctly, the showcase's "Attach audio", cancellation within one 30 s chunk, no
   temporary files — [`kggml-llama/README.md` ("Manual verification", step 12)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#407] Reasoning separation and prefill with real reasoning models (Qwen3, DeepSeek-R1 distill, gpt-oss) on
+  desktop, iPhone and Android, and the showcase's collapsible reasoning block —
+  [`kggml-llama/README.md` ("Manual verification", step 13)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 - [ ] [#468] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #468's head `5011965f` never got a hosted runner and
   was cancelled after 15 min with no steps; the bug sweep touches Kotlin common code, the llama / mtmd, diffusion and
   upscaler native bridges incl. `AppleUpscalerBridge`, and the model-manager / audio Apple sources) —

@@ -13,9 +13,11 @@ directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
   * kggml_<engine>_jni.dll imports kggml_<engine>.dll and exports only JNI entry points (Java_* / JNI_On*).
 
 llama_mtmd audits kggml-llama-multimodal's add-on library (issue #450) the same way, except that kggml_llama_mtmd.dll
-imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports libmtmd but no llama_* name.
+imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports libmtmd but no llama_* name. llama_agent
+audits kggml-llama-agent's library (issue #407) like llama_mtmd: it exports only its kggml_llama_agent_* C ABI (its
+private copy of llama.cpp's chat layer and Jinja engine stays hidden).
 
-Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|diffusion|upscaler> <engine-bin-dir> <runtime-bin-dir>
+Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|llama_agent|diffusion|upscaler> <engine-bin-dir> <runtime-bin-dir>
                            [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
        audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
@@ -72,6 +74,16 @@ REQUIRED_EXPORTS = {
         "kggml_llama_mtmd_eval_chunks",
         "kggml_llama_mtmd_chunks_free",
     ],
+    # kggml-llama-agent's library (issue #407): llama.cpp's chat layer behind its C ABI, on top of kggml_llama.dll.
+    "llama_agent": [
+        "kggml_llama_agent_version",
+        "kggml_llama_agent_check_engine",
+        "kggml_llama_agent_last_error",
+        "kggml_llama_agent_templates_init",
+        "kggml_llama_agent_session_init",
+        "kggml_llama_agent_session_feed",
+        "kggml_llama_agent_session_message",
+    ],
     "diffusion": [
         "new_sd_ctx",
         "free_sd_ctx",
@@ -103,9 +115,20 @@ REQUIRED_EXPORTS = {
 # Upstream API prefixes of the *other* engines: finding one exported means an engine embeds another's library.
 FOREIGN_PREFIXES = {
     "whisper": ("llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_"),
-    "llama": ("whisper_", "mtmd_", "kggml_llama_mtmd_", "new_sd_ctx", "generate_image", "sd_"),
+    "llama": ("whisper_", "mtmd_", "kggml_llama_mtmd_", "kggml_llama_agent_", "new_sd_ctx", "generate_image", "sd_"),
     # The add-on uses llama.cpp from kggml_llama.dll: exporting llama_* would mean a second llama.cpp copy.
     "llama_mtmd": ("whisper_", "llama_", "kggml_llama_model", "new_sd_ctx", "generate_image", "sd_"),
+    # Only its C ABI: no llama.cpp, libmtmd, or chat-layer (common_*) export.
+    "llama_agent": (
+        "whisper_",
+        "llama_",
+        "mtmd_",
+        "kggml_llama_model",
+        "common_",
+        "new_sd_ctx",
+        "generate_image",
+        "sd_",
+    ),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
     "upscaler": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "new_upscaler_ctx", "upscale"),
 }
@@ -114,6 +137,7 @@ JNI_ENTRY = {
     "whisper": "Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe",
     "llama": "Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode",
     "llama_mtmd": "Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdEvalChunks",
+    "llama_agent": "Java_com_donfuldauer_kggml_llama_agent_KggmlLlamaAgentJni_nativeSessionFeed",
     "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
     "upscaler": "Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale",
 }
@@ -122,7 +146,10 @@ RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
 
 # The DLLs an engine's library must import. An add-on library imports its engine's DLL (whose llama.cpp it uses)
 # and ggml from the runtime; it needs nothing of kggml_runtime.dll itself.
-REQUIRED_IMPORTS = {"llama_mtmd": ("ggml-base.dll", "kggml_llama.dll")}
+REQUIRED_IMPORTS = {
+    "llama_mtmd": ("ggml-base.dll", "kggml_llama.dll"),
+    "llama_agent": ("ggml-base.dll", "kggml_llama.dll"),
+}
 
 
 class PeError(Exception):

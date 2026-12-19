@@ -59,6 +59,8 @@ internal class ChatShiftState(
     var conversation: ChatConversation,
     val options: ChatOptions,
     val trimmed: List<ChatMessage>,
+    /** [ChatRenderRequest.parse] of the chat: its renderings during the generation use the same renderer. */
+    val parse: Boolean = false,
 )
 
 /**
@@ -96,22 +98,31 @@ internal class EngineContextShift(private val host: ShiftHost) {
      * the conversation without the messages discarded earlier, trimmed to fit the context. Cancellation is checked
      * between the renderings of the trimming.
      */
-    suspend fun chatPrompt(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): PromptInput {
+    suspend fun chatPrompt(
+        messages: List<ChatMessage>,
+        options: GenerationOptions,
+        chatOptions: ChatOptions,
+        parse: Boolean = false,
+    ): PromptInput {
         val shift = chatOptions.contextShift
         if (shift == null || !options.reusePromptCache) reset()
-        if (shift == null) return PromptInput.chat(host.render(ChatRenderRequest(messages, chatOptions, true, requireUserLast = true)))
+        if (shift ==
+            null
+        ) {
+            return PromptInput.chat(host.render(ChatRenderRequest(messages, chatOptions, true, requireUserLast = true, parse)))
+        }
         chatRuleViolation(messages, requireUserLast = true)?.let { throw InvalidInputException(it) }
         val system = messages.takeWhile { it.role == ChatRole.SYSTEM }
         val others = messages.subList(system.size, messages.size)
         val prefix = droppedPrefix
         if (prefix.size >= others.size || others.subList(0, prefix.size) != prefix) reset()
         val conversation = ChatConversation.of(system + others.subList(droppedPrefix.size, others.size))
-        val systemLength = if (system.isEmpty()) 0 else tokensOf(system, chatOptions, generationPrompt = false)?.size ?: 0
+        val systemLength = if (system.isEmpty()) 0 else tokensOf(system, chatOptions, generationPrompt = false, parse)?.size ?: 0
         var last: Pair<List<ChatMessage>, RenderedChat>? = null
         val job = currentCoroutineContext().job
         val measure = { candidate: List<ChatMessage> ->
             job.ensureActive()
-            val rendered = host.render(ChatRenderRequest(candidate, chatOptions, true, requireUserLast = true))
+            val rendered = host.render(ChatRenderRequest(candidate, chatOptions, true, requireUserLast = true, parse))
             last = candidate to rendered
             host.positions(rendered)
         }
@@ -119,8 +130,8 @@ internal class EngineContextShift(private val host: ShiftHost) {
             .fit(conversation, host.contextLength, shift.discardFraction, systemLength)
         job.ensureActive()
         val rendered = last?.takeIf { it.first == fitted.messages }?.second
-            ?: host.render(ChatRenderRequest(fitted.messages, chatOptions, true, requireUserLast = true))
-        return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, fitted.dropped))
+            ?: host.render(ChatRenderRequest(fitted.messages, chatOptions, true, requireUserLast = true, parse))
+        return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, fitted.dropped, parse))
     }
 
     /**
@@ -205,7 +216,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
     private fun turnShift(chat: ChatShiftState?, reply: SessionTokens?, fraction: Float): ChatHistoryTrimmer.Shift? {
         if (chat == null || reply == null) return null
         val session = host.session
-        return ChatHistoryTrimmer({ 0 }) { tokensOf(it, chat.options, generationPrompt = true) }
+        return ChatHistoryTrimmer({ 0 }) { tokensOf(it, chat.options, generationPrompt = true, chat.parse) }
             .shift(chat.conversation, session.snapshot(), session.length, reply.snapshot(), fraction)
     }
 
@@ -228,8 +239,13 @@ internal class EngineContextShift(private val host: ShiftHost) {
      * The tokens a chat evaluates for [messages], or `null` when the template fails or they carry media (a failure
      * only makes a turn-aligned shift fall back).
      */
-    private fun tokensOf(messages: List<ChatMessage>, chatOptions: ChatOptions, generationPrompt: Boolean): IntArray? = try {
-        val rendered = host.render(ChatRenderRequest(messages, chatOptions, generationPrompt, requireUserLast = false))
+    private fun tokensOf(
+        messages: List<ChatMessage>,
+        chatOptions: ChatOptions,
+        generationPrompt: Boolean,
+        parse: Boolean,
+    ): IntArray? = try {
+        val rendered = host.render(ChatRenderRequest(messages, chatOptions, generationPrompt, requireUserLast = false, parse))
         if (rendered.media.isEmpty()) host.tokens(rendered) else null
     } catch (_: InferenceException) {
         null
