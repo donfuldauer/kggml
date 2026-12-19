@@ -64,8 +64,9 @@ internal object KggmlDiffusionJni {
     /**
      * txt2img, or image-to-image with [initPixels] (+ inpainting with [maskPixels]); their dimensions travel in [ints].
      * The native side copies them before the call (nothing is pinned during inference). [listener] (may be null) is
-     * called back on this thread for every progress point and every requested live preview (#410). On OK [outDims] holds width, height, channels and
-     * `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before returning.
+     * called back on this thread for every progress point and every requested live preview (#410). On OK [outDims]
+     * holds width, height, channels and `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before
+     * returning.
      */
     @JvmStatic external fun nativeGenerate(
         handle: Long,

@@ -287,14 +287,14 @@ public class DiffusionImage(
 }
 
 /** How a live preview ([DiffusionPreview]) turns the sampler's latent into a picture. */
-public enum class DiffusionPreviewMode(internal val nativeValue: Int) {
+public enum class DiffusionPreviewMode {
     /**
      * A fixed linear latent-to-RGB projection: nearly free, blurry and color-approximate, computed at latent resolution
      * (1/8 of the image size) and scaled up. Needs no extra weights; models without a known projection send no previews.
      * Experimental: new in 0.6.0.
      */
     @ExperimentalKggmlApi
-    PROJECTION(1),
+    PROJECTION,
 
     /**
      * A decode with the tiny autoencoder of [DiffusionModelFiles.taesdPath] (TAESD): close to the final picture at a
@@ -302,14 +302,18 @@ public enum class DiffusionPreviewMode(internal val nativeValue: Int) {
      * Experimental: new in 0.6.0.
      */
     @ExperimentalKggmlApi
-    TAESD(2),
+    TAESD,
 
     /**
      * A full VAE decode: the most faithful preview, about as slow as the final decode, once per preview. Experimental:
      * new in 0.6.0.
      */
     @ExperimentalKggmlApi
-    VAE(3),
+    VAE,
+    ;
+
+    /** `KGGML_DIFFUSION_PREVIEW_*` (stable-diffusion.cpp `preview_t`): the entries in their order, from 1. */
+    internal val nativeValue: Int get() = ordinal + 1
 }
 
 /**

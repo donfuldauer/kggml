@@ -260,21 +260,23 @@ private val previewCallback = staticCFunction {
         userData: COpaquePointer?,
     ->
     val forward = userData?.asStableRef<ProgressForward>()?.get()
-    val view = frame?.pointed
-    val data = view?.data
-    if (forward != null && view != null && data != null && view.channels.toInt() == PREVIEW_CHANNELS) {
-        val width = view.width.toInt()
-        val height = view.height.toInt()
-        val size = width.toLong() * height * PREVIEW_CHANNELS
-        val pixels = if (size in 1..Int.MAX_VALUE) runCatching { data.reinterpret<ByteVar>().readBytes(size.toInt()) }.getOrNull() else null
-        if (pixels != null) {
-            try {
-                forward.listener.onPreview(step, total, width, height, pixels)
-            } catch (_: Throwable) {
-                kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
-            }
+    val view = frame?.pointed?.takeIf { it.channels.toInt() == PREVIEW_CHANNELS }
+    val pixels = view?.let { copyPreviewPixels(it) }
+    if (forward != null && view != null && pixels != null) {
+        try {
+            forward.listener.onPreview(step, total, view.width.toInt(), view.height.toInt(), pixels)
+        } catch (_: Throwable) {
+            kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
         }
     }
+}
+
+/** A copy of the RGB8 pixels of a borrowed preview frame, or `null` when it has none or is too large for a `ByteArray`. */
+@OptIn(ExperimentalForeignApi::class)
+private fun copyPreviewPixels(view: kggml_diffusion_image_view): ByteArray? {
+    val data = view.data ?: return null
+    val size = view.width.toLong() * view.height.toLong() * PREVIEW_CHANNELS
+    return if (size in 1..Int.MAX_VALUE) data.reinterpret<ByteVar>().readBytes(size.toInt()) else null
 }
 
 /** Channels of a preview frame (RGB8). */

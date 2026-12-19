@@ -41,7 +41,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[7] = params.keepVaeOnCpu.toInt()
         ints[8] = params.vaeDecodeOnly.toInt()
         ints[9] = params.weightType
-        ints[10] = params.taePreviewOnly.toInt()
+        ints[TAE_PREVIEW_ONLY_INDEX] = params.taePreviewOnly.toInt()
         val out = LongArray(1)
         val status = KggmlDiffusionJni.nativeContextCreate(paths, ints, out)
         return RawHandleResult(status, if (status == DiffusionStatus.OK) out[0] else 0L)
@@ -118,6 +118,9 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
         /** Index of preview_mode / preview_interval / preview_noisy in the generate ints (#410). */
         private const val PREVIEW_OFFSET = 13
+
+        /** Index of `tae_preview_only` in the context ints (#410). */
+        private const val TAE_PREVIEW_ONLY_INDEX = 10
 
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {
