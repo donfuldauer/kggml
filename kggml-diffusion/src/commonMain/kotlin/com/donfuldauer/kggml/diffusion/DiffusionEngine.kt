@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
@@ -27,6 +28,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.job
 
 /**
@@ -207,6 +211,11 @@ public class DiffusionEngine internal constructor(
      * - [DiffusionEvent.Progress] — `step = 0` when sampling starts, then one per completed denoising step
      *   ([DiffusionPhase.DENOISING]); with [DiffusionGenerationParams.vaeTiling] the VAE tiles follow
      *   ([DiffusionPhase.VAE_TILES]). Progress is buffered, so a slow collector never stalls the sampler.
+     * - [DiffusionEvent.Preview] — only with [DiffusionGenerationParams.preview]: the picture forming, every
+     *   [DiffusionPreview.everySteps] denoising steps, emitted before that step's progress. A collector slower than
+     *   the previews gets only the newest one (older ones are dropped, never queued), so they never stall the sampler
+     *   or pile up in memory; the frame it then receives may be of a later step than the progress events around it
+     *   ([DiffusionEvent.Preview.step] names the step it shows).
      * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage].
      * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory, a LoRA that cannot be
      *   used, reported as [com.donfuldauer.kggml.core.InvalidInputException] naming the file ([DiffusionLora]),
@@ -226,6 +235,8 @@ public class DiffusionEngine internal constructor(
      * @throws IllegalArgumentException immediately if [DiffusionGenerationParams.width] or
      *   [DiffusionGenerationParams.height] is not a multiple of the loaded model's [DiffusionModelInfo.dimensionMultiple]
      *   (64 for SD 1.x / 2.x / XL), before any native work.
+     * @throws InvalidInputException immediately if [DiffusionGenerationParams.preview] asks for
+     *   [DiffusionPreviewMode.TAESD] previews and the engine was loaded without [DiffusionModelFiles.taesdPath].
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
         checkGenerate(params)
@@ -246,6 +257,8 @@ public class DiffusionEngine internal constructor(
      *   [DiffusionEngineOptions.imageToImage] = `true` (the VAE encoder is not loaded).
      * @throws IllegalArgumentException immediately if the init image is not exactly [DiffusionGenerationParams.width] x
      *   [DiffusionGenerationParams.height], or the size is not a multiple of [DiffusionModelInfo.dimensionMultiple].
+     * @throws InvalidInputException immediately for [DiffusionPreviewMode.TAESD] previews without a
+     *   [DiffusionModelFiles.taesdPath] (see [generate]).
      */
     @ExperimentalKggmlApi
     public fun generate(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams): Flow<DiffusionEvent> {
@@ -269,20 +282,31 @@ public class DiffusionEngine internal constructor(
             "width and height must be multiples of $multiple for this model (DiffusionModelInfo.dimensionMultiple), " +
                 "got ${params.width}x${params.height}"
         }
+        if (params.preview?.mode == DiffusionPreviewMode.TAESD && model.taesdPath.isNullOrEmpty()) {
+            throw InvalidInputException(
+                "DiffusionPreviewMode.TAESD previews need a TAESD model: load the engine with DiffusionModelFiles(taesdPath = ...)",
+            )
+        }
     }
 
     private fun generationFlow(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams?): Flow<DiffusionEvent> =
-        channelFlow {
-            // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
-            // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the producer),
-            // so the last generation to leave shuts the executor down instead (see close()).
-            activeGenerations += 1
-            try {
-                serial { runGeneration(params.toRaw(imageToImage), params, this@channelFlow) }
-            } finally {
-                if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
-            }
-        }.buffer(Channel.UNLIMITED)
+        flow {
+            // Live previews (#410) bypass the unbounded event buffer: the newest one waits in `previews` and a `null`
+            // in the channel marks that one is ready, so a slow collector holds at most one preview, never a backlog.
+            val previews = LatestPreview()
+            val events = channelFlow<DiffusionEvent?> {
+                // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
+                // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the
+                // producer), so the last generation to leave shuts the executor down instead (see close()).
+                activeGenerations += 1
+                try {
+                    serial { runGeneration(params.toRaw(imageToImage), params, this@channelFlow, previews) }
+                } finally {
+                    if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
+                }
+            }.buffer(Channel.UNLIMITED)
+            emitAll(events.mapNotNull { it ?: previews.take() })
+        }
 
     /**
      * Runs [generate] to completion and returns the image. [onProgress] (optional) receives every
@@ -325,6 +349,7 @@ public class DiffusionEngine internal constructor(
         flow.collect { event ->
             when (event) {
                 is DiffusionEvent.Progress -> onProgress?.invoke(event)
+                is DiffusionEvent.Preview -> Unit // only emitted when requested; generate() delivers them
                 is DiffusionEvent.Completed -> image = event.image
                 is DiffusionEvent.Error -> throw event.exception
             }
@@ -425,6 +450,7 @@ public class DiffusionEngine internal constructor(
         vaeDecodeOnly = !options.imageToImage,
         weightType = options.weightType,
         loraApplyMode = options.loraApplyMode.nativeValue,
+        taePreviewOnly = options.previewTaesdOnly && !model.taesdPath.isNullOrEmpty(),
     )
 
     private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend, fallback: BackendFallbackTracker) {
@@ -477,18 +503,32 @@ public class DiffusionEngine internal constructor(
     private suspend fun runGeneration(
         raw: RawGenerateParams,
         params: DiffusionGenerationParams,
-        out: ProducerScope<DiffusionEvent>,
+        out: ProducerScope<DiffusionEvent?>,
+        previews: LatestPreview,
     ) {
         val bridge = bridges.get()
         try {
             val tracker = DiffusionProgressTracker()
             // Runs inside the blocking native call: never suspends and never throws into native code. The flow's
             // channel is unbounded, so trySend only fails once the collector is gone.
-            val listener = DiffusionProgressListener { phase, step, total, secondsPerStep ->
-                try {
-                    tracker.onProgress(phase, step, total, secondsPerStep)?.let { out.trySend(it) }
-                } catch (_: Throwable) {
-                    // A progress event is never worth failing a generation for.
+            val listener = object : DiffusionProgressListener {
+                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                    try {
+                        tracker.onProgress(phase, step, totalSteps, secondsPerStep)?.let { out.trySend(it) }
+                    } catch (_: Throwable) {
+                        // A progress event is never worth failing a generation for.
+                    }
+                }
+
+                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {
+                    try {
+                        val image = DiffusionImage(width, height, RGB_CHANNELS, pixels)
+                        val total = totalSteps.coerceAtLeast(0)
+                        val preview = DiffusionEvent.Preview(step.coerceAtLeast(0), total, image)
+                        if (previews.offer(preview)) out.trySend(null) // the marker of a newly filled slot
+                    } catch (_: Throwable) {
+                        // Neither is a preview (a malformed frame is dropped).
+                    }
                 }
             }
             val ctx = context
@@ -591,6 +631,21 @@ public class DiffusionEngine internal constructor(
 }
 
 /**
+ * The newest live preview (#410) of one [DiffusionEngine.generate] collection that the collector has not taken yet. The
+ * engine thread [offer]s each preview, replacing an untaken one (newest wins); the collector [take]s it when it reaches
+ * the marker [offer] asked for. Thread-safe.
+ */
+internal class LatestPreview {
+    private val slot = AtomicReference<DiffusionEvent.Preview?>(null)
+
+    /** Stores [preview]; `true` when the slot was empty, i.e. the caller must queue a marker for it. */
+    fun offer(preview: DiffusionEvent.Preview): Boolean = slot.exchange(preview) == null
+
+    /** The newest untaken preview, or `null` when a newer marker's preview was already taken. */
+    fun take(): DiffusionEvent.Preview? = slot.exchange(null)
+}
+
+/**
  * The raw request; with [imageToImage] its init image / mask are passed on as the caller's arrays (no copy, rule 4).
  */
 internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImageParams? = null): RawGenerateParams = RawGenerateParams(
@@ -610,4 +665,7 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     mask = imageToImage?.mask?.let(RawImageInput::of),
     strength = imageToImage?.strength ?: DiffusionImageToImageParams.DEFAULT_STRENGTH,
     loras = loras.map { RawLora(it.path, it.weight) },
+    previewMode = preview?.mode?.nativeValue ?: RawGenerateParams.PREVIEW_NONE,
+    previewInterval = preview?.everySteps ?: 1,
+    previewNoisy = preview?.denoised == false,
 )

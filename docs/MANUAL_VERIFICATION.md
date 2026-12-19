@@ -436,6 +436,10 @@ when it has been run; a failed check becomes a new issue.
   [`kggml-runtime/native/README.md` ("KleidiAI kernels (arm64)")](../kggml-runtime/native/README.md#kleidiai-kernels-arm64)
 - [ ] [#412] CI re-run on Ubuntu (clang-tidy step timed out on kggml-diffusion's vocabulary data, #484; run locally
   clean for runtime, whisper and llama) — [PR #476](https://github.com/donfuldauer/kggml/pull/476)
+- [ ] [#410] Live previews with a real model (SD-Turbo, SD 1.5) on desktop, Android and iPhone: projection previews
+  show the picture forming, TAESD previews with `previewTaesdOnly` keep the full-VAE final image, cancellation after a
+  preview, and the showcase's live preview —
+  [`kggml-diffusion/README.md` ("Manual check: live previews")](../kggml-diffusion/README.md#manual-check-live-previews-410)
 - [ ] [#409] Showcase file transcription of a 5 to 10 minute recording on Android and iPhone: progress advances per
   30 s window, segments appear live, Cancel stops promptly and keeps them —
   [`samples/kggml-showcase/README.md` ("File transcription progress on a long recording")](../samples/kggml-showcase/README.md#file-transcription-progress-on-a-long-recording)

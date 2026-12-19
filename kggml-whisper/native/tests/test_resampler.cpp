@@ -1,6 +1,8 @@
-// Resampling accuracy: 44.1 / 48 kHz mono / stereo Float32 / Int16 -> 16 kHz mono Float32.
+// Resampling accuracy through the whisper C ABI, which forwards to the runtime's converter (kggml_pcm.h; its internals
+// are tested in kggml-runtime/native/tests/test_pcm_resampler.cpp): 44.1 / 48 kHz mono / stereo Float32 / Int16 ->
+// 16 kHz mono Float32.
 #include "kggml_whisper.h"
-#include "resampler.hpp"
+#include "pad.hpp"
 
 #include <gtest/gtest.h>
 
@@ -128,31 +130,6 @@ TEST(Resampler, OutputLengthIsCeilOfRatio) {
     EXPECT_EQ(n, 200u);
     EXPECT_EQ(kggml_whisper_resampled_length(1, 999, 16000, &n), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_resampled_length(1, 48000, 16000, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
-}
-
-TEST(Resampler, OutputLengthNeverWraps) {
-    // #387 B038: in_frames * up wrapped for frame counts below the old kMaxFrames bound (status OK, wrong length).
-    using kggml::whisper::Resampler;
-    size_t n = 0;
-    // Downsampling a large count stays exact: ceil(2^58 * 160 / 441) (was 20914675820532372).
-    ASSERT_EQ(kggml_whisper_resampled_length(size_t{1} << 58U, 44100, 16000, &n), KGGML_STATUS_OK);
-    EXPECT_EQ(n, size_t{104573379102661858ULL});
-    // Upsampling it would need more frames than a float buffer can hold.
-    EXPECT_EQ(kggml_whisper_resampled_length(size_t{1} << 58U, 16000, 384000, &n), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(Resampler::ceil_scale(uint64_t{1} << 58U, 160, 441), 104573379102661858ULL);
-    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX, 2, 1), UINT64_MAX);
-    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX, 1, 1), UINT64_MAX);
-    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX - 1, 1, 1), UINT64_MAX - 1);
-    EXPECT_EQ(Resampler::ceil_scale(7, 3, 2), 11U);
-}
-
-TEST(Resampler, InternalOutputLengthIsZeroForNonPositiveRates) {
-    // The C API validates rates first; the internal helper must still never divide by zero (clang-tidy, #139).
-    using kggml::whisper::Resampler;
-    EXPECT_EQ(Resampler::output_length(100, 0, 16000), 0u);
-    EXPECT_EQ(Resampler::output_length(100, 16000, 0), 0u);
-    EXPECT_EQ(Resampler::output_length(100, -48000, 16000), 0u);
-    EXPECT_EQ(Resampler::output_length(100, 8000, 16000), 200u);
 }
 
 TEST(Resampler, SincSuppressesAliasingWhenDownsampling) {

@@ -35,6 +35,7 @@ add_executable(
     test_gpu_failure.cpp
     test_upload.cpp
     test_img2img.cpp
+    test_preview.cpp
     test_vocab.cpp
     test_lora.cpp
     fixtures.cpp

@@ -48,6 +48,9 @@ add_executable(
     test_cpu_backend.cpp
     test_cpu_kleidiai.cpp
     test_device_policy.cpp
+    test_pcm.cpp
+    test_pcm_resampler.cpp
+    ${PROJECT_SOURCE_DIR}/src/resampler.cpp
 )
 # ggml-feats.h for src/cpu_kleidiai.cpp (#412).
 target_include_directories(kggml_runtime_tests SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/src)

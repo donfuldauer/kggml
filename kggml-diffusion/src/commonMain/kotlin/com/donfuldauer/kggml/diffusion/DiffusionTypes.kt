@@ -70,6 +70,11 @@ public data class DiffusionModelFiles(
  * @property loraApplyMode how generations apply their LoRAs ([DiffusionGenerationParams.loras]):
  *   [DiffusionLoraApplyMode.AUTO] (the default) merges them into unquantized models and applies them at run time on
  *   quantized ones. Experimental (passing it uses experimental API): LoRAs are new in 0.6.0 (#411).
+ * @property previewTaesdOnly with [DiffusionModelFiles.taesdPath] set, load the TAESD only for
+ *   [DiffusionPreviewMode.TAESD] live previews ([DiffusionGenerationParams.preview]) while the final image keeps the
+ *   full VAE (stable-diffusion.cpp `tae_preview_only`). The default `false` makes a `taesdPath` the decoder of the final
+ *   image too (faster, lower quality). Ignored without a `taesdPath`. Experimental (passing it uses experimental API):
+ *   live previews are new in 0.6.0.
  */
 public data class DiffusionEngineOptions(
     val gpuDevice: Int = 0,
@@ -83,6 +88,9 @@ public data class DiffusionEngineOptions(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.6.0")
     val loraApplyMode: DiffusionLoraApplyMode = DiffusionLoraApplyMode.AUTO,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.6.0")
+    val previewTaesdOnly: Boolean = false,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -240,6 +248,9 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  *   of a large image has a high memory peak.
  * @property loras LoRA adapters to apply ([DiffusionLora]), at most [MAX_LORAS], each file at most once; empty (the
  *   default) generates with the model alone. Experimental (passing it uses experimental API): new in 0.6.0 (#411).
+ * @property preview live previews of the picture forming while it denoises ([DiffusionEvent.Preview]), or `null` for
+ *   none (the default). Experimental (reading it needs the opt-in; passing it to the constructor or to `copy` uses
+ *   experimental API): live previews are new in 0.6.0.
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -257,6 +268,9 @@ public data class DiffusionGenerationParams(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.6.0")
     val loras: List<DiffusionLora> = emptyList(),
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.6.0")
+    val preview: DiffusionPreview? = null,
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
@@ -365,6 +379,76 @@ public class DiffusionImage(
     override fun toString(): String = "DiffusionImage(${width}x${height}x$channels)"
 }
 
+/** How a live preview ([DiffusionPreview]) turns the sampler's latent into a picture. */
+public enum class DiffusionPreviewMode {
+    /**
+     * A fixed linear latent-to-RGB projection: nearly free, blurry and color-approximate, computed at latent resolution
+     * (1/8 of the image size) and scaled up. Needs no extra weights; models without a known projection send no previews.
+     * Experimental: new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    PROJECTION,
+
+    /**
+     * A decode with the tiny autoencoder of [DiffusionModelFiles.taesdPath] (TAESD): close to the final picture at a
+     * fraction of a VAE decode's cost. Requires a `taesdPath`; see [DiffusionEngineOptions.previewTaesdOnly].
+     * Experimental: new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    TAESD,
+
+    /**
+     * A full VAE decode: the most faithful preview, about as slow as the final decode, once per preview. Experimental:
+     * new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    VAE,
+    ;
+
+    /** `KGGML_DIFFUSION_PREVIEW_*` (stable-diffusion.cpp `preview_t`): the entries in their order, from 1. */
+    internal val nativeValue: Int get() = ordinal + 1
+}
+
+/**
+ * Live previews of a generation ([DiffusionGenerationParams.preview]): every [everySteps] denoising steps the engine
+ * emits a [DiffusionEvent.Preview] with the picture forming, so an app can show it and let the user cancel a bad seed
+ * early. Previews never stall the sampler: a collector that is slower than the previews only gets the newest one.
+ *
+ * Experimental: new in 0.6.0; video frames and more preview sources may reshape it.
+ *
+ * @property mode how the preview is computed; [DiffusionPreviewMode.PROJECTION] (the default) is nearly free, the
+ *   decodes cost time on every preview.
+ * @property everySteps a preview after every this many denoising steps (`1..`[DiffusionGenerationParams.MAX_SAMPLE_STEPS]):
+ *   steps `everySteps`, `2 * everySteps`, ...
+ * @property denoised `true` (the default) previews the sampler's estimate of the final image after each step; `false`
+ *   previews the noisy input of the step instead (mostly noise until the last steps).
+ * @throws IllegalArgumentException when [everySteps] is out of range.
+ */
+public class DiffusionPreview @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi
+    public val mode: DiffusionPreviewMode = DiffusionPreviewMode.PROJECTION,
+    @property:ExperimentalKggmlApi
+    public val everySteps: Int = 1,
+    @property:ExperimentalKggmlApi
+    public val denoised: Boolean = true,
+) {
+    init {
+        require(everySteps in 1..DiffusionGenerationParams.MAX_SAMPLE_STEPS) {
+            "everySteps must be in 1..${DiffusionGenerationParams.MAX_SAMPLE_STEPS}, was $everySteps"
+        }
+    }
+
+    /** Previews are equal when their mode, interval and denoised choice are equal. */
+    override fun equals(other: Any?): Boolean = other is DiffusionPreview && mode == other.mode &&
+        everySteps == other.everySteps && denoised == other.denoised
+
+    /** Hash of the mode, interval and denoised choice, consistent with [equals]. */
+    override fun hashCode(): Int = (mode.hashCode() * 31 + everySteps) * 31 + denoised.hashCode()
+
+    /** The mode, interval and denoised choice. */
+    override fun toString(): String = "DiffusionPreview(mode=$mode, everySteps=$everySteps, denoised=$denoised)"
+}
+
 /** Which part of a generation a [DiffusionEvent.Progress] belongs to. */
 public enum class DiffusionPhase {
     /**
@@ -458,6 +542,33 @@ public sealed interface DiffusionEvent {
         init {
             require(totalSteps >= 0) { "totalSteps must be >= 0, was $totalSteps" }
             require(step in 0..maxOf(totalSteps, 0)) { "step must be in 0..$totalSteps, was $step" }
+        }
+    }
+
+    /**
+     * A live preview of the picture forming ([DiffusionGenerationParams.preview]), emitted only when previews were
+     * requested. It is emitted before the [Progress] of the same denoising step. When the collector lags, older
+     * previews are dropped and only the newest one is delivered, in the place of the oldest undelivered one: its [step]
+     * may then be ahead of the [Progress] events around it, so pair a preview with a step by [step], not by order.
+     * No preview follows [Completed] or [Error].
+     *
+     * Experimental: new in 0.6.0. A `when` over [DiffusionEvent] needs a branch for it (or `else`).
+     *
+     * @property step the denoising step the preview shows, `1..`[totalSteps].
+     * @property totalSteps the denoising steps of the generation (as in [Progress] of [DiffusionPhase.DENOISING]).
+     * @property image the RGB preview, [DiffusionGenerationParams.width] x [DiffusionGenerationParams.height] (a
+     *   [DiffusionPreviewMode.PROJECTION] preview is scaled up from latent resolution). The engine copied it out of
+     *   native memory; it is the collector's to keep.
+     */
+    @ExperimentalKggmlApi
+    public data class Preview(
+        val step: Int,
+        val totalSteps: Int,
+        val image: DiffusionImage,
+    ) : DiffusionEvent {
+        init {
+            require(step >= 0) { "step must be >= 0, was $step" }
+            require(totalSteps >= 0) { "totalSteps must be >= 0, was $totalSteps" }
         }
     }
 

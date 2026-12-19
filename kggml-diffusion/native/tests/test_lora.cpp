@@ -69,8 +69,10 @@ TEST(DiffusionLora, DefaultsHaveNoLorasAndAutoApplyMode) {
 }
 
 TEST(DiffusionLora, UnknownApplyModeIsRejectedBeforeLoading) {
+    // cpu_params keeps model_path's c_str(): the string must outlive the call, never a temporary.
+    const std::string model = "/nonexistent/model.safetensors";
     for (const int32_t mode : {-1, 3, 100}) {
-        kggml_diffusion_context_params p = cpu_params("/nonexistent/model.safetensors");
+        kggml_diffusion_context_params p = cpu_params(model);
         p.lora_apply_mode = mode;
         kggml_diffusion_context * c = nullptr;
         EXPECT_EQ(kggml_diffusion_context_create(&p, &c), KGGML_STATUS_INVALID_ARGUMENT) << mode;

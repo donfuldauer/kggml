@@ -25,7 +25,7 @@ android-arm64-v8a    libggml-opencl.so                            4898
 android-arm64-v8a    libggml-vulkan.so                            21113
 android-arm64-v8a    libggml.so                                   56
 android-arm64-v8a    libkggml_diffusion.so                        3569
-android-arm64-v8a    libkggml_diffusion_jni.so                    43
+android-arm64-v8a    libkggml_diffusion_jni.so                    45
 android-arm64-v8a    libkggml_diffusion_vocab_mistral.so          5730
 android-arm64-v8a    libkggml_diffusion_vocab_mistral_jni.so      5
 android-arm64-v8a    libkggml_diffusion_vocab_qwen.so             1637
@@ -40,7 +40,7 @@ android-arm64-v8a    libkggml_llama_agent_jni.so                  42
 android-arm64-v8a    libkggml_llama_jni.so                        76
 android-arm64-v8a    libkggml_llama_mtmd.so                       2360
 android-arm64-v8a    libkggml_llama_mtmd_jni.so                   44
-android-arm64-v8a    libkggml_runtime.so                          108
+android-arm64-v8a    libkggml_runtime.so                          127
 android-arm64-v8a    libkggml_runtime_jni.so                      42
 android-arm64-v8a    libkggml_upscaler.so                         840
 android-arm64-v8a    libkggml_upscaler_jni.so                     40
@@ -54,7 +54,7 @@ android-x86_64       libggml-opencl.so                            5063
 android-x86_64       libggml-vulkan.so                            21258
 android-x86_64       libggml.so                                   54
 android-x86_64       libkggml_diffusion.so                        3943
-android-x86_64       libkggml_diffusion_jni.so                    42
+android-x86_64       libkggml_diffusion_jni.so                    44
 android-x86_64       libkggml_diffusion_vocab_mistral.so          5729
 android-x86_64       libkggml_diffusion_vocab_mistral_jni.so      5
 android-x86_64       libkggml_diffusion_vocab_qwen.so             1637
@@ -69,7 +69,7 @@ android-x86_64       libkggml_llama_agent_jni.so                  41
 android-x86_64       libkggml_llama_jni.so                        75
 android-x86_64       libkggml_llama_mtmd.so                       2646
 android-x86_64       libkggml_llama_mtmd_jni.so                   43
-android-x86_64       libkggml_runtime.so                          106
+android-x86_64       libkggml_runtime.so                          128
 android-x86_64       libkggml_runtime_jni.so                      40
 android-x86_64       libkggml_upscaler.so                         933
 android-x86_64       libkggml_upscaler_jni.so                     39
