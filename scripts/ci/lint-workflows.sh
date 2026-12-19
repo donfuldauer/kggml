@@ -113,7 +113,7 @@ fi
 actionlint="$(find_tool actionlint)" || exit 3
 zizmor="$(find_tool zizmor)" || exit 3
 # The pinned ShellCheck that actionlint runs on `run:` blocks: the one scripts/ci/lint-shell.sh uses.
-shellcheck="$("${SCRIPT_DIR}/lint-shell.sh" --find | head -n 1)" || {
+shellcheck="$("${SCRIPT_DIR}/lint-shell.sh" --find | sed -n 1p)" || {
   echo "lint-workflows: actionlint needs the pinned ShellCheck (scripts/ci/setup/linux.sh --workflow-lint)" >&2
   exit 3
 }
