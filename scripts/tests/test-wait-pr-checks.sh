@@ -312,9 +312,8 @@ echo "{\"head\": \"$A\", \"head_repo\": \"fork/r\", \"runs\": {\"CI\": [$(pass a
 pushd "$T/pushed" >/dev/null
 expect forkhead 0 --once
 popd >/dev/null
-# A newer PR head that contains the pushed commit (someone else pushed on top) is not waited for.
-g commit -q --allow-empty -m c
-C="$(g rev-parse HEAD)"
+# A PR head unknown to this checkout (someone else pushed on top, not fetched here) is not waited for.
+C=c0ffee0c0ffee0c0ffee0c0ffee0c0ffee0c0ffe
 echo "{\"head\": \"$C\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/newerhead/resp.last"
 pushd "$T/pushed" >/dev/null
 expect newerhead 0 --once
@@ -326,6 +325,14 @@ g update-ref refs/remotes/origin/feat/x "$A"
 echo "{\"head\": \"$B\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/rewind/resp.last"
 pushd "$T/pushed" >/dev/null
 expect rewind 4 --once
+popd >/dev/null
+# The same rewind with no reflog record of B: B is still a known commit other than the pushed one, so wait (never take
+# B because it contains A).
+rm -f "$T/pushed/.git/logs/refs/remotes/origin/feat/x"
+mkdir -p "$T/rewindnolog"
+cp "$T/rewind/resp.last" "$T/rewindnolog/resp.last"
+pushd "$T/pushed" >/dev/null
+expect rewindnolog 4 --once
 popd >/dev/null
 
 # REST fallback (GraphQL refused, as in Claude Code cloud sessions): the same verdicts from the REST API, with the

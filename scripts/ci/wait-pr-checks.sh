@@ -35,8 +35,8 @@
 # GitHub updates a PR's head a few seconds after a push, so right after `git push` the PR can still name the previous
 # head, whose checks may all be green (#490). Without --head, when this checkout is on the PR's branch and pushes it
 # to the PR's head repository, the commit it last pushed there (`@{push}`, else `<remote>/<branch>`) is waited for
-# while the PR head is a commit that ref held before (its reflog), or a commit this checkout knows that does not
-# contain the pushed one. A newer push from elsewhere (containing it, or unknown here) is taken as it is.
+# while the PR head is any other commit this checkout knows (the previous head, also after a force-push back to an
+# ancestor). A head unknown here (someone else's newer push) is taken as it is; pass --head after a force-push.
 #
 # GitHub creates a push's workflow runs one by one, seconds apart, so the checks listed at first can all be green
 # while others do not exist yet. The script therefore works out which workflows the push starts, from their
@@ -222,16 +222,11 @@ def awaited_head():
     pushed = git("rev-parse", "--verify", "-q", f"{tracking}^{{commit}}")
     if not pushed or pushed == sha:
         return None
-    # The PR still names a head this checkout's ref held before the push (an ordinary push, a rebase, or a
-    # force-push back to an ancestor): wait. Without that record, wait when the PR head is a commit this checkout
-    # knows that does not contain the pushed one. A head that contains it, or one unknown here (someone else's
-    # newer push), is taken as it is.
-    earlier = (git("reflog", "show", "--format=%H", tracking, "--") or "").split()[1:]
-    if sha in earlier:
-        return pushed
+    # Any other PR head this checkout knows is one it pushed or fetched before (an ordinary push, a rebase, a
+    # force-push back to an ancestor, with or without a reflog record of it): wait for the pushed commit exactly.
+    # Never accept a known head because it contains the pushed commit: after a rewind the old head does. Only a head
+    # unknown here (someone else's newer push, not fetched) is taken as it is; `--head <sha>` fences even that.
     if git("cat-file", "-e", f"{sha}^{{commit}}") is None:
-        return None
-    if subprocess.run(["git", "merge-base", "--is-ancestor", pushed, sha], capture_output=True).returncode == 0:
         return None
     return pushed
 
