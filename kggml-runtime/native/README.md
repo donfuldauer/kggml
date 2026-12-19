@@ -12,6 +12,7 @@ dynamically and never carry their own copy of ggml.
 | --- | --- |
 | `third_party/ggml/` | Upstream ggml git submodule (`git submodule update --init --recursive`) |
 | `include/kggml_runtime.h` | Public C ABI: init/shutdown (refcounted), backends, backend modules (`kggml_runtime_load_backend`, `kggml_runtime_load_cpu_backend`), P-core count, versions, last error |
+| `include/kggml_pcm.h` | Public C ABI of the shared PCM converter (`kggml_pcm_*`, [PCM conversion](#pcm-conversion)) |
 | `jni/kggml_runtime_jni.cpp` | JNI bridge (`libkggml_runtime_jni`) for the Kotlin bindings on Android + JVM Desktop; links `kggml_runtime` dynamically (`KGGML_RUNTIME_BUILD_JNI`, ON when JNI headers are found / on Android, never on iOS) |
 | `src/` | Implementation. `guard.hpp` instantiates the shared FFI exception firewall for the runtime. `kggml_runtime_testing.h` holds the test-only fault hooks |
 | `shared/include/kggml/` | Internal header-only C++ shared by the runtime and the engines, never installed nor shipped in a published library: `ffi_guard.hpp` (the `guarded()` exception firewall and per-library thread-local last-error storage, `kggml::ffi`) and `jni_pinned_array.hpp` (RAII `GetPrimitiveArrayCritical` pin). Targets add it as a `PRIVATE` include directory through `KGGML_SHARED_INCLUDE_DIR` (`cmake/kggml-common.cmake`) |
@@ -273,6 +274,26 @@ How it is propagated:
 - `tests/test_abi.cpp` asserts the compile-time value, round-trips a 100-character tensor name through
   `ggml_set_name()` / `ggml_get_name()` of the shared library and checks that the library's `sizeof(ggml_tensor)`
   (`ggml_tensor_overhead()`) matches the consumer's.
+
+## PCM conversion
+
+[`include/kggml_pcm.h`](include/kggml_pcm.h) is the PCM converter every speech engine shares (#402): `:kggml-whisper`'s
+`kggml_whisper_pcm_*` / `kggml_whisper_resampler_*` forward to it, so the process holds one copy.
+`kggml_pcm_convert()` (one-shot) and `kggml_pcm_resampler_*` (streaming) convert interleaved Float32 or Int16 input
+(Int16 is divided by 32768) with 1–8 channels (averaged to mono) from 1–384 kHz to mono Float32 at any rate in the
+same range; `kggml_pcm_s16_to_f32()` and `kggml_pcm_downmix_f32()` are the stateless steps on their own. None of
+them needs `kggml_runtime_init()`.
+
+- `KGGML_RESAMPLE_SINC` (default) is a rational polyphase Kaiser-windowed sinc filter. Its cutoff sits just below
+  the output Nyquist frequency, and every phase is normalized to unity DC gain. Against an ideal 16 kHz sine, the
+  maximum error is below 2·10⁻³ for 44.1 and 48 kHz input. A 12 kHz tone at 48 kHz is suppressed to an RMS below
+  10⁻³.
+- `KGGML_RESAMPLE_LINEAR` is 2-tap interpolation without anti-aliasing.
+- Streaming output is bit-identical to one-shot output for any chunking. Converting N input frames produces
+  exactly `ceil(N · out_rate / in_rate)` output frames.
+
+`tests/test_pcm.cpp` and `tests/test_pcm_resampler.cpp` cover it; the libFuzzer targets live with the whisper engine
+(`kggml-whisper/native/tests/fuzz`, which compiles these sources).
 
 ## Presets
 

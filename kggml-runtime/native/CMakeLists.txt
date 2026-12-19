@@ -414,6 +414,8 @@ add_library(
     src/device_policy.cpp
     src/duplicate_ggml.cpp
     src/native_log.cpp
+    src/pcm.cpp
+    src/resampler.cpp
 )
 add_library(kggml::runtime ALIAS kggml_runtime)
 
@@ -606,7 +608,7 @@ install(
     PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
-install(FILES include/kggml_runtime.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES include/kggml_runtime.h include/kggml_pcm.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 if(KGGML_RUNTIME_MONOLITHIC)
     # Split layout installs ggml headers through ggml's PUBLIC_HEADER property above.
     install(

@@ -40,7 +40,6 @@ add_executable(
     tiny_model.cpp
     tiny_silero_model.cpp
     # Internal (hidden-visibility) helpers under test are compiled straight into the test binary.
-    ${PROJECT_SOURCE_DIR}/src/resampler.cpp
     ${PROJECT_SOURCE_DIR}/src/vad_splice.cpp
 )
 
@@ -67,8 +66,8 @@ gtest_discover_tests(kggml_whisper_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABE
 
 # Fuzz-target replay (issue #151): the libFuzzer targets of tests/fuzz/ built with a plain main() (replay_main.cpp)
 # run once over the generated seed corpus, with this suite's compiler and sanitizer flags, on every PR. Continuous
-# fuzzing is `scripts/ci/native-sanitizers.sh fuzz` (nightly). fuzz_pcm calls the internal pad_to_min_length(), so
-# resampler.cpp is compiled in as for kggml_whisper_tests.
+# fuzzing is `scripts/ci/native-sanitizers.sh fuzz` (nightly). fuzz_vad_splice calls internal vad_splice.cpp, which is
+# compiled in as for kggml_whisper_tests (fuzz_pcm's pad_to_min_length() is header-only, src/pad.hpp).
 set(_kggml_fuzz_dir ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
 set(_kggml_fuzz_corpus ${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus)
 add_executable(kggml_whisper_fuzz_corpus ${_kggml_fuzz_dir}/make_corpus.cpp)
@@ -82,7 +81,6 @@ foreach(_target IN ITEMS resampler pcm vad_splice)
         kggml_whisper_fuzz_${_target}_replay
         ${_kggml_fuzz_dir}/fuzz_${_target}.cpp
         ${_kggml_fuzz_dir}/replay_main.cpp
-        ${PROJECT_SOURCE_DIR}/src/resampler.cpp
         ${PROJECT_SOURCE_DIR}/src/vad_splice.cpp
     )
     target_include_directories(kggml_whisper_fuzz_${_target}_replay PRIVATE ${PROJECT_SOURCE_DIR}/src)

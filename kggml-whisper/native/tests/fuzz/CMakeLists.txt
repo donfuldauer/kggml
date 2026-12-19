@@ -1,8 +1,9 @@
 # kggml-whisper fuzz targets: fuzz_resampler, fuzz_pcm (PCM path, issue #151), fuzz_vad_splice (Silero VAD splice and
 # time mapping, #302).
 #
-# Standalone project, independent of the :kggml-runtime build: the targets compile the PCM sources (pcm.cpp,
-# resampler.cpp, errors.cpp) directly, which only need the runtime's headers. Run through
+# Standalone project, independent of the :kggml-runtime build: the targets compile the PCM sources of the runtime
+# (kggml-runtime/native/src/pcm.cpp, resampler.cpp; kggml_pcm.h, #402) and whisper's VAD splice directly, which only
+# need the runtime's headers. Run through
 # scripts/ci/native-sanitizers.sh fuzz (nightly CI, `ci-local.sh --only sanitizers`), or by hand:
 #
 #   cmake -S kggml-whisper/native/tests/fuzz -B build/native-whisper-fuzz -G Ninja \
@@ -43,8 +44,8 @@ endif()
 add_library(
     kggml_whisper_pcm_fuzz
     STATIC
-    ${_whisper_native}/src/pcm.cpp
-    ${_whisper_native}/src/resampler.cpp
+    ${_runtime_native}/src/pcm.cpp
+    ${_runtime_native}/src/resampler.cpp
     ${_whisper_native}/src/errors.cpp
     ${_whisper_native}/src/vad_splice.cpp
 )

@@ -1,6 +1,6 @@
 // fuzz_pcm.cpp - libFuzzer target for the stateless PCM helpers (issue #151).
 //
-// Covers kggml_whisper_pcm_s16_to_f32, kggml_whisper_pcm_downmix_f32 (separate and in-place output) and the
+// Covers kggml_pcm_s16_to_f32, kggml_pcm_downmix_f32 (separate and in-place output) and the
 // internal pad_to_min_length() guard used before whisper_full_with_state(), with lengths and channel counts taken
 // from the input. Invariants:
 //   - s16 -> f32 is exactly x / 32768 and lies in [-1, 1);
@@ -8,8 +8,8 @@
 //     finite input lies within the frame's min / max; in-place and out-of-place downmix are bit-identical;
 //   - padding returns max(n, min) samples: the input unchanged, then zeros.
 #include "fuzz_input.hpp"
-#include "kggml_whisper.h"
-#include "resampler.hpp"
+#include "kggml_pcm.h"
+#include "pad.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,16 +33,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
             std::memcpy(s16.data(), payload, count * sizeof(int16_t));
         }
         std::vector<float> f32(count + 1);
-        KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(s16.data(), count, f32.data()) == KGGML_STATUS_OK);
+        KGGML_FUZZ_CHECK(kggml_pcm_s16_to_f32(s16.data(), count, f32.data()) == KGGML_STATUS_OK);
         for (size_t i = 0; i < count; ++i) {
             // Exact: compared bit for bit (both sides are the same finite division, never NaN or -0.0f).
             const float expected = static_cast<float>(s16[i]) / 32768.0f;
             KGGML_FUZZ_CHECK(std::memcmp(&f32[i], &expected, sizeof(float)) == 0);
             KGGML_FUZZ_CHECK(f32[i] >= -1.0f && f32[i] < 1.0f);
         }
-        KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(nullptr, 0, nullptr) == KGGML_STATUS_OK);
+        KGGML_FUZZ_CHECK(kggml_pcm_s16_to_f32(nullptr, 0, nullptr) == KGGML_STATUS_OK);
         if (count > 0) {
-            KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(nullptr, count, f32.data()) == KGGML_STATUS_INVALID_ARGUMENT);
+            KGGML_FUZZ_CHECK(kggml_pcm_s16_to_f32(nullptr, count, f32.data()) == KGGML_STATUS_INVALID_ARGUMENT);
         }
     }
 
@@ -56,13 +56,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         }
         if (channels < 1 || channels > 8) {
             std::vector<float> out(samples + 1);
-            KGGML_FUZZ_CHECK(kggml_whisper_pcm_downmix_f32(interleaved.data(), samples, channels, out.data()) ==
+            KGGML_FUZZ_CHECK(kggml_pcm_downmix_f32(interleaved.data(), samples, channels, out.data()) ==
                              KGGML_STATUS_INVALID_ARGUMENT);
         } else {
             const auto ch = static_cast<size_t>(channels);
             const size_t frames = samples / ch;
             std::vector<float> out(frames + 1);
-            KGGML_FUZZ_CHECK(kggml_whisper_pcm_downmix_f32(interleaved.data(), frames, channels, out.data()) ==
+            KGGML_FUZZ_CHECK(kggml_pcm_downmix_f32(interleaved.data(), frames, channels, out.data()) ==
                              KGGML_STATUS_OK);
             for (size_t f = 0; f < frames; ++f) {
                 const float * frame = interleaved.data() + f * ch;
@@ -77,7 +77,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
                 }
             }
             std::vector<float> in_place(interleaved);
-            KGGML_FUZZ_CHECK(kggml_whisper_pcm_downmix_f32(in_place.data(), frames, channels, in_place.data()) ==
+            KGGML_FUZZ_CHECK(kggml_pcm_downmix_f32(in_place.data(), frames, channels, in_place.data()) ==
                              KGGML_STATUS_OK);
             KGGML_FUZZ_CHECK(frames == 0 || std::memcmp(in_place.data(), out.data(), frames * sizeof(float)) == 0);
         }
