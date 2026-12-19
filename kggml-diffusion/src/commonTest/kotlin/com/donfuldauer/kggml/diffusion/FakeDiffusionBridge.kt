@@ -58,6 +58,8 @@ internal class FakeDiffusionBridge(
     var onStep: (FakeDiffusionBridge, Long, Int) -> Unit = { _, _, _ -> },
     /** Forced status of generate after the steps ran (e.g. NATIVE_FAILURE / OUT_OF_MEMORY). */
     var generateStatus: Int = DiffusionStatus.OK,
+    /** The [lastError] text a forced [generateStatus] leaves. */
+    var generateError: String = "forced failure",
     /** Overrides the produced image dimensions (to simulate a misbehaving native layer). */
     var imageDims: ((RawGenerateParams) -> Triple<Int, Int, Int>)? = null,
     /** Extra progress points reported after the denoising steps (simulated VAE tiles), `0..vaeTiles`. */
@@ -201,7 +203,7 @@ internal class FakeDiffusionBridge(
         if (!phase(params.sampleSteps)) return RawImageResult(DiffusionStatus.CANCELLED)
         if (vaeTiles > 0 && !phase(vaeTiles, DiffusionNativePhase.VAE_DECODE)) return RawImageResult(DiffusionStatus.CANCELLED)
         if (generateStatus != DiffusionStatus.OK) {
-            lastErrorText = "forced failure"
+            lastErrorText = generateError
             return RawImageResult(generateStatus)
         }
         val (w, h, c) = imageDims?.invoke(params) ?: Triple(params.width, params.height, 3)

@@ -30,17 +30,21 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
     override fun contextCreate(params: RawContextParams): RawHandleResult {
         val paths = arrayOfNulls<ByteArray>(KggmlDiffusionJni.MODEL_PATH_COUNT)
         params.paths.forEachIndexed { i, path -> paths[i] = path?.encodeToByteArray() }
-        val ints = IntArray(KggmlDiffusionJni.CONTEXT_PARAM_COUNT)
-        ints[0] = params.backend
-        ints[1] = params.gpuDevice
-        ints[2] = params.threads
-        ints[3] = params.useMmap.toInt()
-        ints[4] = params.flashAttention.toInt()
-        ints[5] = params.offloadParamsToCpu.toInt()
-        ints[6] = params.keepClipOnCpu.toInt()
-        ints[7] = params.keepVaeOnCpu.toInt()
-        ints[8] = params.vaeDecodeOnly.toInt()
-        ints[9] = params.weightType
+        // In kggml_diffusion_jni.cpp's order (CONTEXT_PARAM_COUNT values).
+        val ints = intArrayOf(
+            params.backend,
+            params.gpuDevice,
+            params.threads,
+            params.useMmap.toInt(),
+            params.flashAttention.toInt(),
+            params.offloadParamsToCpu.toInt(),
+            params.keepClipOnCpu.toInt(),
+            params.keepVaeOnCpu.toInt(),
+            params.vaeDecodeOnly.toInt(),
+            params.weightType,
+            params.loraApplyMode,
+        )
+        check(ints.size == KggmlDiffusionJni.CONTEXT_PARAM_COUNT) { "context params out of sync with the JNI layer" }
         val out = LongArray(1)
         val status = KggmlDiffusionJni.nativeContextCreate(paths, ints, out)
         return RawHandleResult(status, if (status == DiffusionStatus.OK) out[0] else 0L)
@@ -86,11 +90,13 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         params.initImage?.copyDimensionsInto(ints, INIT_DIMS_OFFSET)
         params.mask?.copyDimensionsInto(ints, MASK_DIMS_OFFSET)
         val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength)
+        val loraPaths = params.loras.takeIf { it.isNotEmpty() }?.map { it.path.encodeToByteArray() }?.toTypedArray()
+        val loraWeights = params.loras.takeIf { it.isNotEmpty() }?.map { it.weight }?.toFloatArray()
         return imageResult { dims, pixels ->
             // The caller's pixel arrays as they are: the native side copies them (GetByteArrayRegion) before the call.
             KggmlDiffusionJni.nativeGenerate(
                 context, params.prompt.encodeToByteArray(), params.negativePrompt.encodeToByteArray(), ints, floats,
-                params.seed, params.initImage?.pixels, params.mask?.pixels, listener, dims, pixels,
+                params.seed, params.initImage?.pixels, params.mask?.pixels, loraPaths, loraWeights, listener, dims, pixels,
             )
         }
     }
