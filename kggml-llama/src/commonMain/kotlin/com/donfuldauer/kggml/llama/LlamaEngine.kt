@@ -1221,7 +1221,7 @@ public class LlamaEngine internal constructor(
                     clock.promptEvaluated(evaluated)
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
-                TokenLoop(loopHost, bridge, sampler, options, shift, draft.active && prompt.media.isEmpty(), clock).run(out)
+                TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.media.isEmpty()).run(out, clock)
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e))

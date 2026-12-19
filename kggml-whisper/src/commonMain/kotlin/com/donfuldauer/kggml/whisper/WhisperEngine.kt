@@ -22,7 +22,6 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.jvm.JvmName
-import kotlin.time.DurationUnit
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -338,12 +337,12 @@ public class WhisperEngine internal constructor(
         return executor.execute {
             val started = timeSource.markNow()
             if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runTranscription(samples, samples.size, frames, sampleRate, checked, started)
+                runTranscription(samples, samples.size, audioMs(frames, sampleRate), checked, started)
             } else {
                 val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                     bridge.convertF32(samples, frames, channels, sampleRate, out)
                 }
-                runTranscription(pcm, count, frames, sampleRate, checked, started)
+                runTranscription(pcm, count, audioMs(frames, sampleRate), checked, started)
             }
         }
     }
@@ -366,7 +365,7 @@ public class WhisperEngine internal constructor(
             val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                 bridge.convertS16(samples, frames, channels, sampleRate, out)
             }
-            runTranscription(pcm, count, frames, sampleRate, checked, started)
+            runTranscription(pcm, count, audioMs(frames, sampleRate), checked, started)
         }
     }
 
@@ -761,8 +760,7 @@ public class WhisperEngine internal constructor(
     private suspend fun runTranscription(
         pcm: FloatArray,
         count: Int,
-        inputFrames: Int,
-        inputRate: Int,
+        audioDurationMs: Long,
         options: TranscriptionOptions,
         started: TimeMark,
     ): TranscriptionResult {
@@ -773,7 +771,6 @@ public class WhisperEngine internal constructor(
         val params = options.toRaw(config, count, modelAudioContext.load(), vadHandle = if (options.vad != null) vadHandle else 0L)
         val status = abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe")
-        val audioDurationMs = inputFrames.toLong() * MS_PER_SECOND / inputRate
         val speechRegions = if (options.vad == null) {
             null
         } else {
@@ -877,7 +874,11 @@ public class WhisperEngine internal constructor(
         current: Long,
         noinline abort: (NativeWhisperBridge, Long) -> Unit = CONTEXT_ABORT,
         call: () -> T,
-    ): T = abortGate.armedFor(bridge, current, abort, abortAction, { isClosed }, { abortActiveTranscription() }, call)
+    ): T {
+        // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
+        abortAction.store(abort)
+        return abortGate.armedFor(bridge, current, abort, this, call)
+    }
 
     // ------------------------------------------------------------------------------------------------------
     // Streaming support (used by WhisperStream; every native call runs on the executor)
@@ -1179,32 +1180,28 @@ internal class StreamSlot(
 }
 
 /**
- * The body of `WhisperEngine.abortable`: runs [call] on [current] with this gate armed for it, [abort] as the engine's
- * [action], and the calling coroutine's job wired to [cancel].
+ * The body of `WhisperEngine.abortable`: runs [call] on [current] with this gate (of [engine], whose abort action is
+ * [abort]) armed for it and the calling coroutine's job wired to [WhisperEngine.abortActiveTranscription].
  */
 private suspend inline fun <T> AbortGate.armedFor(
     bridge: NativeWhisperBridge,
     current: Long,
     noinline abort: (NativeWhisperBridge, Long) -> Unit,
-    action: AtomicReference<(NativeWhisperBridge, Long) -> Unit>,
-    closed: () -> Boolean,
-    crossinline cancel: () -> Unit,
+    engine: WhisperEngine,
     call: () -> T,
 ): T {
     val job = currentCoroutineContext().job
     // Drop a stale request before arming: one that fires after this point stays latched through native entry.
     if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
-    // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
-    action.store(abort)
     arm(current)
     // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
     // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
-    if (closed()) abort(bridge, current)
+    if (engine.isClosed) abort(bridge, current)
     // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
     // completion handler would only run after the job completes, i.e. after whisper finished).
     @OptIn(InternalCoroutinesApi::class)
     val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) cancel()
+        if (cause != null) engine.abortActiveTranscription()
     }
     try {
         return call()
@@ -1216,34 +1213,6 @@ private suspend inline fun <T> AbortGate.armedFor(
 
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
 internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings)
-
-/** Where one or more stream decodes spent their time (#413): encoder and decoder ms, and the calls' engine time. */
-internal data class StreamTimings(val encodeMs: Double = 0.0, val decodeMs: Double = 0.0, val totalMs: Double = 0.0) {
-    operator fun plus(other: StreamTimings): StreamTimings =
-        StreamTimings(encodeMs + other.encodeMs, decodeMs + other.decodeMs, totalMs + other.totalMs)
-
-    /** These timings for [audioDurationMs] of audio. */
-    fun toInferenceTimings(audioDurationMs: Long): InferenceTimings =
-        InferenceTimings(encodeMs = encodeMs, decodeMs = decodeMs, totalMs = totalMs, audioDurationMs = audioDurationMs)
-}
-
-/** Milliseconds elapsed since this mark. */
-internal fun TimeMark.elapsedMs(): Double = elapsedNow().toDouble(DurationUnit.MILLISECONDS)
-
-/** The native timings of the last transcription on context [handle] (#413), failing on a native error. */
-internal fun NativeWhisperBridge.checkedTimings(handle: Long): RawTimings =
-    timings(handle).also { check(it.status, "kggml_whisper_get_timings") }
-
-/** The native timings of the last decode on streaming [state] (#413), failing on a native error. */
-internal fun NativeWhisperBridge.checkedStateTimings(state: Long): RawTimings =
-    stateTimings(state).also { check(it.status, "kggml_whisper_state_get_timings") }
-
-/** The [InferenceTimings] of a transcription that took [totalMs] on the engine thread, with its native [timings]. */
-internal fun speechTimings(timings: RawTimings, totalMs: Double, audioDurationMs: Long): InferenceTimings =
-    timings.streamTimings(totalMs).toInferenceTimings(audioDurationMs)
-
-/** These native timings as the [StreamTimings] of a call that took [totalMs] on the engine thread. */
-internal fun RawTimings.streamTimings(totalMs: Double): StreamTimings = StreamTimings(encodeMs, decodeMs, totalMs)
 
 /**
  * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):

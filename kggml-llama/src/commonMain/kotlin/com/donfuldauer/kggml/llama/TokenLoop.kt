@@ -60,8 +60,10 @@ internal class TokenLoop(
     private val options: GenerationOptions,
     private val shift: GenerationShift?,
     speculate: Boolean,
-    private val clock: GenerationClock,
 ) {
+    /** The timing of the generation (#413), from [run]. */
+    private lateinit var clock: GenerationClock
+
     private val decoder = Utf8StreamDecoder()
     private val text = StringBuilder()
     private val maxStop = options.stopSequences.maxOfOrNull { it.length } ?: 0
@@ -95,9 +97,11 @@ internal class TokenLoop(
     /**
      * Runs the loop; the last event it sends is [TokenEvent.Completed]. Throws [InferenceException]s, after sending the
      * [held] token (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every token emitted
-     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed.
+     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed. [clock] has the
+     * prompt's timing and records the tokens' (#413).
      */
-    suspend fun run(out: TokenSink) {
+    suspend fun run(out: TokenSink, clock: GenerationClock) {
+        this.clock = clock
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
