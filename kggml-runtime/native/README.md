@@ -260,14 +260,18 @@ python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/re
 
 `compare` flags a speed change only beyond its own 15 % threshold and does not count a missing or failed scenario
 as a regression, so its exit status decides nothing here: every scenario must have a result in both reports, and
-each percentage it prints is checked against this check's 3 % limit by hand.
+each percentage it prints is checked against this check's 3 % limit by hand. It rounds to one decimal, so a printed
+`3.0 %` slowdown counts as over the limit (or compute the change from the unrounded medians in the two reports).
 
-On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh` on a connected device,
-or the Sauce Labs real-device run, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) once with natives
-built with `-DKGGML_CPU_KLEIDIAI=OFF` and once with `-DKGGML_CPU_KLEIDIAI=ON`, each with its own output directory
-(`--out build/bench-no-kleidiai-android`, `--out build/bench-kleidiai-android`: a run replaces `device.log` and
-`summary.md` in its directory), and compare the CPU candidates of the two runs' `summary.md` (or the decoded
-`reports/*.json`). Record `decodeTokensPerSecond`, prompt tokens per second and Whisper's `transcribeMs` (RTF)
+On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh --suite standard` on a
+connected device, or the Sauce Labs `real-devices-standard` run,
+[`kggml-benchmark/README.md`](../../kggml-benchmark/README.md); the `standard` suite has SmolLM2 Q4_0 and Q4_K_M and
+Whisper, `smoke` lacks Q4_K_M) once with natives built with `-DKGGML_CPU_KLEIDIAI=OFF` and once with
+`-DKGGML_CPU_KLEIDIAI=ON`, each with its own output directory (`--out build/bench-no-kleidiai-android`,
+`--out build/bench-kleidiai-android`: a run replaces `device.log` and `summary.md` in its directory). Compare the
+decoded `reports/*.json` of the two runs, not `summary.md` (it shows only the fastest and the default configuration
+and no prompt throughput): for each model take the same `CPU_ONLY` configuration (threads, flash attention) in both
+runs and record its prompt and decode tokens per second (`decodeTokensPerSecond`) and Whisper's `transcribeMs` (RTF)
 medians in issue #412; KleidiAI stays on only where nothing regresses by more than 3 %.
 
 ## Metal shader libraries
