@@ -230,6 +230,7 @@ class DiffusionStudioController(
 
     /** Image-to-image strength of "Refine", rounded to 0.05 and clamped to `0.05..1`. */
     fun setRefineStrength(strength: Float) = mutableState.update { it.copy(refineStrength = normalizeStrength(strength)) }
+
     /** The LoRA file of the next generations (blank: none). */
     fun setLoraPath(path: String) = mutableState.update { it.copy(loraPath = path) }
 

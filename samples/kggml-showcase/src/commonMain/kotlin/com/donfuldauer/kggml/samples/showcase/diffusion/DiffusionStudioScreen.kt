@@ -404,30 +404,38 @@ private fun LoadedEngineLines(state: DiffusionStudioState) {
 /** Optional LoRA file and its strength (#411): applied to every generation while the path is set. */
 @Composable
 private fun LoraControls(state: DiffusionStudioState, actions: DiffusionStudioController, editable: Boolean) {
-    OutlinedTextField(
-        value = state.loraPath,
-        onValueChange = actions::setLoraPath,
-        label = { Text("LoRA file (optional, .safetensors / .gguf)") },
-        singleLine = true,
-        enabled = editable,
-        modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.LORA_PATH),
-    )
-    if (state.loraPath.isBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = state.loraPath,
+            onValueChange = actions::setLoraPath,
+            label = { Text("LoRA file (optional, .safetensors / .gguf)") },
+            singleLine = true,
+            enabled = editable,
+            modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.LORA_PATH),
+        )
+        if (state.loraPath.isNotBlank()) LoraStrength(state, actions, editable)
+    }
+}
+
+@Composable
+private fun LoraStrength(state: DiffusionStudioState, actions: DiffusionStudioController, editable: Boolean) {
     val max = DiffusionStudioController.MAX_LORA_WEIGHT
     val sliderState = remember { SliderState(value = state.loraWeight, trackRange = -max..max) }
     LaunchedEffect(state.loraWeight) { sliderState.value = state.loraWeight }
-    Text(
-        "LoRA strength: ${formatDecimal(state.loraWeight.toDouble(), 2)}",
-        modifier = Modifier.testTag(DiffusionStudioTags.LORA_WEIGHT_LABEL),
-    )
-    Slider(
-        state = sliderState,
-        onValueChange = {
-            val normalized = DiffusionStudioController.normalizeLoraWeight(it)
-            sliderState.value = normalized
-            actions.setLoraWeight(normalized)
-        },
-        enabled = editable,
-        modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.LORA_WEIGHT),
-    )
+    Column {
+        Text(
+            "LoRA strength: ${formatDecimal(state.loraWeight.toDouble(), 2)}",
+            modifier = Modifier.testTag(DiffusionStudioTags.LORA_WEIGHT_LABEL),
+        )
+        Slider(
+            state = sliderState,
+            onValueChange = {
+                val normalized = DiffusionStudioController.normalizeLoraWeight(it)
+                sliderState.value = normalized
+                actions.setLoraWeight(normalized)
+            },
+            enabled = editable,
+            modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.LORA_WEIGHT),
+        )
+    }
 }
