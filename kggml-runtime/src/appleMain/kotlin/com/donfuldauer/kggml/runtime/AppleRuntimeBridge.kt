@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.runtime.cinterop.kggml_backend_info
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_copy_backend_reason
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_copy_device_name
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_cpu_backend_variant
+import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_cpu_kleidiai_active
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_get_backends
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_build_commit
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_commit
@@ -103,6 +104,8 @@ internal object AppleRuntimeBridge : NativeRuntimeBridge {
     }
 
     override fun cpuBackendVariant(): String = kggml_runtime_cpu_backend_variant()?.toKString().orEmpty()
+
+    override fun cpuKleidiAiActive(): Boolean = kggml_runtime_cpu_kleidiai_active() != 0
 
     override fun runtimeVersion(): String = kggml_runtime_version()?.toKString().orEmpty()
 

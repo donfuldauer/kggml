@@ -91,4 +91,17 @@ class AppleNativeRuntimeTest {
             assertNull(variant) // the macOS framework links one CPU backend (Apple silicon: the compiler default)
         }
     }
+
+    @Test
+    @OptIn(ExperimentalNativeApi::class)
+    fun kleidiAiIsActiveOnAppleSilicon() {
+        val kleidiAi = KggmlRuntime.acquire().use { KggmlRuntime.info().cpuKleidiAi }
+        // The Apple arm64 libraries compile KleidiAI into every CPU backend (baseline and variants, #412), and every
+        // Apple silicon core has the dot product instructions its kernels need.
+        if (Platform.cpuArchitecture == CpuArchitecture.ARM64) {
+            assertTrue(kleidiAi, "KleidiAI not active on Apple silicon")
+        } else {
+            assertFalse(kleidiAi)
+        }
+    }
 }

@@ -97,7 +97,12 @@ endforeach()
 # kggml_runtime, which must link it too (in the split layout nothing else brings it in).
 get_target_property(_kcsv_link ggml-cpu LINK_LIBRARIES)
 set(KGGML_CPU_STATIC_VARIANT_LINK_LIBRARIES "")
+# KleidiAI (#412) is a target of this build: the Apple static layout prelinks its archive into libkggml_runtime.a
+# instead (a static kggml_runtime linking it would export a dependency on a target in no export set).
 foreach(_l IN LISTS _kcsv_link)
+    if(_l STREQUAL "kleidiai" AND KGGML_RUNTIME_MONOLITHIC)
+        continue()
+    endif()
     if(NOT _l MATCHES "^(ggml|ggml-base)$" AND _l)
         list(APPEND KGGML_CPU_STATIC_VARIANT_LINK_LIBRARIES "${_l}")
     endif()
@@ -148,6 +153,12 @@ foreach(_tag IN LISTS KGGML_CPU_STATIC_VARIANT_SPECS)
         set_target_properties(${_lib} PROPERTIES CXX_STANDARD ${_kcsv_cxx_std})
     endif()
     target_link_libraries(${_lib} PRIVATE ggml-base) # usage requirements only (GGML_MAX_NAME, include dirs)
+    if(TARGET kleidiai)
+        # KleidiAI's headers and defines (GGML_CPU_KLEIDIAI, #412). Its kernels stay out of the prelinked variant:
+        # they pick their ISA at run time, so the variants and the baseline share one copy (linked by kggml_runtime,
+        # prelinked into libkggml_runtime.a on Apple), and only the variant's own ggml-cpu glue is duplicated.
+        target_link_libraries(${_lib} PRIVATE kleidiai)
+    endif()
     target_compile_definitions(${_lib} PRIVATE ${_dl_defs})
     # -fno-common: uninitialized C globals (ggml's ggml_table_f32_f16 & co.) would otherwise be common symbols, which
     # `ld -r` keeps global (Apple clang still defaults to -fcommon): every variant would share the baseline's tables.

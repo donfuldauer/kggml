@@ -89,4 +89,16 @@ class AndroidNativeRuntimeTest {
             assertTrue(ComputeBackend.CPU_ONLY in KggmlRuntime.availableBackends())
         }
     }
+
+    @Test
+    fun kleidiAiIsActiveWithTheDotProductVariants() {
+        // Issue #412: every arm64-v8a CPU module carries KleidiAI; its kernels need the dot product instructions, which
+        // every variant above armv8.0 is built for. x86_64 (the emulator) has none.
+        KggmlRuntime.acquire().use {
+            val info = KggmlRuntime.info()
+            val variant = info.cpuBackendVariant.orEmpty()
+            val dotProductVariant = variant.startsWith("libggml-cpu-android_armv") && "armv8.0" !in variant
+            assertEquals(dotProductVariant, info.cpuKleidiAi, "variant $variant")
+        }
+    }
 }

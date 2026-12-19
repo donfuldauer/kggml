@@ -44,6 +44,9 @@ internal interface NativeRuntimeBridge {
     /** `kggml_runtime_cpu_backend_variant()`: `""` when the CPU backend is linked (or not loaded yet). */
     fun cpuBackendVariant(): String
 
+    /** `kggml_runtime_cpu_kleidiai_active()`: KleidiAI kernels run in the registered CPU backend (#412). */
+    fun cpuKleidiAiActive(): Boolean
+
     fun runtimeVersion(): String
 
     fun ggmlVersion(): String

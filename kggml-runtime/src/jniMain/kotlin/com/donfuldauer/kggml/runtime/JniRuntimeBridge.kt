@@ -67,6 +67,8 @@ internal class JniRuntimeBridge(loadLibraries: () -> Unit) : NativeRuntimeBridge
 
     override fun cpuBackendVariant(): String = KggmlRuntimeJni.nativeCpuBackendVariant().orEmpty()
 
+    override fun cpuKleidiAiActive(): Boolean = KggmlRuntimeJni.nativeCpuKleidiAiActive() != 0
+
     override fun runtimeVersion(): String = version(KggmlRuntimeJni.VERSION_RUNTIME)
 
     override fun ggmlVersion(): String = version(KggmlRuntimeJni.VERSION_GGML)

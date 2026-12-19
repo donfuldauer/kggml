@@ -213,6 +213,104 @@ Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
   `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once without. Record the
   `transcribeMs` and `decodeTokensPerSecond` medians of both runs in issue #161; the variant must not be slower.
 
+## KleidiAI kernels (arm64)
+
+Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) micro-kernels run ggml's matrix multiplications of Q4_0,
+Q4_K, Q8_0, Q6_K and F32 weights (on SME2 cores also multi-row F16 ones, such as attention over an F16 KV cache) with
+the dot product, int8 matmul, SVE and SME instructions
+(#412). `KGGML_CPU_KLEIDIAI` (default ON for arm64 Android, iOS, macOS and Linux builds) sets ggml's
+`GGML_CPU_KLEIDIAI`:
+
+- The sources are the pinned submodule `third_party/kleidiai`, at the release the pinned ggml's
+  `src/ggml-cpu/CMakeLists.txt` names (`KLEIDIAI_COMMIT_TAG`; `scripts/ci/verify-ggml-pin.sh` fails when they
+  differ). It is handed to ggml's `FetchContent` as `FETCHCONTENT_SOURCE_DIR_KLEIDIAI`, so no build downloads it; a
+  checkout without the submodule fails to configure (`git submodule update --init`), or builds without KleidiAI with
+  `-DKGGML_CPU_KLEIDIAI=OFF`.
+- Every kernel is compiled for its own instruction set and chosen at run time from the CPU's features, so the kernels
+  are compiled once (static library `kleidiai`, hidden visibility; its assembly entry points, global in the sources,
+  are kept local by the link: `--exclude-libs` on ELF, `-unexported_symbol _kai_*` on Apple) and linked into each CPU
+  backend. On Android each dot product module (`armv8.2_1` and up) carries them, about 131 KiB stripped per module
+  (`scripts/ci/native-size-budget.txt`); the `armv8.0_1` module is built without them, since it is only loaded on
+  cores without the dot product instructions every KleidiAI kernel needs. On iOS the baseline and the `apple_a11` /
+  `apple_a13` / `apple_a15` variants share one copy, prelinked into `libkggml_runtime.a`.
+- Windows arm64 builds without it: its LLVM clang defines `_MSC_VER`, for which KleidiAI's assembly is written in
+  `armasm64` syntax that only MSVC assembles (`docs/KNOWN_LIMITATIONS.md`).
+- `kggml_runtime_cpu_kleidiai_active()` / `KggmlRuntime.info().cpuKleidiAi` report whether the kernels run: the
+  registered CPU backend reports ggml's `KLEIDIAI` feature and the CPU has the dot product (or SME) instructions.
+  The engines' system info strings (`whisper_print_system_info`, `llama_print_system_info`) list `KLEIDIAI = 1`.
+  ggml's own variables tune it for experiments: `GGML_KLEIDIAI_SME=0` turns the SME kernels off.
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): compare the benchmark suite with and without KleidiAI on an
+Android device (SM8450 class) and on a macOS arm64 host, for llama Q4_0 and Q4_K_M and Whisper, on `CPU_ONLY`. On a
+macOS arm64 host, build the engines once and the runtime with the option set explicitly before each run (the option
+is cached in `build/native`, so each configure names it), then run the same scenarios on both builds
+(`llama-qwen05-q40` is in the `extended` set, so name the scenarios rather than `--set ci`):
+
+```bash
+set -euo pipefail   # stop at the first failed build or mode check, before anything is measured
+# ON / OFF: whether a built CPU backend lists the KLEIDIAI feature; fails on a grep error (exit >= 2)
+kleidiai_mode() {
+  local rc=0
+  grep -aq KLEIDIAI "$1" || rc=$?
+  case ${rc} in 0) echo ON ;; 1) echo OFF ;; *) return "${rc}" ;; esac
+}
+./kggml-whisper/native/scripts/build-host.sh --no-tests
+./kggml-llama/native/scripts/build-host.sh --no-tests
+scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON
+cmake --build build/native
+found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
+[[ ${found} == ON ]]
+python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF
+cmake --build build/native
+found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
+[[ ${found} == OFF ]]
+python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
+python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
+  --current build/bench-kleidiai/report.json
+```
+
+`compare` flags a speed change only beyond its own 15 % threshold and does not count a missing or failed scenario
+as a regression, so its exit status decides nothing here: every scenario must have a result in both reports, and
+each percentage it prints is checked against this check's 3 % limit by hand. It rounds to one decimal, so a printed
+`3.0 %` slowdown counts as over the limit (or compute the change from the unrounded medians in the two reports).
+
+On Android, run the device benchmark (`:kggml-benchmark`,
+[`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) with the `standard` suite (SmolLM2 Q4_0 and Q4_K_M and
+Whisper; `smoke` lacks Q4_K_M), once per setting. The APKs bundle the natives, so set the option in the arm64 build
+directory (`build-android.sh` keeps it) and rebuild both APKs before each run, or both runs install the same libraries:
+
+```bash
+set -euo pipefail   # stop at the first failed build or mode check, before anything is installed or measured
+# ON / OFF: whether a built CPU backend lists the KLEIDIAI feature; fails on a grep error (exit >= 2)
+kleidiai_mode() {
+  local rc=0
+  grep -aq KLEIDIAI "$1" || rc=$?
+  case ${rc} in 0) echo ON ;; 1) echo OFF ;; *) return "${rc}" ;; esac
+}
+export ANDROID_NDK_HOME=/path/to/ndk   # the preset's toolchain file reads it
+cpu_module=build/native-android-arm64-v8a/lib/libggml-cpu-android_armv8.2_1.so
+for mode in OFF ON; do
+  cmake -S kggml-runtime/native --preset android-arm64-v8a -DKGGML_CPU_KLEIDIAI=${mode}
+  ./gradlew -Pkggml.bundleNative=true :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
+  found=$(kleidiai_mode "${cpu_module}")
+  [[ ${found} == "${mode}" ]]   # the module was built in the intended mode
+  scripts/bench/run-android-apks.sh --suite standard --out "build/bench-kleidiai-${mode}-android"
+done
+```
+
+(or the Sauce Labs `real-devices-standard` run with each pair of APKs). Each run has its own output directory, since a
+run replaces `device.log` and `summary.md` in its directory. Compare the decoded `reports/*.json` of the two runs, not
+`summary.md` (it shows only the fastest and the default configuration and no prompt throughput): for each model take
+the same `CPU_ONLY` configuration (threads, flash attention) in both runs and record its `promptTokensPerSecond`,
+`generationTokensPerSecond` and Whisper's `transcribeMs` (elapsed milliseconds) and `realTimeFactor` medians in issue
+#412; KleidiAI stays on only where
+nothing regresses by more than 3 %.
+
+On both platforms, a run that failed, is missing a scenario, or differs from a repeat of itself by more than the
+change being judged is inconclusive: rerun both settings before deciding.
+
 ## Metal shader libraries
 
 On Apple platforms ggml's Metal backend needs its kernels as an `MTLLibrary`. ggml's embed mode

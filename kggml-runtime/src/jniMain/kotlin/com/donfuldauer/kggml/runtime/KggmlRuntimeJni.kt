@@ -33,6 +33,9 @@ internal object KggmlRuntimeJni {
     /** `kggml_runtime_cpu_backend_variant()`: file name of the loaded CPU backend module, `""` when linked. */
     @JvmStatic external fun nativeCpuBackendVariant(): String?
 
+    /** `kggml_runtime_cpu_kleidiai_active()`: `1` when KleidiAI kernels run in the registered CPU backend. */
+    @JvmStatic external fun nativeCpuKleidiAiActive(): Int
+
     @JvmStatic external fun nativeShutdown(): Int
 
     @JvmStatic external fun nativeIsInitialized(): Int

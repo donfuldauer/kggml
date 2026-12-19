@@ -189,6 +189,16 @@ KGGML_API kggml_status kggml_runtime_load_cpu_backend(void);
  */
 KGGML_API const char * kggml_runtime_cpu_backend_variant(void);
 
+/**
+ * 1 when Arm KleidiAI kernels are active in the registered ggml CPU backend (#412): the backend was built with them
+ * (GGML_CPU_KLEIDIAI, the arm64 Android, Apple and Linux builds) and this CPU has the dot product (or SME)
+ * instructions they need, so ggml runs the matrix multiplications KleidiAI covers (Q4_0, Q4_K, Q8_0, Q6_K and F32
+ * weights; multi-row F16 ones on SME2) with them. 0 otherwise: x86_64, an ARMv8.0 core, a build without KleidiAI,
+ * and before the CPU backend is registered (kggml_runtime_load_cpu_backend(), which kggml_runtime_init() calls, on
+ * Android). Does not require init.
+ */
+KGGML_API int32_t kggml_runtime_cpu_kleidiai_active(void);
+
 /* ------------------------------------------------------------------------------------------------------ */
 /* Versions                                                                                                */
 /* ------------------------------------------------------------------------------------------------------ */

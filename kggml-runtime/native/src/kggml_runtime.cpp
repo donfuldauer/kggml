@@ -5,6 +5,7 @@
 
 #include "kggml_runtime.h"
 
+#include "cpu_kleidiai.hpp"
 #include "cpu_topology.hpp"
 #include "cpu_variant.hpp"
 #include "device_policy.hpp"
@@ -641,6 +642,16 @@ const char * kggml_runtime_cpu_backend_variant(void) {
         return s.cpu_variant;
     } catch (...) {
         return "";
+    }
+}
+
+int32_t kggml_runtime_cpu_kleidiai_active(void) {
+    try {
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex); // the registry changes only under it (backend modules, variants)
+        return kggml::detail::kleidiai_active(ggml_backend_reg_by_name("CPU")) ? 1 : 0;
+    } catch (...) {
+        return 0;
     }
 }
 

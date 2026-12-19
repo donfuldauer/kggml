@@ -15,21 +15,29 @@
 # - --exported-symbol <pattern> (repeatable, ld64 wildcards): only the matching symbols stay global, every other
 #   definition becomes local, for an archive whose third-party sources have default-visibility API another Kggml
 #   archive also defines (:kggml-upscaler and :kggml-diffusion both compile stable-diffusion.cpp, #292).
+# - --unexported-symbol <pattern> (repeatable): the matching definitions become local, the rest keep their visibility,
+#   e.g. KleidiAI's assembly kernels, global with default visibility in the sources (:kggml-runtime, #412).
 #
-# Usage: kggml-prelink-apple.sh [--exported-symbol <pattern>]... <out.a> <arch> <archive>...
+# Usage: kggml-prelink-apple.sh [--exported-symbol <pattern> | --unexported-symbol <pattern>]... <out.a> <arch>
+#        <archive>...
 set -eu
 
 exports=""
-while [ "$#" -gt 0 ] && [ "$1" = "--exported-symbol" ]; do
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --exported-symbol) flag="-exported_symbol" ;;
+    --unexported-symbol) flag="-unexported_symbol" ;;
+    *) break ;;
+  esac
   if [ "$#" -lt 2 ]; then
-    echo "kggml-prelink-apple.sh: --exported-symbol needs a pattern" >&2
+    echo "kggml-prelink-apple.sh: $1 needs a pattern" >&2
     exit 2
   fi
-  exports="${exports} -exported_symbol $2"
+  exports="${exports} ${flag} $2"
   shift 2
 done
 if [ "$#" -lt 3 ]; then
-  echo "usage: kggml-prelink-apple.sh [--exported-symbol <pattern>]... <out.a> <arch> <archive>..." >&2
+  echo "usage: kggml-prelink-apple.sh [--exported-symbol <pattern> | --unexported-symbol <pattern>]... <out.a> <arch> <archive>..." >&2
   exit 2
 fi
 out="$1"
