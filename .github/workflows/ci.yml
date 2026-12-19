@@ -392,6 +392,16 @@ jobs:
             ./kggml-upscaler/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
+      # Issue #402: :kggml-transcribe's native layer (transcribe.cpp, moonshine_streaming) has no JVM tests yet, so it is
+      # built only when native code changed: pin, host build, CTest and linkage audit.
+      - name: Native transcribe (transcribe.cpp, linux-x64) build + CTest + linkage audit
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        timeout-minutes: 20
+        run: |
+          ./scripts/ci/verify-transcribe-pin.sh
+          ./kggml-transcribe/native/scripts/build-host.sh --clean
+          ./scripts/ci/audit-transcribe-linkage.sh host
+
       # Issue #150: the exported kggml_* C functions and JNI entry points of the host builds above must match the
       # committed kggml-<module>/native/abi/*.symbols snapshots.
       - name: Exported C ABI snapshot check (scripts/ci/check-c-abi.sh)
@@ -854,6 +864,14 @@ jobs:
             ./kggml-upscaler/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
+      # Issue #402: :kggml-transcribe's native layer (Accelerate + Metal capability check on Apple).
+      - name: Native transcribe (macos-arm64) build + CTest + linkage audit
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        timeout-minutes: 20
+        run: |
+          ./kggml-transcribe/native/scripts/build-host.sh --clean
+          ./scripts/ci/audit-transcribe-linkage.sh host
+
       # Issue #285: one prelinked static archive per module and slice (build/native-apple), embedded in the Apple klibs.
       - name: Build libkggml_runtime.a (KGGML_APPLE_PRESETS slices, ggml + Metal + Accelerate)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
@@ -1221,6 +1239,16 @@ jobs:
           if "%CI_NATIVE%"=="true" (
             ctest --test-dir build/native-upscaler --build-config Release --output-on-failure -j 4 || exit /b 1
           )
+
+      # Issue #402: :kggml-transcribe's native layer with MSVC, only when native code changed (no JVM tests yet).
+      - name: Native transcribe (windows-x64, MSVC) build + CTest
+        if: ${{ needs.classify.outputs.ci_native == 'true' && steps.native-plan.outputs.build_host == 'true' }}
+        shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
+        run: |
+          if exist build\native-transcribe rmdir /s /q build\native-transcribe
+          cmake -S kggml-transcribe/native --preset windows-x64 -B build/native-transcribe || exit /b 1
+          cmake --build build/native-transcribe --config Release -j 4 || exit /b 1
+          ctest --test-dir build/native-transcribe --build-config Release --output-on-failure -j 4 || exit /b 1
 
       # Issue #204: KGGML_HARDENING's MSVC flags reached every shipped DLL (ASLR, DEP, /guard:cf, /CETCOMPAT).
       - name: Windows x64 binary hardening audit (runtime + engines)

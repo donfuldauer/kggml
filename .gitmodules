@@ -22,3 +22,6 @@
 [submodule "kggml-runtime-vulkan/native/third_party/SPIRV-Headers"]
 	path = kggml-runtime-vulkan/native/third_party/SPIRV-Headers
 	url = https://github.com/KhronosGroup/SPIRV-Headers
+[submodule "kggml-transcribe/native/third_party/transcribe.cpp"]
+	path = kggml-transcribe/native/third_party/transcribe.cpp
+	url = https://github.com/handy-computer/transcribe.cpp
