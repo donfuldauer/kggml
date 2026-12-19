@@ -13,4 +13,10 @@ kotlin {
         // consumer-rules.pro (published by kggml.kmp.engine-addon) keeps the JNI entry points (bound by symbol name).
         namespace = "com.donfuldauer.kggml.transcribe.fastconformer"
     }
+    sourceSets {
+        // JvmFastConformerTest runs the engine's suspend API (flows, Dispatchers).
+        jvmTest.dependencies {
+            implementation(libs.kotlinx.coroutines.core)
+        }
+    }
 }
