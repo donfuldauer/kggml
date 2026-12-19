@@ -208,9 +208,16 @@ public class DiffusionEngine internal constructor(
      *   ([DiffusionPhase.DENOISING]); with [DiffusionGenerationParams.vaeTiling] the VAE tiles follow
      *   ([DiffusionPhase.VAE_TILES]). Progress is buffered, so a slow collector never stalls the sampler.
      * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage].
-     * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory,
+     * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory, a LoRA that cannot be
+     *   used, reported as [com.donfuldauer.kggml.core.InvalidInputException] naming the file ([DiffusionLora]),
      *   [abortActiveGeneration], or [close] of the engine, reported as [InferenceCancelledException]). It is terminal:
      *   no event follows it and the flow then **completes normally**.
+     *
+     * With [DiffusionGenerationParams.loras] the LoRAs are checked, then applied as
+     * [DiffusionEngineOptions.loraApplyMode] says, before sampling starts: the first generation that uses a LoRA file
+     * loads it (and, with [DiffusionLoraApplyMode.MERGE], changing the LoRA set re-applies the weights), so it takes
+     * longer before its first [DiffusionEvent.Progress]. That work cannot be cancelled midway; cancellation takes
+     * effect at the next step boundary after it.
      *
      * Cancelling the collector aborts the running generation at its next step boundary and throws
      * `CancellationException` as usual.
@@ -417,6 +424,7 @@ public class DiffusionEngine internal constructor(
         keepVaeOnCpu = options.keepVaeOnCpu,
         vaeDecodeOnly = !options.imageToImage,
         weightType = options.weightType,
+        loraApplyMode = options.loraApplyMode.nativeValue,
     )
 
     private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend, fallback: BackendFallbackTracker) {
@@ -601,4 +609,5 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     initImage = imageToImage?.let { RawImageInput.of(it.initImage) },
     mask = imageToImage?.mask?.let(RawImageInput::of),
     strength = imageToImage?.strength ?: DiffusionImageToImageParams.DEFAULT_STRENGTH,
+    loras = loras.map { RawLora(it.path, it.weight) },
 )
