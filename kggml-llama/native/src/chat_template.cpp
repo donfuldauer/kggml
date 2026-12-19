@@ -129,6 +129,8 @@ const char * role_name(int32_t role) {
 struct Message {
     std::string role;
     std::string content;
+    bool has_reasoning = false;
+    std::string reasoning; // reasoning_content (#407), only when has_reasoning
 };
 
 bool starts_with(const std::string & s, const std::string & prefix) {
@@ -184,6 +186,11 @@ std::string render_jinja(const kggml_llama_chat_template & t, std::vector<Messag
             msg["content"] = parts;
         } else {
             msg["content"] = std::move(m.content);
+        }
+        // An assistant turn's reasoning (#407), under the name llama.cpp's server gives it (common_chat_msg ->
+        // reasoning_content, common/chat.cpp render_message_to_json): templates render or drop it themselves.
+        if (m.has_reasoning) {
+            msg["reasoning_content"] = std::move(m.reasoning);
         }
         msgs.push_back(msg);
     }
@@ -397,6 +404,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
         if (enable_thinking < -1 || enable_thinking > 1) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "enable_thinking must be -1, 0 or 1");
         }
+        if (add_generation_prompt < KGGML_LLAMA_CHAT_GENERATION_NONE ||
+            add_generation_prompt > KGGML_LLAMA_CHAT_GENERATION_CONTINUE) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "add_generation_prompt must be 0, 1 or 2");
+        }
         if (variables_json == nullptr && variables_json_len > 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "variables_json is NULL but variables_json_len is not 0");
         }
@@ -415,12 +426,44 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
                             ("message " + std::to_string(i) + " has a NULL content with a non-zero length").c_str());
             }
-            msgs.push_back({role, m.content != nullptr ? std::string(m.content, m.content_len) : std::string()});
+            if (m.reasoning == nullptr && m.reasoning_len > 0) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            ("message " + std::to_string(i) + " has a NULL reasoning with a non-zero length").c_str());
+            }
+            kggml::llama::Message msg;
+            msg.role = role;
+            if (m.content != nullptr) msg.content.assign(m.content, m.content_len);
+            msg.has_reasoning = m.reasoning != nullptr;
+            if (msg.has_reasoning) msg.reasoning.assign(m.reasoning, m.reasoning_len);
+            msgs.push_back(std::move(msg));
+        }
+
+        // Continuing the final assistant message (#407): llama-server's continue_final_message renders the messages
+        // before it, then the generation prompt and the message's content (common_chat_templates_apply_jinja and
+        // peg_generator::generate_parser, common/chat.cpp:1607-1625 and common/chat-auto-parser-generator.cpp:45-61,
+        // which diff the renderings with and without the generation prompt; rendering with it is the same text).
+        const bool continuing = add_generation_prompt == KGGML_LLAMA_CHAT_GENERATION_CONTINUE;
+        std::string prefill;
+        if (continuing) {
+            if (msgs.empty() || msgs.back().role != "assistant") {
+                return fail(
+                    KGGML_STATUS_INVALID_ARGUMENT,
+                    "continuing a message (KGGML_LLAMA_CHAT_GENERATION_CONTINUE) needs a final assistant message");
+            }
+            if (msgs.back().has_reasoning) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            "the continued assistant message has reasoning, which needs the template's reasoning "
+                            "markers: continue it with reasoning parsing (the kggml-llama-agent add-on)");
+            }
+            prefill = std::move(msgs.back().content);
+            msgs.pop_back();
         }
 
         std::string out;
+        std::string without_prompt; // continuing: the rendering without the generation prompt
         const kggml_status rendered = kggml::llama::template_guarded(where, [&]() -> kggml_status {
             if (!tmpl->is_jinja) {
+                if (continuing) without_prompt = kggml::llama::render_builtin(*tmpl, msgs, false);
                 out = kggml::llama::render_builtin(*tmpl, msgs, add_generation_prompt != 0);
                 return KGGML_STATUS_OK;
             }
@@ -437,6 +480,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
             for (const auto & m : msgs) input_bytes += m.role.size() + m.content.size();
             const kggml::llama::jinja_budget::Budget budget(
                 kggml::llama::jinja_budget::limits_for_input(input_bytes, msgs.size()));
+            if (continuing) {
+                without_prompt = kggml::llama::render_jinja(*tmpl, msgs, false, enable_thinking, variables.get());
+            }
             out = kggml::llama::render_jinja(*tmpl, std::move(msgs), add_generation_prompt != 0, enable_thinking,
                                              variables.get());
             budget.check();
@@ -444,7 +490,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
         });
         if (rendered != KGGML_STATUS_OK) return rendered;
 
+        if (continuing && out == without_prompt) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "the chat template cannot continue an assistant message: its generation prompt is empty "
+                        "(add_generation_prompt opens no assistant turn)");
+        }
         kggml::llama::strip_bos_eos(*tmpl, out);
+        out += prefill;
         tmpl->result = std::move(out);
         *out_length = tmpl->result.size();
         return KGGML_STATUS_OK;

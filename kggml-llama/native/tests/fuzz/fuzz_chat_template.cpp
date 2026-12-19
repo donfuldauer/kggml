@@ -59,9 +59,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     static const std::string user = "Hello <__media__> world";
     const int32_t role = (flags >> 5) & 3;
     const kggml_llama_chat_message messages[] = {
-        {KGGML_LLAMA_CHAT_ROLE_SYSTEM, system.data(), system.size()},
-        {KGGML_LLAMA_CHAT_ROLE_USER, user.data(), user.size()},
-        {role == 3 ? 42 : role, content.data(), content.size()},
+        {KGGML_LLAMA_CHAT_ROLE_SYSTEM, system.data(), system.size(), nullptr, 0},
+        {KGGML_LLAMA_CHAT_ROLE_USER, user.data(), user.size(), nullptr, 0},
+        {role == 3 ? 42 : role, content.data(), content.size(), nullptr, 0},
     };
     static const int32_t thinking_of[] = {-1, 0, 1, -1};
     static const std::string variables = R"({"date_string":"26 Jul 2024","tools":[{"type":"function"}],"x":null})";

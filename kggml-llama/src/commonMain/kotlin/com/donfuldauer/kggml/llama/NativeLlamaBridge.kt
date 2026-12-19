@@ -143,6 +143,11 @@ internal interface NativeLlamaBridge {
 
     fun samplerReset(sampler: Long): Int
 
+    // ---- chat parsing: the kggml-llama-agent add-on (#407) ----
+
+    /** The installed agent add-on, `null` when `LlamaAgent.install()` was not called. */
+    fun agent(): LlamaAgentBridge? = LlamaAddons.agent
+
     // ---- multimodal (libmtmd): the kggml-llama-multimodal add-on (#450) ----
 
     /** The installed multimodal add-on, `null` when `LlamaMultimodal.install()` was not called. */
@@ -230,17 +235,22 @@ internal interface NativeLlamaBridge {
 }
 
 /**
- * The arguments of `kggml_llama_chat_template_apply()`: [roles] holds a [LlamaChatAbi] `ROLE_*` value and [contents]
- * the UTF-8 content of each message (passed with its exact length). [enableThinking] is `-1` (undefined), `0` or `1`;
+ * The arguments of `kggml_llama_chat_template_apply()`: [roles] holds a [LlamaChatAbi] `ROLE_*` value, [contents]
+ * the UTF-8 content and [reasonings] the UTF-8 reasoning (`null`: none, #407) of each message (passed with their exact
+ * lengths). [generation] is a [LlamaChatAbi] `GENERATION_*` value. [enableThinking] is `-1` (undefined), `0` or `1`;
  * [variablesJson] a UTF-8 JSON object or `null`.
  */
 internal class RawChatRequest(
     val roles: IntArray,
     val contents: Array<ByteArray>,
-    val addGenerationPrompt: Boolean,
+    val reasonings: Array<ByteArray?>,
+    val generation: Int,
     val enableThinking: Int,
     val variablesJson: ByteArray?,
-)
+) {
+    /** Whether the rendering ends with (or continues) an assistant turn. */
+    val addGenerationPrompt: Boolean get() = generation != LlamaChatAbi.GENERATION_NONE
+}
 
 /** Constants of the "Chat templates" section of `kggml_llama.h`. */
 internal object LlamaChatAbi {
@@ -253,6 +263,15 @@ internal object LlamaChatAbi {
 
     /** The source must be a builtin name. */
     const val KIND_BUILTIN: Int = 1
+
+    /** `KGGML_LLAMA_CHAT_GENERATION_NONE`: the conversation as it is. */
+    const val GENERATION_NONE: Int = 0
+
+    /** `KGGML_LLAMA_CHAT_GENERATION_PROMPT`: end with the opening of a new assistant turn. */
+    const val GENERATION_PROMPT: Int = 1
+
+    /** `KGGML_LLAMA_CHAT_GENERATION_CONTINUE`: continue the final assistant message (#407). */
+    const val GENERATION_CONTINUE: Int = 2
 }
 
 /** `kggml_llama_mtmd_params`. */
@@ -519,14 +538,21 @@ internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {
 
 /**
  * Builds the typed exception for a non-OK native [status], with status name and native diagnostic attached: the
- * multimodal add-on's ([NativeLlamaBridge.mtmdLastError]) for a `kggml_llama_mtmd_*` [operation], the engine's otherwise.
+ * multimodal add-on's ([NativeLlamaBridge.mtmdLastError]) for a `kggml_llama_mtmd_*` [operation], the agent add-on's for a
+ * `kggml_llama_agent_*` one, the engine's otherwise.
  */
 internal fun NativeLlamaBridge.nativeError(
     status: Int,
     operation: String,
     backend: ComputeBackend? = null,
 ): InferenceException {
-    val detail = runCatching { if (operation.startsWith(MTMD_OPERATION_PREFIX)) mtmdLastError() else lastError() }.getOrDefault("")
+    val detail = runCatching {
+        when {
+            operation.startsWith(MTMD_OPERATION_PREFIX) -> mtmdLastError()
+            operation.startsWith(AGENT_OPERATION_PREFIX) -> agent()?.lastError().orEmpty()
+            else -> lastError()
+        }
+    }.getOrDefault("")
     val name = runCatching { statusName(status) }.getOrDefault("KGGML_STATUS_$status")
     val message = buildString {
         append(operation).append(" failed: ").append(name).append(" (").append(status).append(')')
@@ -537,6 +563,9 @@ internal fun NativeLlamaBridge.nativeError(
 
 /** The C ABI prefix of the multimodal add-on's functions, whose errors [nativeError] reads from the add-on. */
 private const val MTMD_OPERATION_PREFIX = "kggml_llama_mtmd_"
+
+/** The C ABI prefix of the agent add-on's functions, whose errors [nativeError] reads from the add-on. */
+private const val AGENT_OPERATION_PREFIX = "kggml_llama_agent_"
 
 /** Throws [nativeError] unless [status] is OK. Must be called right after the native call. */
 internal fun NativeLlamaBridge.check(status: Int, operation: String, backend: ComputeBackend? = null) {

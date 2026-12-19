@@ -557,7 +557,7 @@ class LlamaContextShiftTest {
         val split = ChatConversation.of(listOf(system, leadingReply) + exchange1 + exchange2 + current)
         assertEquals(listOf(system), split.system)
         assertEquals(listOf(listOf(leadingReply), exchange1, exchange2), split.exchanges)
-        assertEquals(current, split.current)
+        assertEquals(listOf(current), split.current)
         assertEquals(listOf(system) + exchange2 + current, split.withoutFirst(2))
         assertEquals(listOf(leadingReply) + exchange1, split.firstExchanges(2))
         assertTrue(ChatConversation.of(listOf(current)).exchanges.isEmpty())

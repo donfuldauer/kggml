@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Audits that libkggml_llama (llama.cpp + Kggml C ABI) and its multimodal add-on libkggml_llama_mtmd (libmtmd + its C
-# ABI, #450) link the :kggml-runtime ggml dynamically and contain no copy of ggml, that the engine holds no libmtmd code
-# and the add-on no llama.cpp (it links libkggml_llama for it).
+# Audits that libkggml_llama (llama.cpp + Kggml C ABI), its multimodal add-on libkggml_llama_mtmd (libmtmd + its C
+# ABI, #450) and its agent add-on libkggml_llama_agent (llama.cpp's chat layer + its C ABI, #407) link the
+# :kggml-runtime ggml dynamically and contain no copy of ggml, that the engine holds no libmtmd code and the add-ons no
+# llama.cpp (they link libkggml_llama for it).
 #
 #   host               Linux / macOS desktop build in build/native-llama (runtime in build/native).
 #   android [abi ...]  Android build in build/native-llama-android-<abi> (runtime in build/native-android-<abi>);
@@ -11,7 +12,8 @@
 # exports is *defined* in libkggml_llama (any binding, so a static copy hidden by visibility is caught too);
 # the llama.cpp + kggml C ABI is exported and no Jinja / JSON symbol is; no whisper.cpp symbol is defined; no libmtmd
 # (mtmd_* / clip_*) symbol is defined in libkggml_llama; libkggml_llama_mtmd links libkggml_llama, defines no llama.cpp
-# and exports the libmtmd + kggml_llama_mtmd C ABI; Android sonames are unversioned and test hooks are absent from
+# and exports the libmtmd + kggml_llama_mtmd C ABI; libkggml_llama_agent links libkggml_llama, defines no llama.cpp,
+# exports its C ABI and keeps its private Jinja / JSON / chat-layer copy hidden; Android sonames are unversioned and test hooks are absent from
 # release (Android) builds; the JNI bridges (ELF) link their library dynamically and export only Java_* entry points.
 # Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
@@ -46,6 +48,10 @@ REQUIRED_EXPORTS=(llama_decode llama_model_load_from_file llama_set_abort_callba
 MTMD_REQUIRED_EXPORTS=(mtmd_init_from_file mtmd_tokenize mtmd_helper_bitmap_init_from_buf kggml_llama_mtmd_eval
   kggml_llama_mtmd_tokenize kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_mtmd_check_engine
   kggml_llama_mtmd_last_error)
+# The agent add-on (#407): its C ABI.
+AGENT_REQUIRED_EXPORTS=(kggml_llama_agent_version kggml_llama_agent_check_engine kggml_llama_agent_last_error
+  kggml_llama_agent_templates_init kggml_llama_agent_session_init kggml_llama_agent_session_feed
+  kggml_llama_agent_session_message)
 
 # libkggml_llama holds no libmtmd code (#450): no defined symbol of libmtmd's C API or its clip encoder.
 check_no_mtmd() {
@@ -58,14 +64,15 @@ check_no_mtmd() {
 }
 
 # llama.cpp's Jinja chat-template engine and its JSON wrapper (common/jinja, common/json.cpp; nlohmann/json) are
-# compiled into libkggml_llama but must stay hidden (issue #289): no exported symbol may name them (the C ABI's own
-# kggml_llama_* functions, e.g. kggml_llama_chat_template_is_jinja, excepted).
+# compiled into libkggml_llama (and libkggml_llama_agent's own copy, with the chat layer, #407) but must stay hidden
+# (issue #289): no exported symbol may name them (the C ABI's own kggml_llama_* functions, e.g.
+# kggml_llama_chat_template_is_jinja, excepted).
 check_no_chat_exports() {
-  local label="$1" exports="$2" leaked
-  leaked="$(grep -E 'jinja|common_json|nlohmann' <<<"${exports}" | grep -Ev '^_?kggml_llama_' || true)"
+  local label="$1" exports="$2" lib="${3:-libkggml_llama}" leaked
+  leaked="$(grep -E 'jinja|common_|nlohmann|peg_parser' <<<"${exports}" | grep -Ev '^_?kggml_llama_' || true)"
   if [[ -n "${leaked}" ]]; then
     echo "${leaked}" | head -n 10 >&2
-    fail "${label}: libkggml_llama exports $(wc -l <<<"${leaked}") Jinja / JSON symbol(s) (must be hidden)"
+    fail "${label}: ${lib} exports $(wc -l <<<"${leaked}") Jinja / JSON / chat-layer symbol(s) (must be hidden)"
   fi
 }
 
@@ -99,7 +106,41 @@ elf_audit() {
   jni_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_jni.so" "${ggml_exports}" "${expect_versioned}" \
     libkggml_llama 'Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode'
   mtmd_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_mtmd.so" "${ggml_exports}" "${expect_versioned}"
+  agent_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_agent.so" "${ggml_exports}" "${expect_versioned}"
   echo "${label}: OK"
+}
+
+# The agent add-on: links libkggml_llama and the runtime's ggml dynamically, embeds neither ggml nor llama.cpp, exports
+# its C ABI and none of its private chat-layer copy; its JNI bridge links it and exports only JNI entry points.
+agent_elf_audit() {
+  local label="$1" agent_so="$2" ggml_exports="$3" expect_versioned="$4"
+  [[ -f "${agent_so}" ]] || fail "${label}: ${agent_so} not found (agent add-on)"
+  local dyn defs exports
+  dyn="$(readelf -d "${agent_so}")"
+  for lib in libkggml_llama libggml-base; do
+    contains "${dyn}" "NEEDED.*\[${lib}\.so" || fail "${label}: libkggml_llama_agent does not link ${lib}.so dynamically"
+  done
+  if [[ "${expect_versioned}" == "no" ]]; then
+    contains "${dyn}" 'SONAME.*\[libkggml_llama_agent\.so\]' || fail "${label}: libkggml_llama_agent.so has a versioned SONAME"
+    if contains "${dyn}" 'NEEDED.*\.so\.[0-9]'; then fail "${label}: versioned NEEDED entry in libkggml_llama_agent"; fi
+  fi
+  defs="$(nm --defined-only "${agent_so}" 2>/dev/null | awk 'NF >= 3 {print $3}')"
+  [[ -n "${defs}" ]] || defs="$(nm -D --defined-only "${agent_so}" | awk '{print $3}')"
+  check_no_duplicate_ggml "${label} (agent)" "${defs}" "${ggml_exports}"
+  if grep -Eq '^_?(llama_decode|llama_model_load_from_file|llama_tokenize|kggml_llama_decode|mtmd_tokenize)$' <<<"${defs}"; then
+    fail "${label}: libkggml_llama_agent embeds llama.cpp, libmtmd or the engine"
+  fi
+  exports="$(nm -D --defined-only "${agent_so}" | awk '{print $3}')"
+  for sym in "${AGENT_REQUIRED_EXPORTS[@]}"; do
+    contains "${exports}" "^${sym}$" || fail "${label}: libkggml_llama_agent does not export ${sym}"
+  done
+  check_no_chat_exports "${label}" "${exports}" libkggml_llama_agent
+  if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_llama_agent_test_'; then
+    fail "${label}: release libkggml_llama_agent exports test hooks"
+  fi
+  jni_elf_audit "${label}" "$(dirname "${agent_so}")/libkggml_llama_agent_jni.so" "${ggml_exports}" "${expect_versioned}" \
+    libkggml_llama_agent 'Java_com_donfuldauer_kggml_llama_agent_KggmlLlamaAgentJni_nativeSessionFeed'
+  echo "${label}: libkggml_llama_agent OK"
 }
 
 # The multimodal add-on: links libkggml_llama and the runtime's ggml dynamically, embeds neither ggml nor llama.cpp,
@@ -195,6 +236,22 @@ macho_audit() {
   for sym in "${MTMD_REQUIRED_EXPORTS[@]}"; do
     contains "${exports}" "^_${sym}$" || fail "${label}: libkggml_llama_mtmd does not export _${sym}"
   done
+  # The agent add-on next to it (#407).
+  local agent_dylib
+  agent_dylib="$(dirname "${llama_dylib}")/libkggml_llama_agent.dylib"
+  [[ -f "${agent_dylib}" ]] || fail "${label}: ${agent_dylib} not found (agent add-on)"
+  libs="$(otool -L "${agent_dylib}")"
+  contains "${libs}" 'libkggml_llama\.' || fail "${label}: libkggml_llama_agent does not link libkggml_llama dynamically"
+  llama_defs="$(nm -U "${agent_dylib}" | awk 'NF >= 3 {print $3}')"
+  check_no_duplicate_ggml "${label} (agent)" "${llama_defs}" "${ggml_exports}"
+  if grep -Eq '^_(llama_decode|llama_model_load_from_file|kggml_llama_decode)$' <<<"${llama_defs}"; then
+    fail "${label}: libkggml_llama_agent embeds llama.cpp or the engine"
+  fi
+  exports="$(nm -gU "${agent_dylib}" | awk '{print $3}')"
+  for sym in "${AGENT_REQUIRED_EXPORTS[@]}"; do
+    contains "${exports}" "^_${sym}$" || fail "${label}: libkggml_llama_agent does not export _${sym}"
+  done
+  check_no_chat_exports "${label}" "${exports}" libkggml_llama_agent
   echo "${label}: OK"
 }
 

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Builds :kggml-llama's Apple static library (issue #285) and that of its multimodal add-on :kggml-llama-multimodal
-# (#450) for iOS device (arm64), iOS simulator (arm64) and macOS (arm64; the Kotlin/Native macosArm64 target, #93).
+# Builds :kggml-llama's Apple static library (issue #285) and those of its add-ons :kggml-llama-multimodal (#450) and
+# :kggml-llama-agent (#407) for iOS device (arm64), iOS simulator (arm64) and macOS (arm64; the Kotlin/Native macosArm64 target, #93).
 #
 # Each slice of each library is ONE prelinked static archive: libkggml_llama.a (llama.cpp + the Kggml C ABI) and
-# libkggml_llama_mtmd.a (libmtmd + its C ABI, with llama.cpp and the engine's add-on interface left unresolved). ggml
+# libkggml_llama_mtmd.a (libmtmd + its C ABI, with llama.cpp and the engine's add-on interface left unresolved), and
+# libkggml_llama_agent.a (llama.cpp's chat layer behind its C ABI, the only global symbols; likewise unresolved). ggml
 # is left unresolved in both: the Kotlin/Native final link resolves it against :kggml-runtime's libkggml_runtime.a, the
 # single ggml of the app, and the add-on's llama.cpp references against libkggml_llama.a. The runtime slices are built
 # first with kggml-runtime/native/scripts/build-apple-static.sh when missing.
 #
 # Requirements: macOS host with Xcode (xcodebuild, xcrun) and CMake >= 3.24.
-# Output: <repo>/build/native-apple/{ios-arm64,ios-arm64-simulator,macos-arm64}/libkggml_llama{,_mtmd}.a
+# Output: <repo>/build/native-apple/{ios-arm64,ios-arm64-simulator,macos-arm64}/libkggml_llama{,_mtmd,_agent}.a
 #
 # Usage: kggml-llama/native/scripts/build-apple-static.sh
 set -euo pipefail
@@ -75,6 +76,31 @@ for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   for sym in _llama_get_model _kggml_llama_addon_interface; do
     grep -q "^${sym}\$" <<<"${mtmd_undefined}" || {
       echo "libkggml_llama_mtmd.a does not reference ${sym} (expected unresolved llama.cpp / engine symbols)" >&2
+      exit 1
+    }
+  done
+  # The agent add-on's archive (kggml_apple_static_prelink of kggml_llama_agent, #407): only its C ABI is global; its
+  # private chat-layer and Jinja copies are local, llama.cpp's vocabulary API stays unresolved.
+  agent_lib="$(dirname "${lib}")/libkggml_llama_agent.a"
+  built_agent="${REPO_ROOT}/build/native-llama-${preset}/apple-static/libkggml_llama_agent.a"
+  [[ -f "${built_agent}" ]] || {
+    echo "${built_agent} was not produced (kggml_apple_static_prelink)" >&2
+    exit 1
+  }
+  cp "${built_agent}" "${agent_lib}"
+  echo "    ${agent_lib} ($(du -h "${agent_lib}" | cut -f1))"
+  kggml_apple_require_symbols "${agent_lib}" _kggml_llama_agent_session_feed _kggml_llama_agent_check_engine
+  kggml_apple_audit_engine "${agent_lib}" "${runtime_lib}" '^_(whisper|sd|llama|mtmd|common)_'
+  agent_globals="$(nm -gU "${agent_lib}" 2>/dev/null | awk 'NF >= 3 {print $3}')"
+  if grep -Ev '^_kggml_llama_agent_' <<<"${agent_globals}" | grep -q .; then
+    grep -Ev '^_kggml_llama_agent_' <<<"${agent_globals}" | head -n 10 >&2
+    echo "libkggml_llama_agent.a defines global symbols beyond its C ABI" >&2
+    exit 1
+  fi
+  agent_undefined="$(nm -u "${agent_lib}" 2>/dev/null)"
+  for sym in _llama_vocab_n_tokens _kggml_llama_addon_interface; do
+    grep -q "^${sym}\$" <<<"${agent_undefined}" || {
+      echo "libkggml_llama_agent.a does not reference ${sym} (expected unresolved llama.cpp / engine symbols)" >&2
       exit 1
     }
   done

@@ -72,6 +72,7 @@ dependencies {
 val forbiddenKggmlModules = setOf(
     "kggml-llama",
     "kggml-llama-multimodal",
+    "kggml-llama-agent",
     "kggml-diffusion",
     "kggml-diffusion-tokenizer-t5",
     "kggml-diffusion-tokenizer-umt5",

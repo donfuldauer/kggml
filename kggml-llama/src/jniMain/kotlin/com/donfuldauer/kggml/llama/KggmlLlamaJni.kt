@@ -194,13 +194,15 @@ internal object KggmlLlamaJni {
     @JvmStatic external fun nativeChatTemplateIsJinja(handle: Long, out: IntArray): Int
 
     /**
-     * Renders [contents] (one UTF-8 `byte[]` per message, copied with `GetByteArrayRegion`, never pinned) with the
-     * roles in [roles]; `out[0]` receives the rendered prompt as UTF-8.
+     * Renders [contents] and [reasonings] (one UTF-8 `byte[]` per message, a `null` reasoning for none; copied with
+     * `GetByteArrayRegion`, never pinned) with the roles in [roles]; `out[0]` receives the rendered prompt as UTF-8.
+     * [addGenerationPrompt] is a `KGGML_LLAMA_CHAT_GENERATION_*` value.
      */
     @JvmStatic external fun nativeChatTemplateApply(
         handle: Long,
         roles: IntArray,
         contents: Array<ByteArray>,
+        reasonings: Array<ByteArray?>,
         addGenerationPrompt: Int,
         enableThinking: Int,
         variablesUtf8: ByteArray?,
