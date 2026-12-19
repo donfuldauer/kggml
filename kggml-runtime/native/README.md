@@ -214,8 +214,9 @@ Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
 
 ## KleidiAI kernels (arm64)
 
-Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) micro-kernels run ggml's quantized matrix multiplications
-(Q4_0, Q8_0 and Q4_K weights; F16 on cores with SME) with the dot product, int8 matmul, SVE and SME instructions
+Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) micro-kernels run ggml's matrix multiplications of Q4_0,
+Q4_K, Q8_0, Q6_K and F32 weights (on SME2 cores also multi-row F16 ones, such as attention over an F16 KV cache) with
+the dot product, int8 matmul, SVE and SME instructions
 (#412). `KGGML_CPU_KLEIDIAI` (default ON for arm64 Android, iOS, macOS and Linux builds) sets ggml's
 `GGML_CPU_KLEIDIAI`:
 
@@ -239,21 +240,32 @@ Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) micro-kernels run ggm
 
 Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): compare the benchmark suite with and without KleidiAI on an
 Android device (SM8450 class) and on a macOS arm64 host, for llama Q4_0 and Q4_K_M and Whisper, on `CPU_ONLY`. On a
-macOS arm64 host, build the runtime twice and run the suite on each build:
+macOS arm64 host, build the engines once and the runtime with the option set explicitly before each run (the option
+is cached in `build/native`, so each configure names it), then run the same scenarios on both builds
+(`llama-qwen05-q40` is in the `extended` set, so name the scenarios rather than `--set ci`):
 
 ```bash
-./kggml-runtime/native/scripts/build-host.sh --no-tests   # KleidiAI on (default)
-python3 -I scripts/ci/benchmark.py run --set ci --backends cpu --out build/bench-kleidiai
+./kggml-whisper/native/scripts/build-host.sh --no-tests
+./kggml-llama/native/scripts/build-host.sh --no-tests
+scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON && cmake --build build/native
+python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
-python3 -I scripts/ci/benchmark.py run --set ci --backends cpu --out build/bench-no-kleidiai
+python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
 python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
   --current build/bench-kleidiai/report.json
 ```
 
+`compare` flags a speed change only beyond its own 15 % threshold, so read the percentages it prints and check each
+against this check's 3 % limit yourself.
+
 On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh` on a connected device,
-or the Sauce Labs real-device run, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) with natives built
-with `-DKGGML_CPU_KLEIDIAI=OFF` and with the default, and compare the `KGGML_BENCH` lines of the CPU candidates. Record `decodeTokensPerSecond`, prompt tokens per second and Whisper's
-`transcribeMs` (RTF) medians in issue #412; KleidiAI stays on only where nothing regresses by more than 3 %.
+or the Sauce Labs real-device run, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) once with natives
+built with `-DKGGML_CPU_KLEIDIAI=OFF` and once with `-DKGGML_CPU_KLEIDIAI=ON`, each with its own output directory
+(`--out build/bench-no-kleidiai-android`, `--out build/bench-kleidiai-android`: a run replaces `device.log` and
+`summary.md` in its directory), and compare the CPU candidates of the two runs' `summary.md` (or the decoded
+`reports/*.json`). Record `decodeTokensPerSecond`, prompt tokens per second and Whisper's `transcribeMs` (RTF)
+medians in issue #412; KleidiAI stays on only where nothing regresses by more than 3 %.
 
 ## Metal shader libraries
 

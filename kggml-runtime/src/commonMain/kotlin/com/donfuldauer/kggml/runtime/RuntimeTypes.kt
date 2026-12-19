@@ -38,10 +38,10 @@ public data class BackendInfo(
  *   (benchmarks).
  * @property cpuKleidiAi `true` when Arm's KleidiAI kernels run in the CPU backend: it was built with them (the arm64
  *   Android, iOS, macOS and Linux builds) and this CPU has the dot product (or SME) instructions they need, so
- *   ggml runs the matrix multiplications KleidiAI covers (Q4_0, Q8_0 and Q4_K weights; F16 with SME) with them.
- *   `false` on x86_64, on ARMv8.0 cores, in a build without KleidiAI and before the runtime is loaded. Experimental
- *   (#412): reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy`
- *   uses experimental API too.
+ *   ggml runs the matrix multiplications KleidiAI covers (Q4_0, Q4_K, Q8_0, Q6_K and F32 weights; multi-row F16
+ *   ones on SME2) with them. `false` on x86_64, on ARMv8.0 cores, in a build without KleidiAI and before the runtime
+ *   is loaded. Experimental (#412): reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or to `copy` uses experimental API too.
  */
 public data class RuntimeInfo(
     public val runtimeVersion: String,

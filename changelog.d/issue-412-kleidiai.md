@@ -1,10 +1,11 @@
 ### Performance
 
 - **Arm KleidiAI kernels in the CPU backend** (#412): on arm64 Android, iOS, macOS and Linux, ggml's CPU backend now
-  runs quantized matrix multiplications (Q4_0, Q8_0 and Q4_K weights; F16 on cores with SME) with Arm's KleidiAI
-  micro-kernels when the CPU has the dot product instructions, for faster llama prompt processing and decoding on the
-  CPU. It needs no code change. Each Android dot-product CPU module grows by about 131 KiB (stripped);
-  the ARMv8.0 module, Windows arm64 and x86_64 are unchanged.
+  runs matrix multiplications of Q4_0, Q4_K, Q8_0, Q6_K and F32 weights (on SME2 cores also multi-row F16 ones,
+  such as attention over an F16 KV cache) with Arm's KleidiAI micro-kernels when the CPU has the dot product
+  instructions, for faster llama prompt processing and decoding on the CPU. It needs no code change. Each Android
+  dot-product CPU module grows by about 131 KiB (stripped); the ARMv8.0 module, Windows arm64 and x86_64 are
+  unchanged.
 
 ### New APIs
 
