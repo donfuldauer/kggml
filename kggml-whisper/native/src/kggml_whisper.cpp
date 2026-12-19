@@ -1992,8 +1992,10 @@ namespace kggml::whisper {
 namespace {
 
 /// kggml_whisper_transcribe() with the optional callbacks of kggml_whisper_transcribe_with_callbacks() (#409).
-kggml_status transcribe_context(kggml_whisper_context * context, const float * samples, size_t n_samples,
-                                const kggml_whisper_transcribe_params * params, ContextCall & call) {
+/// Inside extern "C", so its symbol is the bare name: never transcribe_*, which the whisper-only binary audit
+/// reserves for transcribe.cpp (kggml-transcribe, #402).
+kggml_status run_transcription(kggml_whisper_context * context, const float * samples, size_t n_samples,
+                               const kggml_whisper_transcribe_params * params, ContextCall & call) {
     if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
     context->timings = {}; // before any early return: a rejected or cancelled call reports zeros (#413)
     context->n_segments = 0;
@@ -2105,7 +2107,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
                                                         const kggml_whisper_transcribe_params * params) {
     return guarded(__func__, [&] {
         kggml::whisper::ContextCall call{context, nullptr, nullptr, nullptr};
-        return kggml::whisper::transcribe_context(context, samples, n_samples, params, call);
+        return kggml::whisper::run_transcription(context, samples, n_samples, params, call);
     });
 }
 
@@ -2117,7 +2119,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_callbacks(kggml_whi
                                                                        void * user_data) {
     return guarded(__func__, [&] {
         kggml::whisper::ContextCall call{context, on_segments, on_progress, user_data};
-        return kggml::whisper::transcribe_context(context, samples, n_samples, params, call);
+        return kggml::whisper::run_transcription(context, samples, n_samples, params, call);
     });
 }
 
