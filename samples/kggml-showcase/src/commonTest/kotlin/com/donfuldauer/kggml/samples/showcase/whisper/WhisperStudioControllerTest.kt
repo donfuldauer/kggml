@@ -3,8 +3,8 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
-import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent

@@ -15,15 +15,22 @@ import kotlinx.coroutines.isActive
  * is free and the engine may be closed.
  */
 internal fun interface TokenSink {
-    /** Delivers [event]. */
-    suspend fun send(event: TokenEvent)
+    /**
+     * Delivers [event] of the generation timed by [clock] (#413): the sink suspends on its collector only inside
+     * [GenerationClock.waiting], and completes a [TokenEvent.Completed] with [GenerationClock.complete] once its own
+     * work for it is done.
+     */
+    suspend fun send(event: TokenEvent, clock: GenerationClock)
 
     /** Releases what the sink holds natively, on the engine thread once the generation ended. */
     fun release() {}
 }
 
 /** The [TokenSink] of a plain generation ([LlamaEngine.generate], [LlamaEngine.chat]): every event as it is, into [out]. */
-internal fun tokenEvents(out: SendChannel<TokenEvent>): TokenSink = TokenSink { out.send(it) }
+internal fun tokenEvents(out: SendChannel<TokenEvent>): TokenSink = TokenSink { event, clock ->
+    val timed = clock.complete(event)
+    clock.waiting { out.send(timed) }
+}
 
 /** What a [TokenLoop] reads and changes of its [LlamaEngine]; engine thread only. */
 internal interface TokenLoopHost {
@@ -109,7 +116,7 @@ internal class TokenLoop(
                 val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
                 if (reason != null) {
                     sendHeld(out)
-                    return out.send(TokenEvent.Completed(produced, reason, clock.timings(produced)))
+                    return out.send(TokenEvent.Completed(produced, reason), clock)
                 }
             }
         } catch (e: InferenceException) {
@@ -158,7 +165,7 @@ internal class TokenLoop(
     /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
     private suspend fun send(out: TokenSink, event: TokenEvent.Token) {
         held = null
-        clock.waiting { out.send(event) }
+        out.send(event, clock)
         // While `send` was suspended the engine thread was free: close() may have released every native handle.
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
     }

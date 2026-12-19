@@ -5,5 +5,5 @@
 
 ### Upgrading
 
-- `TokenEvent.Completed`, `TranscriptionEvent.Completed` and `TranscriptionResult` returned by the engines now carry `timings` (#413), which take part in their data-class equality: a test that compares them with one built by hand compares `copy(timings = null)` or the individual properties instead. `GenerationResult` equality ignores `timings`.
+- `TokenEvent.Completed` and `TranscriptionEvent.Completed` emitted by the engines now carry `timings` (#413), which take part in their data-class equality: a test that compares them with one built by hand compares `copy(timings = null)` or the individual properties instead. `GenerationResult` and `TranscriptionResult` equality ignores `timings`, so two runs of the same deterministic call still give equal results.
 - The experimental `ChatReply` (#407) gained a fourth constructor parameter, `timings` (#413, default `null`); its `copy` and `componentN` functions changed with it.

@@ -199,7 +199,10 @@ context or streaming state spent its time: `kggml_whisper_timings` holds the mil
 the encoder (language detection included), the decoder (prompt, single-token and batched passes) and sampling, the
 encoder passes and the tokens run through the decoder. whisper.cpp's own `whisper_get_timings()` reads only the
 context's default state, which Kggml never uses, so the patch step (`cmake/kggml-whisper-patch.cmake`) appends two
-hidden accessors that read and reset a state's counters; every transcription resets them when it starts.
+hidden accessors that read and reset a state's counters; every transcription resets them when it starts and keeps a
+copy when it ends, which the getters return (zero before the first transcription and after a rejected or cancelled
+one), so a later language detection or the load-time warm-up never shows up in them. `WhisperEngine` leaves `timings`
+`null` when they cannot be read rather than failing a transcription that succeeded.
 
 `WhisperEngine` turns them into `TranscriptionResult.timings` (experimental `InferenceTimings`: `encodeMs`, `decodeMs`,
 `totalMs` measured on the engine thread, `audioDurationMs` and the derived `realTimeFactor`); a stream's

@@ -1224,7 +1224,7 @@ public class LlamaEngine internal constructor(
                 TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.media.isEmpty()).run(out, clock)
             }
         } catch (e: InferenceException) {
-            out.send(TokenEvent.Error(e))
+            out.send(TokenEvent.Error(e), clock)
         } finally {
             if (chunks != 0L) bridge.mtmdChunksFree(chunks)
             activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }

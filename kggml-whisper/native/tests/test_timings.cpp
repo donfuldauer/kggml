@@ -9,6 +9,10 @@
 #include <memory>
 #include <vector>
 
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+#    include "kggml_whisper_testing.h"
+#endif
+
 namespace {
 
 using ContextPtr = std::unique_ptr<kggml_whisper_context, decltype(&kggml_whisper_free)>;
@@ -79,6 +83,41 @@ TEST(Timings, TranscriptionReportsItsCountersAndResetsThemPerCall) {
     EXPECT_EQ(second.n_encode, first.n_encode);
     EXPECT_EQ(second.n_decode, first.n_decode);
 }
+
+TEST(Timings, ACancelledOrRejectedCallReportsZerosNotTheLastRun) {
+    auto ctx = english();
+    ASSERT_NE(ctx, nullptr);
+    const auto pcm = sawtooth();
+    const auto p = fast_params();
+    ASSERT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    kggml_whisper_request_abort(ctx.get());
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_CANCELLED);
+    kggml_whisper_clear_abort(ctx.get());
+    kggml_whisper_timings t{};
+    ASSERT_EQ(kggml_whisper_get_timings(ctx.get(), &t), KGGML_STATUS_OK);
+    EXPECT_EQ(t.n_encode, 0);
+    EXPECT_EQ(t.encode_ms, 0.0);
+
+    ASSERT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), nullptr, 1, &p), KGGML_STATUS_INVALID_ARGUMENT);
+    ASSERT_EQ(kggml_whisper_get_timings(ctx.get(), &t), KGGML_STATUS_OK);
+    EXPECT_EQ(t.n_encode, 0);
+}
+
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+TEST(Timings, TheLoadTimeWarmUpIsNotATranscription) {
+    kggml_whisper_test_warmup_mode(1); // warm up every context, the CPU one included
+    auto ctx = english();
+    kggml_whisper_test_warmup_mode(0);
+    ASSERT_NE(ctx, nullptr);
+    kggml_whisper_timings t{};
+    ASSERT_EQ(kggml_whisper_get_timings(ctx.get(), &t), KGGML_STATUS_OK);
+    EXPECT_EQ(t.n_encode, 0);
+    EXPECT_EQ(t.n_decode, 0);
+}
+#endif
 
 TEST(Timings, StateTranscriptionReportsItsOwnCounters) {
     auto ctx = english();

@@ -26,6 +26,9 @@ internal class ChatEventSink(
 ) : TokenSink {
     private var session = 0L
     private var started = false
+
+    /** The clock of the generation (#413), from [send]. */
+    private lateinit var clock: GenerationClock
     private val raw = StringBuilder()
     private val one = IntArray(1)
 
@@ -47,13 +50,17 @@ internal class ChatEventSink(
         }
     }
 
-    override suspend fun send(event: TokenEvent) {
+    override suspend fun send(event: TokenEvent, clock: GenerationClock) {
+        this.clock = clock
         when (event) {
             is TokenEvent.Token -> token(event)
             is TokenEvent.Completed -> completed(event)
-            is TokenEvent.Error -> out(ChatEvent.Error(event.exception))
+            is TokenEvent.Error -> deliver(ChatEvent.Error(event.exception))
         }
     }
+
+    /** Sends [event] to the collector; the time it waits there is not the generation's (#413). */
+    private suspend fun deliver(event: ChatEvent) = clock.waiting { out(event) }
 
     /** Frees the parser session (engine thread, once the generation ended). */
     override fun release() {
@@ -71,7 +78,7 @@ internal class ChatEventSink(
         start()
         if (session == 0L) {
             raw.append(event.text)
-            if (event.text.isNotEmpty()) out(ChatEvent.ContentDelta(event.text))
+            if (event.text.isNotEmpty()) deliver(ChatEvent.ContentDelta(event.text))
             return
         }
         one[0] = event.tokenId
@@ -97,15 +104,17 @@ internal class ChatEventSink(
             val thoughts = reasoning.decodeToString().takeIf { it.isNotEmpty() && mode == ChatReasoning.PARSE }
             ChatMessage.assistant(content.decodeToString(), thoughts)
         }
-        out(ChatEvent.Completed(ChatReply(message, event.stopReason, event.tokenCount, event.timings)))
+        // Timed after the parser's final feed and the reply's decoding, which are part of the generation (#413).
+        val timings = clock.timings(event.tokenCount)
+        deliver(ChatEvent.Completed(ChatReply(message, event.stopReason, event.tokenCount, timings)))
     }
 
     /** Sends the deltas of [fed]: reasoning first (dropped by [ChatReasoning.HIDE]), then content. */
     private suspend fun emit(fed: LlamaAgentFeed) {
         val reasoning = fed.reasoning?.decodeToString().orEmpty()
         val content = fed.content?.decodeToString().orEmpty()
-        if (reasoning.isNotEmpty() && mode == ChatReasoning.PARSE) out(ChatEvent.ReasoningDelta(reasoning))
-        if (content.isNotEmpty()) out(ChatEvent.ContentDelta(content))
+        if (reasoning.isNotEmpty() && mode == ChatReasoning.PARSE) deliver(ChatEvent.ReasoningDelta(reasoning))
+        if (content.isNotEmpty()) deliver(ChatEvent.ContentDelta(content))
     }
 }
 

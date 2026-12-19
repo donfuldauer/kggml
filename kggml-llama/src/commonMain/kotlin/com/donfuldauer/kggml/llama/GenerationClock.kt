@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InferenceTimings
+import com.donfuldauer.kggml.core.TokenEvent
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
@@ -40,6 +41,10 @@ internal class GenerationClock(timeSource: TimeSource) {
             waited += mark.elapsedNow()
         }
     }
+
+    /** [event] with its [timings] as of now if it is the [TokenEvent.Completed] event, else [event] itself. */
+    fun complete(event: TokenEvent): TokenEvent =
+        if (event is TokenEvent.Completed) event.copy(timings = timings(event.tokenCount)) else event
 
     /** The timings of a generation that emitted [generatedTokens] tokens, as of now. */
     fun timings(generatedTokens: Int): InferenceTimings {

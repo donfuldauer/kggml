@@ -99,7 +99,7 @@ internal class WhisperStream(
         private var committed = 0
 
         /** The sums over every decode of the stream, partials included (#413). */
-        private var timings = StreamTimings()
+        private var timings: StreamTimings? = StreamTimings()
 
         /** With automatic language: the language of the last committed turn, reused by partial decodes. */
         private val autoLanguage = options.transcription.language.let { it == null || it == WhisperLanguages.AUTO }
@@ -150,7 +150,7 @@ internal class WhisperStream(
                     vad.flush()
                     commitPending(slot, prompt)
                     val durationMs = inputFrames.load() * 1_000L / sampleRate
-                    out.send(TranscriptionEvent.Completed(committed, durationMs, timings.toInferenceTimings(durationMs)))
+                    out.send(TranscriptionEvent.Completed(committed, durationMs, timings?.toInferenceTimings(durationMs)))
                     return
                 }
                 maybeDecodePartial(slot, prompt)

@@ -527,6 +527,19 @@ public data class TranscriptionResult(
     public val text: String
         get() = segments.joinToString(separator = "") { it.text }.trim()
 
+    /**
+     * Results are equal when every property but [timings] is equal: [timings] are not compared, so two runs of the same
+     * deterministic transcription give equal results.
+     */
+    override fun equals(other: Any?): Boolean =
+        other is TranscriptionResult && other.segments == segments && other.audioDurationMs == audioDurationMs &&
+            other.backend == backend && other.language == language && other.languageProbability == languageProbability &&
+            other.speechRegions == speechRegions
+
+    /** Hash of every property but [timings], consistent with [equals]. */
+    override fun hashCode(): Int =
+        listOf(segments, audioDurationMs, backend, language, languageProbability, speechRegions).hashCode()
+
     /** The result as transcription events: every segment as committed, followed by [TranscriptionEvent.Completed]. */
     public fun toEvents(): List<TranscriptionEvent> =
         segments.map { it.toEvent() } + TranscriptionEvent.Completed(segments.size, audioDurationMs, timings)

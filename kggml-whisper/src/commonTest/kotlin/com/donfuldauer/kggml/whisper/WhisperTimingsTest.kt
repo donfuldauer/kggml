@@ -1,13 +1,12 @@
 package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.InferenceTimings
-import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -51,10 +50,21 @@ class WhisperTimingsTest {
     }
 
     @Test
-    fun aFailedTimingsReadFailsTheCall() = runTest {
+    fun aFailedTimingsReadLeavesTheTimingsOutNotTheResult() = runTest {
         val bridge = timedBridge().apply { timings = { RawTimings(WhisperStatus.NATIVE_FAILURE) } }
         openTestEngine(bridge, timeSource = clock).use { engine ->
-            assertFailsWith<NativeFailureException> { engine.transcribe(FloatArray(16_000)) }
+            val result = engine.transcribe(FloatArray(16_000))
+            assertNull(result.timings)
+            assertEquals(1_000, result.audioDurationMs)
+            val events = withContext(Dispatchers.Default) {
+                withTimeout(10.seconds) {
+                    engine.transcribeStream(
+                        chunked(speech(960) + FloatArray(990 * 16)),
+                        options = StreamingOptions(partialStepMs = 0),
+                    ).toList()
+                }
+            }
+            assertNull(assertIs<TranscriptionEvent.Completed>(events.last()).timings)
         }
     }
 

@@ -832,7 +832,7 @@ public class WhisperEngine internal constructor(
             language = WhisperLanguages.CODES.getOrNull(language.id),
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
             speechRegions = speechRegions,
-            timings = speechTimings(bridge.checkedTimings(current), started.elapsedMs(), audioDurationMs),
+            timings = speechTimings(bridge.timingsOrNull(current), started.elapsedMs(), audioDurationMs),
         )
     }
 
@@ -977,7 +977,7 @@ public class WhisperEngine internal constructor(
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
         val language = bridge.stateResultLanguage(stateHandle)
         bridge.check(language.status, "kggml_whisper_state_result_language")
-        val timings = bridge.checkedStateTimings(stateHandle).streamTimings(started.elapsedMs())
+        val timings = bridge.stateTimingsOrNull(stateHandle)?.streamTimings(started.elapsedMs())
         StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id), timings)
     }
 
@@ -1226,7 +1226,7 @@ private suspend inline fun <T> AbortGate.armedFor(
 }
 
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
-internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings)
+internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings?)
 
 /**
  * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):

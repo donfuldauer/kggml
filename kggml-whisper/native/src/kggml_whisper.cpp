@@ -61,6 +61,7 @@ extern "C" int kggml_upstream_lang_auto_detect(whisper_context * ctx, whisper_st
 struct kggml_whisper_context {
     whisper_context * ctx = nullptr;
     whisper_state * state = nullptr;
+    kggml_whisper_timings timings{}; // of the last transcription, snapshot when it ends (#413)
     bool holds_runtime_ref = false;
 
     int32_t backend = KGGML_BACKEND_CPU; // effective backend
@@ -118,7 +119,8 @@ struct kggml_whisper_state {
     const kggml_whisper_context * owner = nullptr; // identity check only, never dereferenced
     whisper_context * ctx = nullptr; // the owner's model, borrowed (states are freed before their context)
     whisper_state * state = nullptr;
-    whisper_token eot = 0; // first non-text token id of the owner's vocabulary
+    kggml_whisper_timings timings{}; // of the last transcription, snapshot when it ends (#413)
+    whisper_token eot = 0;           // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
     int32_t n_segments = 0;       // segments visible through the accessors
     int64_t audio_ms = INT64_MAX; // length of the caller's audio of the last call; times past it are padding
@@ -1312,6 +1314,24 @@ kggml_status read_timings(const whisper_state * state, kggml_whisper_timings * o
     return KGGML_STATUS_OK;
 }
 
+/// Resets the counters of `state` (#413) and, when it goes out of scope, copies them into `target`: the timings of
+/// one transcription, unaffected by any later work on the state (a language detection, a warm-up).
+class TimingsSnapshot {
+public:
+    TimingsSnapshot(whisper_state * state, kggml_whisper_timings & target) : state_(state), target_(target) {
+        if (state_ != nullptr) kggml_upstream_state_reset_timings(state_);
+    }
+    ~TimingsSnapshot() { static_cast<void>(read_timings(state_, &target_)); } // never fails: target is not NULL
+    TimingsSnapshot(const TimingsSnapshot &) = delete;
+    TimingsSnapshot & operator=(const TimingsSnapshot &) = delete;
+    TimingsSnapshot(TimingsSnapshot &&) = delete;
+    TimingsSnapshot & operator=(TimingsSnapshot &&) = delete;
+
+private:
+    whisper_state * state_;
+    kggml_whisper_timings & target_;
+};
+
 } // namespace
 } // namespace kggml::whisper
 
@@ -1911,6 +1931,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
                                                         const kggml_whisper_transcribe_params * params) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        context->timings = {}; // before any early return: a rejected or cancelled call reports zeros (#413)
         context->n_segments = 0;
         context->last_lang_id = -1;
         context->last_lang_prob = -1.0f;
@@ -1930,7 +1951,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled before it started");
         }
-        kggml_upstream_state_reset_timings(context->state); // per call (#413)
+        const kggml::whisper::TimingsSnapshot timings(context->state, context->timings);
 
         wparams.abort_callback = kggml::whisper::abort_callback;
         wparams.abort_callback_user_data = context;
@@ -2072,7 +2093,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_timings(const kggml_whisper_con
                                                          kggml_whisper_timings * out) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
-        return kggml::whisper::read_timings(context->state, out);
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = context->timings;
+        return KGGML_STATUS_OK;
     });
 }
 
@@ -2144,6 +2167,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         if (state->owner != context) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "state was created on a different context");
         }
+        state->timings = {}; // before any early return: a rejected or cancelled call reports zeros (#413)
         state->n_segments = 0;
         state->last_lang_id = -1;
         state->last_lang_prob = -1.0f;
@@ -2177,7 +2201,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled before it started");
         }
-        kggml_upstream_state_reset_timings(state->state); // per call (#413)
+        const kggml::whisper::TimingsSnapshot timings(state->state, state->timings);
 
         kggml::whisper::StreamCall call{context, state, callback, user_data};
         wparams.prompt_tokens = n_prompt_tokens > 0 ? prompt_tokens : nullptr;
@@ -2272,7 +2296,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_timings(const kggml_whisp
                                                                kggml_whisper_timings * out) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
-        return kggml::whisper::read_timings(state->state, out);
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = state->timings;
+        return KGGML_STATUS_OK;
     });
 }
 

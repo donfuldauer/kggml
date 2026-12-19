@@ -548,8 +548,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_result_language(const kggml_whisper
                                                              float * out_probability);
 
 /**
- * Where the last kggml_whisper_transcribe() spent its time (#413), from whisper.cpp's per-state counters, which each
- * transcription resets when it starts. Times in milliseconds.
+ * Where the last kggml_whisper_transcribe() spent its time (#413), from whisper.cpp's per-state counters: each
+ * transcription resets them when it starts and keeps a copy when it ends, so later work on the context (a language
+ * detection) does not change them. Times in milliseconds.
  */
 typedef struct kggml_whisper_timings {
     double mel_ms;    /**< log-mel spectrogram */
@@ -561,8 +562,8 @@ typedef struct kggml_whisper_timings {
 } kggml_whisper_timings;
 
 /**
- * Timings of the last kggml_whisper_transcribe() on `context` (zero before the first one, and for a transcription
- * that decoded nothing, e.g. no speech under a VAD).
+ * Timings of the last kggml_whisper_transcribe() on `context` (zero before the first one, and for a call that was
+ * rejected, cancelled before it started or decoded nothing, e.g. no speech under a VAD).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_get_timings(const kggml_whisper_context * context,
                                                          kggml_whisper_timings * out);
