@@ -21,6 +21,7 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
 import com.donfuldauer.kggml.transcribe.TranscribeEngine
 import com.donfuldauer.kggml.transcribe.TranscribeEngineOptions
+import com.donfuldauer.kggml.transcribe.fastconformer.FastConformer
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
@@ -227,16 +228,26 @@ internal class BenchmarkRunner(
         }
     }
 
-    /** `TranscribeEngine` (#402): the whole clip at once, or streamed in 20 ms chunks into one native stream. */
-    @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine, SpeechStreamOptions (#402)
+    /**
+     * `TranscribeEngine` (#402; FastConformer models through `kggml-transcribe-fastconformer`, #403): the whole clip at
+     * once, or streamed in 20 ms chunks into one native stream.
+     */
+    @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine, SpeechStreamOptions (#402), FastConformer (#403)
     private suspend fun transcribe(scenario: BenchmarkScenario.TranscribeRun): Measurement {
         val audio = WavReader.read(readFile(scenario.audioPath))
         val config = options.backendConfig
+        FastConformer.install() // idempotent; Moonshine models do not need it
         val (engine, loads) = openMeasured {
             TranscribeEngine(scenario.modelPath, config, TranscribeEngineOptions(allowBackendFallback = false))
         }
         return engine.closing {
-            val language = SpeechOptions(language = BenchmarkScenario.WhisperTranscribe.LANGUAGE)
+            // The clip is English: "en", or the model's English locale (Nemotron 3.5 ASR declares "en-US").
+            val english = BenchmarkScenario.WhisperTranscribe.LANGUAGE
+            val languages = engine.supportedLanguages
+            val language = SpeechOptions(
+                language = english.takeIf { languages.isEmpty() || it in languages }
+                    ?: languages.firstOrNull { it.startsWith("$english-") },
+            )
             // No partial hypotheses and no voice-activity gate: every repetition feeds the same native stream.
             val streaming = SpeechStreamOptions(transcription = language, vad = null, partialIntervalMs = 0)
             val chunk = audio.sampleRate / 1_000 * BenchmarkScenario.WhisperStream.CHUNK_MS

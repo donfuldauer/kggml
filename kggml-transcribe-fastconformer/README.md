@@ -68,3 +68,18 @@ with at `install()`, and ggml from `kggml-runtime`. On Apple targets its klib em
 `libkggml_transcribe_fastconformer.a`; on the JVM its jar carries `kggml_transcribe_fastconformer` and
 `kggml_transcribe_fastconformer_jni` for the five desktop platforms (`scripts/ci/audit-transcribe-linkage.sh` audits
 them).
+
+## Manual verification
+
+CI runs the add-on on synthetic models only. Before a release (`docs/MANUAL_VERIFICATION.md`), on a desktop host and
+on a high-end Android phone and iPhone:
+
+1. Download `nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf` and `parakeet-tdt-0.6b-v3-Q4_K_M.gguf` (links above).
+2. Call `FastConformer.install()`, then `TranscribeEngine(path).transcribe(...)` on whisper.cpp's `samples/jfk.wav` (`kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav`) with each model:
+   the transcript matches the clip ("And so my fellow Americans ..."); with Parakeet TDT v3 also on a German or French
+   clip, with `SpeechOptions(language = null)`.
+3. Stream live speech into Nemotron 3.5 (`transcribeStream` with `kggml-audio`'s `MicrophoneCapture`) at
+   `streamChunkMs` 1120 and 80: committed text grows while speaking, sooner at 80 ms, and `language = "de-DE"`
+   transcribes German speech.
+4. On the host, run the benchmark scenarios of [`benchmarks/README.md`](../benchmarks/README.md) for these models next
+   to Whisper base and Moonshine small, and note load time, real-time factor and word error rate in the release notes.

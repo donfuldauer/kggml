@@ -102,7 +102,10 @@ SPECULATIVE_WORKLOAD = "speculative"
 REPORT_ONLY_DETAIL = "reportOnly"
 REPORT_ONLY_VERDICT = "report only"
 SETS = ("ci", "extended")
-LICENSE_ALLOWLIST = frozenset({"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M"})
+# CC-BY-4.0 and OpenMDW-1.1: NVIDIA's FastConformer models (#403), downloaded at run time and never redistributed.
+LICENSE_ALLOWLIST = frozenset(
+    {"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M", "CC-BY-4.0", "OpenMDW-1.1"}
+)
 # CLI backend names -> com.donfuldauer.kggml.core.ComputeBackend.
 BACKENDS = {
     "cpu": "CPU_ONLY",

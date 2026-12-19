@@ -64,6 +64,8 @@ kotlin {
             implementation(project(":kggml-llama"))
             implementation(project(":kggml-diffusion"))
             implementation(project(":kggml-transcribe"))
+            // NVIDIA's FastConformer models (Nemotron 3.5 ASR, Parakeet TDT v3) next to Moonshine (#403).
+            implementation(project(":kggml-transcribe-fastconformer"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }

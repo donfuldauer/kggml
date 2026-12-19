@@ -58,11 +58,16 @@ suspend fun dictate(microphone: Flow<FloatArray>) { // 16 kHz mono; pass the rea
 
 ## Models
 
-This build compiles transcribe.cpp's `moonshine_streaming` family only (`TranscribeEngine.nativeInfo().families`).
+This build compiles transcribe.cpp's `moonshine_streaming` family only (`TranscribeEngine.nativeInfo().families`); other
+families are add-ons. NVIDIA's FastConformer models (Nemotron 3.5 ASR streaming, Parakeet TDT v3) need
+[`kggml-transcribe-fastconformer`](../kggml-transcribe-fastconformer/README.md) and `FastConformer.install()`; its
+README lists the models with their licenses and the attribution Parakeet TDT v3 (CC-BY-4.0) requires.
 Converted GGUF files of Useful Sensors' Moonshine streaming models (MIT, English) are published by transcribe.cpp, e.g.
 [moonshine-streaming-tiny-Q8_0.gguf](https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/main/moonshine-streaming-tiny-Q8_0.gguf)
 (50 MB) or the `small` and `medium` variants. A missing file, a legacy ggml `.bin` or a model of another family fails
-with `ModelLoadException`. `modelInfo` reports the family, the variant, the languages and whether the model streams.
+with `ModelLoadException` (naming the add-on to add, for a family that has one). `modelInfo` reports the family, the
+variant, the languages, whether the model streams and the stream chunk sizes it offers (`streamChunkSizesMs`,
+selected with `TranscribeEngineOptions.streamChunkMs`).
 
 ## Backends
 

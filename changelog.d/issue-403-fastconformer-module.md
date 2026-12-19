@@ -6,3 +6,7 @@
 ### Upgrading
 
 - **`TranscribeEngineOptions` and `TranscribeModelInfo` gained a property** (#403; experimental, new in this release): code compiled against a 0.6.0 snapshot that calls their constructors or `copy` must be recompiled; source that names its arguments, or leaves the new ones at their defaults, needs no change.
+
+### Internal
+
+- **FastConformer benchmarks** (#403): the extended benchmark set runs Nemotron 3.5 ASR streaming and Parakeet TDT v3 (Q4_K_M) through `TranscribeEngine`, next to the Whisper and Moonshine scenarios on the same clip.
