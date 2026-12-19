@@ -189,6 +189,39 @@ TEST_P(TimingsAfterAFailedKvCacheGrowth, OnAStreamingStateAreZero) {
 INSTANTIATE_TEST_SUITE_P(RebuiltAndLost, TimingsAfterAFailedKvCacheGrowth, ::testing::Values(1, 3));
 #endif
 
+// An audio_ctx above the model's window is rejected before any measured work: with language "auto" on a multilingual
+// model the detection would otherwise run first and leave its encoder pass in the timings of a rejected call.
+TEST(Timings, AnAudioCtxAboveTheModelWindowIsRejectedBeforeAnythingIsMeasured) {
+    kggml_whisper_context * raw_ctx = nullptr;
+    ASSERT_EQ(kggml_whisper_init_from_file(kggml::test::tiny_multilingual_model_path().c_str(), nullptr, &raw_ctx),
+              KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    ContextPtr ctx(raw_ctx, kggml_whisper_free);
+    int32_t window = 0;
+    ASSERT_EQ(kggml_whisper_n_audio_ctx(ctx.get(), &window), KGGML_STATUS_OK);
+    const auto pcm = sawtooth();
+    auto p = fast_params();
+    p.language = "auto";
+    ASSERT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    p.audio_ctx = window + 1;
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_INVALID_ARGUMENT);
+    kggml_whisper_timings t{-1.0, -1.0, -1.0, -1.0, -1, -1};
+    ASSERT_EQ(kggml_whisper_get_timings(ctx.get(), &t), KGGML_STATUS_OK);
+    EXPECT_EQ(t.n_encode, 0);
+    EXPECT_EQ(t.encode_ms, 0.0);
+
+    kggml_whisper_state * raw = nullptr;
+    ASSERT_EQ(kggml_whisper_state_create(ctx.get(), &raw), KGGML_STATUS_OK) << kggml_whisper_last_error();
+    StatePtr state(raw, kggml_whisper_state_free);
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), state.get(), pcm.data(), pcm.size(), &p, nullptr, 0,
+                                                  nullptr, nullptr),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    ASSERT_EQ(kggml_whisper_state_get_timings(state.get(), &t), KGGML_STATUS_OK);
+    EXPECT_EQ(t.n_encode, 0);
+    EXPECT_EQ(t.encode_ms, 0.0);
+}
+
 TEST(Timings, StateTranscriptionReportsItsOwnCounters) {
     auto ctx = english();
     ASSERT_NE(ctx, nullptr);

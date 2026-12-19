@@ -2010,6 +2010,10 @@ kggml_status transcribe_context(kggml_whisper_context * context, const float * s
     }
     kggml::whisper::VadRequest vad{};
     if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
+    // Before any measured work (a language detection, VAD): a rejected call reports zero timings (#413).
+    if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
+    }
 
     context->abort_polls.store(0, std::memory_order_relaxed);
     if (context->abort.load(std::memory_order_acquire)) {
@@ -2029,10 +2033,6 @@ kggml_status transcribe_context(kggml_whisper_context * context, const float * s
     const float * input = samples;
     size_t n_input = n_samples;
     if (vad.vad != nullptr) {
-        // The no-speech fast path never reaches whisper_full_with_state(), which rejects this itself (-5).
-        if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
-        }
         // #302: decode only the detected speech; the times are mapped back by the accessors.
         const auto s = kggml::whisper::run_vad(
             vad, samples, n_samples, [&call] { return kggml::whisper::context_abort_callback(&call); },
@@ -2292,6 +2292,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         }
         kggml::whisper::VadRequest vad{};
         if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
+        // Before any measured work (a language detection, VAD): a rejected call reports zero timings (#413).
+        if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
+        }
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
         state->last_prompt.assign(prompt_tokens, prompt_tokens + n_prompt_tokens);
@@ -2315,9 +2319,6 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         const float * input = samples;
         size_t n_input = n_samples;
         if (vad.vad != nullptr) {
-            if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
-            }
             const auto s = kggml::whisper::run_vad(
                 vad, samples, n_samples, [&call] { return kggml::whisper::stream_abort_callback(&call); },
                 [context] { context->abort.store(true, std::memory_order_release); }, state->vad_scratch,
