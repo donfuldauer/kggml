@@ -170,10 +170,14 @@ set_property(
         CMAKE_CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_phase.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora_check.inl"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/conditioner.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/diffusion_model.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/hidream_o1.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/lora.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/pmid.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
 )
 # The patched copies of src/stable-diffusion.cpp and (#317) src/model.cpp replace the submodule's.

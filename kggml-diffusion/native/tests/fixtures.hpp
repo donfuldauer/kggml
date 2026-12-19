@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace kggml::test {
 
@@ -57,5 +58,20 @@ std::string write_truncated_gguf();
 
 /// Reads a whole file.
 std::string read_file(const std::string & path);
+
+/// Tiny LoRA GGUF files for the fake model of kggml_diffusion_test_check_lora() / _merge_lora() (#411).
+enum class TinyLora {
+    Valid,      ///< rank-4 LoRA of kggml_test.linear (16 -> 8), alpha 4 (scale 1)
+    WrongShape, ///< the same, but its up matrix produces 12 outputs: a delta of 192 elements for a 128-element weight
+    WrongArch,  ///< a well-formed rank-4 LoRA whose tensor names match no weight of the model
+    WrongRank,  ///< up matrix of rank 4, down matrix of rank 3
+    NoTensors,  ///< a GGUF file without tensors
+};
+
+/// Writes `variant` to a fresh temp .gguf file (written through the ggml gguf_* API; deterministic xorshift values).
+std::string write_tiny_lora(TinyLora variant);
+
+/// The up (ne = [4, 8]) and down (ne = [16, 4]) values TinyLora::Valid holds, in ggml element order.
+void tiny_lora_up_down(std::vector<float> & up, std::vector<float> & down);
 
 } // namespace kggml::test

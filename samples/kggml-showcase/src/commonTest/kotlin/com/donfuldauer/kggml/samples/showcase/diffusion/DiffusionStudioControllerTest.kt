@@ -402,6 +402,36 @@ class DiffusionStudioControllerTest {
         assertFalse(h.state.canRefine)
     }
 
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
+    fun theLoraPathAndStrengthReachTheEngine() = runTest {
+        val h = Harness(this, modelPath = "/m.gguf")
+        h.controller.generate()
+        advanceUntilIdle()
+        assertTrue(h.generator.requests.single().loras.isEmpty(), "no LoRA by default")
+
+        h.controller.setLoraPath("  /loras/style.safetensors ")
+        h.controller.setLoraWeight(0.73f)
+        assertEquals(0.75f, h.state.loraWeight, "rounded to 0.05")
+        h.controller.generate()
+        advanceUntilIdle()
+        val lora = h.generator.requests.last().loras.single()
+        assertEquals("/loras/style.safetensors", lora.path)
+        assertEquals(0.75f, lora.weight)
+
+        h.controller.setLoraPath(" ")
+        h.controller.generate()
+        advanceUntilIdle()
+        assertTrue(h.generator.requests.last().loras.isEmpty(), "a blank path removes the LoRA")
+    }
+
+    @Test
+    fun loraWeightIsClamped() {
+        assertEquals(2f, DiffusionStudioController.normalizeLoraWeight(5f))
+        assertEquals(-2f, DiffusionStudioController.normalizeLoraWeight(-9f))
+        assertEquals(0f, DiffusionStudioController.normalizeLoraWeight(0.01f))
+    }
+
     @Test
     fun refineStrengthIsClamped() {
         assertEquals(0.05f, DiffusionStudioController.normalizeStrength(0f))

@@ -67,6 +67,9 @@ public data class DiffusionModelFiles(
  *   ([DiffusionEngine.generate] with [DiffusionImageToImageParams]) need. It costs the encoder's weights in memory
  *   (about 34M parameters, roughly 70 MB in f16, for SD 1.x); the default `false` loads the decoder only (txt2img).
  *   Experimental (passing it uses experimental API): image-to-image is new in 0.5.0.
+ * @property loraApplyMode how generations apply their LoRAs ([DiffusionGenerationParams.loras]):
+ *   [DiffusionLoraApplyMode.AUTO] (the default) merges them into unquantized models and applies them at run time on
+ *   quantized ones. Experimental (passing it uses experimental API): LoRAs are new in 0.6.0 (#411).
  */
 public data class DiffusionEngineOptions(
     val gpuDevice: Int = 0,
@@ -77,6 +80,9 @@ public data class DiffusionEngineOptions(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.5.0")
     val imageToImage: Boolean = false,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.6.0")
+    val loraApplyMode: DiffusionLoraApplyMode = DiffusionLoraApplyMode.AUTO,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -87,6 +93,81 @@ public data class DiffusionEngineOptions(
     public companion object {
         /** [weightType] sentinel: keep the weight types stored in the model files. */
         public const val WEIGHT_TYPE_AS_STORED: Int = -1
+    }
+}
+
+/**
+ * How a [DiffusionEngine] applies the LoRAs of a generation ([DiffusionGenerationParams.loras], #411). Chosen when the
+ * engine loads ([DiffusionEngineOptions.loraApplyMode]).
+ */
+public enum class DiffusionLoraApplyMode(internal val nativeValue: Int) {
+    /**
+     * [MERGE] when every weight of the model is unquantized (F32 / F16 / BF16), [RUNTIME] as soon as one is quantized
+     * (stable-diffusion.cpp's own choice). Experimental: new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    AUTO(0),
+
+    /**
+     * Merges each LoRA's delta into the model's weights before sampling: no extra cost per denoising step. A generation
+     * whose LoRA set or weights differ from the previous generation's first subtracts the old deltas and adds the new
+     * ones, one pass over every weight a changed LoRA patches (about as long as loading the LoRA again); an unchanged
+     * set costs nothing. Memory-mapped weights ([com.donfuldauer.kggml.core.BackendConfig.useMmap]) that a LoRA
+     * patches become private copies, so resident memory grows by the size of the patched weights. On quantized weights
+     * every change re-quantizes them, and the rounding accumulates over changes: prefer [RUNTIME] (or [AUTO]) there.
+     * Experimental: new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    MERGE(1),
+
+    /**
+     * Leaves the weights untouched and adds each LoRA's contribution in every forward pass: the LoRA tensors stay in
+     * memory (on the engine's backend) while generations use them, and each denoising step does extra work in
+     * proportion to the LoRAs' rank and the number of patched layers. Exact with
+     * quantized weights, and changing LoRAs between generations costs only loading them. Experimental: new in 0.6.0.
+     */
+    @ExperimentalKggmlApi
+    RUNTIME(2),
+}
+
+/**
+ * A LoRA adapter applied by one generation ([DiffusionGenerationParams.loras], #411): a `.safetensors`, `.ckpt` or
+ * `.gguf` file in one of the layouts stable-diffusion.cpp converts on load (kohya / sd-scripts, diffusers / PEFT,
+ * ComfyUI; LoRA, LoHa, LoKr and full-difference tensors), trained for the loaded model's architecture. Styles,
+ * characters and concepts as well as speed-ups such as LCM-LoRA, Hyper-SD and Lightning are LoRAs.
+ *
+ * [DiffusionEngine.generate] checks every file before sampling and reports a
+ * [com.donfuldauer.kggml.core.InvalidInputException] naming the file when it does not exist, is not a regular file,
+ * cannot be read, is empty or is larger than [MAX_FILE_BYTES]. The first generation that uses a file also loads it
+ * once on the CPU and checks it against the model (also an `InvalidInputException`, before any weight is touched) when
+ * it is not a LoRA stable-diffusion.cpp can read, none of its tensors applies to the model (a LoRA for another
+ * architecture), or a delta does not have the shape of the weight it patches (e.g. an SDXL LoRA on an SD 1.5 model).
+ * Tensors that match no weight (e.g. text-encoder parts of a LoRA for a model loaded without that encoder) are
+ * ignored. How the LoRA is applied, and what that costs, is [DiffusionEngineOptions.loraApplyMode].
+ *
+ * Experimental: marked on its constructor and properties, not the class, because the stable
+ * [DiffusionGenerationParams] constructor names it (#293). New in 0.6.0.
+ *
+ * @property path the LoRA file; must not be empty or contain NUL characters.
+ * @property weight how strongly it applies (the multiplier of its delta): `1` as trained, `0` no effect (the image is
+ *   exactly the one without it, except after a [DiffusionLoraApplyMode.MERGE] into quantized weights, which
+ *   re-quantizes them), negative values subtract it. Must be finite.
+ */
+public data class DiffusionLora @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val path: String,
+    @property:ExperimentalKggmlApi val weight: Float = 1f,
+) {
+    init {
+        require(path.isNotEmpty()) { "path must not be empty" }
+        require('\u0000' !in path) { "path must not contain NUL characters" }
+        require(weight.isFinite()) { "weight must be finite, was $weight" }
+    }
+
+    /** Constants of [DiffusionLora]. */
+    public companion object {
+        /** Largest LoRA file a generation accepts, in bytes (8 GiB). Experimental: new in 0.6.0. */
+        @ExperimentalKggmlApi
+        public const val MAX_FILE_BYTES: Long = 8L * 1024 * 1024 * 1024
     }
 }
 
@@ -157,6 +238,8 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  *   [DiffusionPhase.VAE_TILES] progress) and, for image-to-image, the encode of the init image too (reported as
  *   [DiffusionPhase.VAE_ENCODE_TILES]). Recommended above about 768x768 on phones, where a non-tiled encode or decode
  *   of a large image has a high memory peak.
+ * @property loras LoRA adapters to apply ([DiffusionLora]), at most [MAX_LORAS], each file at most once; empty (the
+ *   default) generates with the model alone. Experimental (passing it uses experimental API): new in 0.6.0 (#411).
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -171,6 +254,9 @@ public data class DiffusionGenerationParams(
     val scheduler: DiffusionScheduler = DiffusionScheduler.MODEL_DEFAULT,
     val clipSkip: Int = CLIP_SKIP_MODEL_DEFAULT,
     val vaeTiling: Boolean = false,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.6.0")
+    val loras: List<DiffusionLora> = emptyList(),
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
@@ -187,6 +273,9 @@ public data class DiffusionGenerationParams(
         require(clipSkip == CLIP_SKIP_MODEL_DEFAULT || clipSkip >= 1) {
             "clipSkip must be $CLIP_SKIP_MODEL_DEFAULT (model default) or >= 1, was $clipSkip"
         }
+        require(loras.size <= MAX_LORAS) { "at most $MAX_LORAS LoRAs per generation, got ${loras.size}" }
+        val duplicate = loras.groupBy { it.path }.entries.firstOrNull { it.value.size > 1 }?.key
+        require(duplicate == null) { "LoRA '$duplicate' is given more than once" }
     }
 
     /** Constants and factory functions of [DiffusionGenerationParams]. */
@@ -214,6 +303,10 @@ public data class DiffusionGenerationParams(
 
         /** Largest accepted [sampleSteps] (the native wrapper's limit). */
         public const val MAX_SAMPLE_STEPS: Int = 10000
+
+        /** Most [loras] one generation accepts (the native wrapper's limit). Experimental: new in 0.6.0. */
+        @ExperimentalKggmlApi
+        public const val MAX_LORAS: Int = 16
 
         /**
          * [width] and [height] must be multiples of this, for every model; the loaded model may need a larger multiple

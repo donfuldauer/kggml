@@ -96,6 +96,8 @@ internal data class RawContextParams(
     val keepVaeOnCpu: Boolean,
     val vaeDecodeOnly: Boolean,
     val weightType: Int,
+    /** `lora_apply_mode` (#411, `KGGML_DIFFUSION_LORA_APPLY_*`). */
+    val loraApplyMode: Int = 0,
 ) {
     init {
         require(paths.size == PATH_COUNT) { "expected $PATH_COUNT paths, got ${paths.size}" }
@@ -140,7 +142,12 @@ internal data class RawGenerateParams(
     val mask: RawImageInput? = null,
     /** `strength`, only read with [initImage]. */
     val strength: Float = DiffusionImageToImageParams.DEFAULT_STRENGTH,
+    /** `loras` / `lora_count` (#411), empty = none. */
+    val loras: List<RawLora> = emptyList(),
 )
+
+/** A `kggml_diffusion_lora` (#411). */
+internal data class RawLora(val path: String, val weight: Float)
 
 /**
  * A `kggml_diffusion_image_view`: [pixels] is the caller's [DiffusionImage.pixels] **instance**, never a copy (rule 4).
