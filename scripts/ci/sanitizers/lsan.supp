@@ -3,3 +3,11 @@
 # Only upstream code (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp, GoogleTest) may be suppressed here, one
 # entry per finding, each preceded by a comment naming the upstream file/function and why it cannot be fixed in this
 # repository. Never suppress a finding in first-party code (kggml-*/native/src, kggml-*/native/jni): fix it.
+
+# llama.cpp src/llama-sampler.cpp, llama_sampler_init_grammar_impl (pinned b12816): it allocates its context with a
+# plain `new` and then calls llama_grammar_init_impl, which compiles each lazy-grammar trigger pattern with
+# std::regex; an invalid pattern throws std::regex_error out of it and the context is never freed. kggml_llama.cpp
+# catches that exception and reports KGGML_STATUS_INVALID_ARGUMENT (#408), as LlamaSamplerTest.
+# LazyGrammarParametersAreValidated checks; the 80-byte leak is inside llama.cpp and cannot be reached from here
+# (validating the patterns with our own std::regex first would bring <regex> back into first-party code, #482).
+leak:llama_sampler_init_grammar_impl
