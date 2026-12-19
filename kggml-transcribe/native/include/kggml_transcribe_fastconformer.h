@@ -3,8 +3,9 @@
  * kggml-transcribe (:kggml-transcribe-fastconformer, #403).
  *
  * The library holds transcribe.cpp's `parakeet` model family (NVIDIA's FastConformer models: Parakeet TDT / RNN-T /
- * CTC, Nemotron ASR streaming) built from the same pinned transcribe.cpp as libkggml_transcribe, whose shared
- * scaffolding it links. It contains no ggml and no transcribe.cpp scaffolding of its own.
+ * CTC, Nemotron ASR streaming) built from the same pinned transcribe.cpp as libkggml_transcribe, whose shared core (the
+ * log sink and the extension checks) it links. It contains no ggml; the transcribe.cpp helpers the family uses are a
+ * private (hidden) copy that exports nothing but this C ABI.
  *
  * kggml_transcribe_fastconformer_install() registers the family with libkggml_transcribe; afterwards
  * kggml_transcribe_init_from_file() loads models of the family and kggml_transcribe_families() lists it. Errors are

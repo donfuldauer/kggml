@@ -519,7 +519,7 @@ for step in "${all_steps[@]}"; do
       if [[ "${jvm_modules}" == "all" ]]; then
         jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-llama-multimodal:jvmTest :kggml-llama-agent:jvmTest :kggml-diffusion:jvmTest :kggml-diffusion-tokenizer-t5:jvmTest :kggml-diffusion-tokenizer-umt5:jvmTest
           :kggml-diffusion-tokenizer-qwen:jvmTest :kggml-diffusion-tokenizer-mistral:jvmTest :kggml-upscaler:jvmTest
-          :kggml-transcribe:jvmTest :integration-tests:jvmTest)
+          :kggml-transcribe:jvmTest :kggml-transcribe-fastconformer:jvmTest :integration-tests:jvmTest)
       else
         jvm_tasks=()
         for engine in whisper llama diffusion upscaler transcribe; do
@@ -527,6 +527,8 @@ for step in "${all_steps[@]}"; do
         done
         # llama's add-ons (issues #450, #407) are built by llama's native project.
         if jvm_in llama; then jvm_tasks+=(":kggml-llama-multimodal:jvmTest" ":kggml-llama-agent:jvmTest"); fi
+        # transcribe's FastConformer add-on (issue #403) is built by transcribe's native project.
+        if jvm_in transcribe; then jvm_tasks+=(":kggml-transcribe-fastconformer:jvmTest"); fi
         if jvm_in diffusion; then
           for vocab in t5 umt5 qwen mistral; do jvm_tasks+=(":kggml-diffusion-tokenizer-${vocab}:jvmTest"); done
         fi

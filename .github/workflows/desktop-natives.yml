@@ -185,6 +185,8 @@ jobs:
           # kggml-llama-multimodal's (issue #450) and kggml-llama-agent's (issue #407) libraries, installed by llama's
           # release build above.
           tasks+=(:kggml-llama-multimodal:stageJvmNativeResources :kggml-llama-agent:stageJvmNativeResources)
+          # kggml-transcribe-fastconformer's library (issue #403), installed by transcribe's release build above.
+          tasks+=(:kggml-transcribe-fastconformer:stageJvmNativeResources)
           # kggml-diffusion-tokenizer-<name>'s data libraries (issue #450), installed by diffusion's release build above.
           for vocab in t5 umt5 qwen mistral; do
             tasks+=(":kggml-diffusion-tokenizer-${vocab}:stageJvmNativeResources")
@@ -196,7 +198,7 @@ jobs:
           for entry in whisper:whisper llama:llama diffusion:diffusion llama_mtmd:llama-multimodal llama_agent:llama-agent \
             diffusion_vocab_t5:diffusion-tokenizer-t5 diffusion_vocab_umt5:diffusion-tokenizer-umt5 \
             diffusion_vocab_qwen:diffusion-tokenizer-qwen diffusion_vocab_mistral:diffusion-tokenizer-mistral upscaler:upscaler \
-            transcribe:transcribe; do
+            transcribe:transcribe transcribe_fastconformer:transcribe-fastconformer; do
             engine="${entry%%:*}"
             staged="kggml-${entry#*:}/build/generated/kggml-native/jvm"
             index="${staged}/kggml/native/${{ matrix.platform }}/index-${engine}.txt"
@@ -206,7 +208,7 @@ jobs:
             cp -R "${staged}/kggml" "build/jvm-engine-natives/${engine}/"
           done
           source scripts/ci/python.sh && kggml_require_python 3.9
-          for engine in whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler transcribe; do
+          for engine in whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler transcribe transcribe_fastconformer; do
             kggml_python scripts/ci/check_native_arch.py "build/jvm-engine-natives/${engine}" ${{ matrix.platform }}
           done
 

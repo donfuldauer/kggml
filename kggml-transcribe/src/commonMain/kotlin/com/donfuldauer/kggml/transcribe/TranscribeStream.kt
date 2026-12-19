@@ -246,7 +246,8 @@ internal class TranscribeStream(
 
     private suspend fun beginStream(base: Long) {
         val interval = if (partials) options.partialIntervalMs else DEFAULT_DECODE_INTERVAL
-        val status = engine.abortable(bridge) { bridge.streamBegin(engine.context, language, interval) }
+        val chunk = engine.options.streamChunkMs ?: DEFAULT_CHUNK
+        val status = engine.abortable(bridge) { bridge.streamBegin(engine.context, language, interval, chunk) }
         engine.throwOnFailure(bridge, status, "kggml_transcribe_stream_begin")
         streamActive = true
         streamBase = base
@@ -319,6 +320,9 @@ internal class TranscribeStream(
 
         /** `min_decode_interval_ms` for the family's own cadence (no partial hypotheses requested). */
         const val DEFAULT_DECODE_INTERVAL = -1
+
+        /** `chunk_ms` for the model's default stream chunk size ([TranscribeEngineOptions.streamChunkMs] = `null`). */
+        const val DEFAULT_CHUNK = -1
 
         const val MS_PER_SECOND = 1_000L
 

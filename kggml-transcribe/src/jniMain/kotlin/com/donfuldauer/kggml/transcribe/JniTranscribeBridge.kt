@@ -87,8 +87,20 @@ internal class JniTranscribeBridge(loadLibraries: () -> Unit) : NativeTranscribe
         return RawSegment(status, text[0] ?: ByteArray(0), span[0], span[1])
     }
 
-    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int): Int =
-        KggmlTranscribeJni.nativeStreamBegin(context, language?.encodeToByteArray(), minDecodeIntervalMs)
+    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int, chunkMs: Int): Int =
+        KggmlTranscribeJni.nativeStreamBegin(context, language?.encodeToByteArray(), minDecodeIntervalMs, chunkMs)
+
+    override fun streamChunkCount(context: Long): RawIntResult {
+        val out = IntArray(1)
+        val status = KggmlTranscribeJni.nativeStreamChunkCount(context, out)
+        return RawIntResult(status, if (status == TranscribeStatus.OK) out[0] else 0)
+    }
+
+    override fun streamChunkMs(context: Long, index: Int): RawIntResult {
+        val out = IntArray(1)
+        val status = KggmlTranscribeJni.nativeStreamChunkMs(context, index, out)
+        return RawIntResult(status, if (status == TranscribeStatus.OK) out[0] else 0)
+    }
 
     override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult {
         val changed = IntArray(1)

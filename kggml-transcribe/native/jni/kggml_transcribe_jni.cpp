@@ -340,13 +340,41 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSegment)(JNIEnv * env, jclass, jlong hand
 // Streaming
 // ---------------------------------------------------------------------------------------------------------------
 
+/// `chunk_ms`: one of the model's stream chunk sizes, or -1 for its default.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeStreamBegin)(JNIEnv * env, jclass, jlong handle, jbyteArray language_utf8,
-                                                    jint min_decode_interval_ms) {
+                                                    jint min_decode_interval_ms, jint chunk_ms) {
     return jni_guard([&]() -> jint {
         const OptionalUtf8 language(env, language_utf8);
         if (!language.valid) return KGGML_STATUS_INVALID_ARGUMENT;
-        return static_cast<jint>(kggml_transcribe_stream_begin(
-            from_handle(handle), language.c_str(), min_decode_interval_ms, -1 /* the model's default chunk size */));
+        return static_cast<jint>(
+            kggml_transcribe_stream_begin(from_handle(handle), language.c_str(), min_decode_interval_ms, chunk_ms));
+    });
+}
+
+/// `out_count[0]` = the number of stream chunk sizes the model offers.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeStreamChunkCount)(JNIEnv * env, jclass, jlong handle, jintArray out_count) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_count, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t count = 0;
+        const kggml_status status = kggml_transcribe_stream_chunk_count(from_handle(handle), &count);
+        if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+        const jint value = count;
+        env->SetIntArrayRegion(out_count, 0, 1, &value);
+        return KGGML_STATUS_OK;
+    });
+}
+
+/// `out_ms[0]` = stream chunk size `index` in milliseconds (index 0: the model's default).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeStreamChunkMs)(JNIEnv * env, jclass, jlong handle, jint index,
+                                                      jintArray out_ms) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_ms, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t chunk_ms = 0;
+        const kggml_status status = kggml_transcribe_stream_chunk_ms(from_handle(handle), index, &chunk_ms);
+        if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+        const jint value = chunk_ms;
+        env->SetIntArrayRegion(out_ms, 0, 1, &value);
+        return KGGML_STATUS_OK;
     });
 }
 

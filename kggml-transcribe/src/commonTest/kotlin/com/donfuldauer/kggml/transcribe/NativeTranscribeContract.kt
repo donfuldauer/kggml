@@ -184,6 +184,10 @@ abstract class NativeTranscribeContract {
         val other = file("kggml-tiny-other-", ".gguf", TinyMoonshineModel.bytes(architecture = "whisper"))
         val e = assertFailsWith<ModelLoadException> { TranscribeEngine(other, BackendConfig.CPU) }
         assertContains(e.message.orEmpty(), "moonshine_streaming")
+        // A family of an add-on that is not installed names the add-on's coordinate (#403).
+        val parakeet = file("kggml-tiny-parakeet-", ".gguf", TinyMoonshineModel.bytes(architecture = "parakeet"))
+        val missing = assertFailsWith<ModelLoadException> { TranscribeEngine(parakeet, BackendConfig.CPU) }
+        assertContains(missing.message.orEmpty(), "com.donfuldauer:kggml-transcribe-fastconformer")
         if (ComputeBackend.GPU_VULKAN !in platformAvailableBackends()) {
             assertFailsWith<BackendUnavailableException> {
                 TranscribeEngine(modelPath, BackendConfig(ComputeBackend.GPU_VULKAN), TranscribeEngineOptions(allowBackendFallback = false))

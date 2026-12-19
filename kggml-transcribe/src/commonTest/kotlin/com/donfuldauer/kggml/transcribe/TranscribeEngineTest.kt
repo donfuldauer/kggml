@@ -40,6 +40,27 @@ class TranscribeEngineTest {
     }
 
     @Test
+    fun theModelsStreamChunkSizesAreReported() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge(chunkSizesMs = listOf(1_120, 560, 320, 80)))
+        assertEquals(listOf(1_120, 560, 320, 80), engine.modelInfo.streamChunkSizesMs)
+        engine.close()
+    }
+
+    @Test
+    fun aStreamChunkSizeTheModelDoesNotOfferFailsTheConstruction() = runTest {
+        val bridge = FakeTranscribeBridge(chunkSizesMs = listOf(1_120, 560, 320, 80))
+        val notOffered = assertFailsWith<InvalidInputException> {
+            openTestEngine(bridge, options = TranscribeEngineOptions(streamChunkMs = 100))
+        }
+        assertContains(notOffered.message.orEmpty(), "[1120, 560, 320, 80]")
+        val noMenu = assertFailsWith<InvalidInputException> {
+            openTestEngine(FakeTranscribeBridge(), options = TranscribeEngineOptions(streamChunkMs = 320))
+        }
+        assertContains(noMenu.message.orEmpty(), "no stream chunk size to choose")
+        assertTrue(bridge.live.isEmpty(), "the context of a refused engine is freed")
+    }
+
+    @Test
     fun threadsAndMmapReachTheContextParams() = runTest {
         val bridge = FakeTranscribeBridge()
         openTestEngine(bridge, config = BackendConfig(ComputeBackend.CPU_ONLY, cpuThreads = 3, useMmap = false)).close()

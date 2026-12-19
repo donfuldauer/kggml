@@ -33,6 +33,7 @@ val kggmlLibraryModules: List<String> = listOf(
     ":kggml-diffusion",
     ":kggml-upscaler",
     ":kggml-transcribe",
+    ":kggml-transcribe-fastconformer",
     ":kggml-model-manager",
     ":kggml-audio",
 )

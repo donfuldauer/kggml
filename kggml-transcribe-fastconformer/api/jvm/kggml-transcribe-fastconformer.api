@@ -1,0 +1,7 @@
+public final class com/donfuldauer/kggml/transcribe/fastconformer/FastConformer {
+	public static final field FAMILY Ljava/lang/String;
+	public static final field INSTANCE Lcom/donfuldauer/kggml/transcribe/fastconformer/FastConformer;
+	public final fun install ()V
+	public final fun isInstalled ()Z
+}
+

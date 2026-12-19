@@ -33,6 +33,8 @@ import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_run
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_segment
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_segment_count
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_begin
+import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_chunk_count
+import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_chunk_ms
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_feed
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_finalize
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_stream_reset
@@ -184,10 +186,21 @@ internal object AppleTranscribeBridge : NativeTranscribeBridge {
         RawSegment(status, text.value.bytes(), start.value, end.value)
     }
 
-    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int): Int = memScoped {
+    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int, chunkMs: Int): Int = memScoped {
         val lang = languageArg(language) ?: return@memScoped TranscribeStatus.INVALID_ARGUMENT
-        // -1: the model's default stream chunk size.
-        kggml_transcribe_stream_begin(contextPtr(context), lang.value, minDecodeIntervalMs, -1).toInt()
+        kggml_transcribe_stream_begin(contextPtr(context), lang.value, minDecodeIntervalMs, chunkMs).toInt()
+    }
+
+    override fun streamChunkCount(context: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_transcribe_stream_chunk_count(contextPtr(context), out.ptr).toInt()
+        RawIntResult(status, if (status == TranscribeStatus.OK) out.value else 0)
+    }
+
+    override fun streamChunkMs(context: Long, index: Int): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_transcribe_stream_chunk_ms(contextPtr(context), index, out.ptr).toInt()
+        RawIntResult(status, if (status == TranscribeStatus.OK) out.value else 0)
     }
 
     override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult = memScoped {

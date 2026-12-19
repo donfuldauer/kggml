@@ -33,8 +33,10 @@ import kotlinx.coroutines.job
 
 /**
  * Loads a transcribe.cpp speech-to-text model (GGUF) and returns a ready [TranscribeEngine]. This build compiles the
- * `moonshine_streaming` family (Moonshine streaming tiny / small / medium, MIT); [TranscribeEngine.nativeInfo] lists
- * the families, and a model of another family fails with [com.donfuldauer.kggml.core.ModelLoadException].
+ * `moonshine_streaming` family (Moonshine streaming tiny / small / medium, MIT); NVIDIA FastConformer models (family
+ * `parakeet`: Parakeet TDT v3, the cache-aware streaming Nemotron 3.5 ASR) need the `kggml-transcribe-fastconformer`
+ * add-on, installed with `FastConformer.install()` first. [TranscribeEngine.nativeInfo] lists the families, and a model
+ * of another family fails with [com.donfuldauer.kggml.core.ModelLoadException] (naming the add-on when one provides it).
  *
  * The model is loaded on the new engine's own dedicated thread. [backendConfig] is enforced at load time:
  *
@@ -55,7 +57,9 @@ import kotlinx.coroutines.job
  * Experimental: new in 0.6.0.
  *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing, unreadable, a legacy ggml `.bin`, or
- *   a model of a family this build did not compile.
+ *   a model of a family this build did not compile and no installed add-on provides.
+ * @throws com.donfuldauer.kggml.core.InvalidInputException if [TranscribeEngineOptions.streamChunkMs] is not one of the
+ *   model's [TranscribeModelInfo.streamChunkSizesMs].
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
  * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights cannot be allocated.
  * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
@@ -371,13 +375,32 @@ public class TranscribeEngine internal constructor(
                 decodeUtf8(language.text ?: ByteArray(0))
             }
             val backend = TranscribeBackendKind.fromName(decodeUtf8(raw.backendName)) ?: requested
+            val chunkCount = bridge.streamChunkCount(created)
+            bridge.check(chunkCount.status, "kggml_transcribe_stream_chunk_count", requested)
+            val chunkSizes = List(chunkCount.value.coerceAtLeast(0)) { index ->
+                val chunk = bridge.streamChunkMs(created, index)
+                bridge.check(chunk.status, "kggml_transcribe_stream_chunk_ms", requested)
+                chunk.value
+            }
             val model = TranscribeModelInfo(
                 family = decodeUtf8(raw.family),
                 variant = decodeUtf8(raw.variant),
                 languages = languages,
                 detectsLanguage = raw.detectsLanguage,
                 supportsStreaming = raw.supportsStreaming,
+                streamChunkSizesMs = chunkSizes,
             )
+            options.streamChunkMs?.let { chunk ->
+                if (chunk !in chunkSizes) {
+                    throw InvalidInputException(
+                        if (chunkSizes.isEmpty()) {
+                            "streamChunkMs = $chunk: the ${model.family} model has no stream chunk size to choose"
+                        } else {
+                            "streamChunkMs = $chunk is not one of the model's stream chunk sizes $chunkSizes (ms)"
+                        },
+                    )
+                }
+            }
             loaded.store(
                 Loaded(
                     backend = backend,

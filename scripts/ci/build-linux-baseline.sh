@@ -110,9 +110,10 @@ if [[ ${engines} -eq 1 ]]; then
   # llama_mtmd / llama_agent: kggml-llama-multimodal's (issue #450) and kggml-llama-agent's (issue #407) add-on
   # libraries, linking llama's library instead of the runtime;
   # diffusion_vocab_<name>: the tokenizer add-ons' data libraries, linking no Kggml or ggml library at all;
-  # upscaler: kggml-upscaler (issue #292); transcribe: kggml-transcribe (issue #402).
+  # upscaler: kggml-upscaler (issue #292); transcribe: kggml-transcribe (issue #402); transcribe_fastconformer:
+  # kggml-transcribe-fastconformer's add-on library (issue #403), linking transcribe's library and ggml.
   for engine in whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen \
-    diffusion_vocab_mistral upscaler transcribe; do
+    diffusion_vocab_mistral upscaler transcribe transcribe_fastconformer; do
     core="${lib}/libkggml_${engine}.so.0"
     jni="${lib}/libkggml_${engine}_jni.so"
     [[ -f "${core}" && -f "${jni}" ]] || {
@@ -122,6 +123,7 @@ if [[ ${engines} -eq 1 ]]; then
     needed="$(readelf -d "${core}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p')"
     deps=(libggml-base.so libggml.so libkggml_runtime.so)
     [[ "${engine}" != llama_mtmd && "${engine}" != llama_agent ]] || deps=(libggml-base.so libkggml_llama.so)
+    [[ "${engine}" != transcribe_fastconformer ]] || deps=(libggml-base.so libkggml_transcribe.so)
     if [[ "${engine}" == diffusion_vocab_* ]]; then
       deps=()
       if grep -Eq '^lib(ggml|kggml_)' <<<"${needed}"; then

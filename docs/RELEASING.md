@@ -21,6 +21,7 @@ the README and samples document (the docs audit checks every documented coordina
 | `com.donfuldauer:kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | same; optional tokenizer add-ons of `kggml-diffusion` (#450): each AAR carries `libkggml_diffusion_vocab_<name>(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_diffusion_vocab_<name>.a` |
 | `com.donfuldauer:kggml-upscaler` | same; optional ESRGAN upscaler: the AAR carries the upscaler JNI libraries, the `-jvm` jar its desktop libraries, the Apple klibs `libkggml_upscaler.a` |
 | `com.donfuldauer:kggml-transcribe` | same; optional speech-to-text engine (transcribe.cpp, #402): the AAR carries `libkggml_transcribe(_jni).so`, the `-jvm` jar its desktop libraries, the Apple klibs `libkggml_transcribe.a` |
+| `com.donfuldauer:kggml-transcribe-fastconformer` | same; optional add-on of `kggml-transcribe` (transcribe.cpp's FastConformer family, #403): the AAR carries `libkggml_transcribe_fastconformer(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_transcribe_fastconformer.a` |
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
 | `com.donfuldauer:kggml-audio` | same (pure Kotlin, optional microphone capture) |
 

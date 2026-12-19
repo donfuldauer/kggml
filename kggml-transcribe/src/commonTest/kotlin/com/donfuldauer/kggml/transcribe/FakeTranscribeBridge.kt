@@ -32,7 +32,12 @@ internal suspend fun openTestEngine(
 )
 
 /** One `kggml_transcribe_stream_begin` call. */
-internal data class StreamBegin(val context: Long, val language: String?, val minDecodeIntervalMs: Int)
+internal data class StreamBegin(
+    val context: Long,
+    val language: String?,
+    val minDecodeIntervalMs: Int,
+    val chunkMs: Int = -1,
+)
 
 /**
  * Deterministic in-memory stand-in for the `kggml_transcribe.h` ABI and the runtime's PCM converter.
@@ -64,6 +69,8 @@ internal class FakeTranscribeBridge(
     var wordSamples: Int = 8_000,
     /** Text of word `index`. */
     var word: (index: Int) -> String = { " w$it" },
+    /** The stream chunk sizes the model offers (`kggml_transcribe_stream_chunk_ms`), default first. */
+    var chunkSizesMs: List<Int> = emptyList(),
 ) : NativeTranscribeBridge {
     private class Stream(var language: String?, var fed: Long = 0L, var committedWords: Int = 0, var words: Int = 0)
 
@@ -184,13 +191,25 @@ internal class FakeTranscribeBridge(
         return RawSegment(TranscribeStatus.OK, text.encodeToByteArray(), 0L, count * 1_000L / SAMPLE_RATE)
     }
 
-    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int): Int {
+    override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int, chunkMs: Int): Int {
         check(context in live) { "streamBegin on dead context $context" }
-        begins.add(StreamBegin(context, language, minDecodeIntervalMs))
+        begins.add(StreamBegin(context, language, minDecodeIntervalMs, chunkMs))
         if (!streaming) return TranscribeStatus.INVALID_ARGUMENT
+        if (chunkMs != -1 && chunkMs !in chunkSizesMs) return TranscribeStatus.INVALID_ARGUMENT
         if (aborted(context)) return TranscribeStatus.CANCELLED
         streams.update { it + (context to Stream(language)) }
         return TranscribeStatus.OK
+    }
+
+    override fun streamChunkCount(context: Long): RawIntResult {
+        check(context in live) { "streamChunkCount on dead context $context" }
+        return RawIntResult(TranscribeStatus.OK, chunkSizesMs.size)
+    }
+
+    override fun streamChunkMs(context: Long, index: Int): RawIntResult {
+        check(context in live) { "streamChunkMs on dead context $context" }
+        val chunk = chunkSizesMs.getOrNull(index) ?: return RawIntResult(TranscribeStatus.INVALID_ARGUMENT)
+        return RawIntResult(TranscribeStatus.OK, chunk)
     }
 
     override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult {

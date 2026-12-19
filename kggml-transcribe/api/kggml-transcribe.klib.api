@@ -49,20 +49,23 @@ final class com.donfuldauer.kggml.transcribe/TranscribeEngine : com.donfuldauer.
 }
 
 final class com.donfuldauer.kggml.transcribe/TranscribeEngineOptions { // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions|null[0]
-    constructor <init>(kotlin/Boolean = ...) // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.<init>|<init>(kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int? = ...) // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.<init>|<init>(kotlin.Boolean;kotlin.Int?){}[0]
 
     final val allowBackendFallback // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.allowBackendFallback|{}allowBackendFallback[0]
         final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
+    final val streamChunkMs // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.streamChunkMs|{}streamChunkMs[0]
+        final fun <get-streamChunkMs>(): kotlin/Int? // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.streamChunkMs.<get-streamChunkMs>|<get-streamChunkMs>(){}[0]
 
     final fun component1(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.component1|component1(){}[0]
-    final fun copy(kotlin/Boolean = ...): com.donfuldauer.kggml.transcribe/TranscribeEngineOptions // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.copy|copy(kotlin.Boolean){}[0]
+    final fun component2(): kotlin/Int? // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.component2|component2(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Int? = ...): com.donfuldauer.kggml.transcribe/TranscribeEngineOptions // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.copy|copy(kotlin.Boolean;kotlin.Int?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.transcribe/TranscribeModelInfo { // com.donfuldauer.kggml.transcribe/TranscribeModelInfo|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean, kotlin/Boolean) // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean, kotlin/Boolean, kotlin.collections/List<kotlin/Int> = ...) // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<kotlin.Int>){}[0]
 
     final val detectsLanguage // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.detectsLanguage|{}detectsLanguage[0]
         final fun <get-detectsLanguage>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.detectsLanguage.<get-detectsLanguage>|<get-detectsLanguage>(){}[0]
@@ -70,6 +73,8 @@ final class com.donfuldauer.kggml.transcribe/TranscribeModelInfo { // com.donful
         final fun <get-family>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.family.<get-family>|<get-family>(){}[0]
     final val languages // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.languages|{}languages[0]
         final fun <get-languages>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.languages.<get-languages>|<get-languages>(){}[0]
+    final val streamChunkSizesMs // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.streamChunkSizesMs|{}streamChunkSizesMs[0]
+        final fun <get-streamChunkSizesMs>(): kotlin.collections/List<kotlin/Int> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.streamChunkSizesMs.<get-streamChunkSizesMs>|<get-streamChunkSizesMs>(){}[0]
     final val supportsStreaming // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.supportsStreaming|{}supportsStreaming[0]
         final fun <get-supportsStreaming>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.supportsStreaming.<get-supportsStreaming>|<get-supportsStreaming>(){}[0]
     final val variant // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.variant|{}variant[0]
@@ -80,7 +85,8 @@ final class com.donfuldauer.kggml.transcribe/TranscribeModelInfo { // com.donful
     final fun component3(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.transcribe/TranscribeModelInfo // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.copy|copy(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun component6(): kotlin.collections/List<kotlin/Int> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<kotlin/Int> = ...): com.donfuldauer.kggml.transcribe/TranscribeModelInfo // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.copy|copy(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<kotlin.Int>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.toString|toString(){}[0]

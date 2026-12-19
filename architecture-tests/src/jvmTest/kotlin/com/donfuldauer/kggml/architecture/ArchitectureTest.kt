@@ -30,6 +30,7 @@ class ArchitectureTest {
         "kggml-diffusion-tokenizer-mistral" to "com.donfuldauer.kggml.diffusion.tokenizer.mistral",
         "kggml-upscaler" to "com.donfuldauer.kggml.upscaler",
         "kggml-transcribe" to "com.donfuldauer.kggml.transcribe",
+        "kggml-transcribe-fastconformer" to "com.donfuldauer.kggml.transcribe.fastconformer",
         "kggml-model-manager" to "com.donfuldauer.kggml.models",
         "kggml-audio" to "com.donfuldauer.kggml.audio",
         "kggml-test-support" to "com.donfuldauer.kggml.testing",

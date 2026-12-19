@@ -744,7 +744,7 @@ jobs:
               macos-static) slice=macos-arm64 ;;
               *) echo "unknown Apple preset ${preset}" >&2; exit 1 ;;
             esac
-            for module in runtime whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler transcribe; do
+            for module in runtime whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler transcribe transcribe_fastconformer; do
               [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || apple_missing+=("${slice}/libkggml_${module}.a")
             done
           done
