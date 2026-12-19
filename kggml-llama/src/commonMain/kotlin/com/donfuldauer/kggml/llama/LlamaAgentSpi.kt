@@ -47,6 +47,12 @@ public interface LlamaAgentBridge {
     /** `kggml_llama_agent_session_message()`: [part] ([PART_REASONING] / [PART_CONTENT]) of the parsed message, or `null` on failure. */
     public fun sessionMessage(session: Long, part: Int): ByteArray?
 
+    /**
+     * `kggml_llama_agent_session_json()` (#408): the document [what] ([JSON_TOOL_CALLS]: the complete tool calls so far;
+     * [JSON_CONSTRAINTS]), or `null` on failure.
+     */
+    public fun sessionJson(session: Long, what: Int): ByteArray?
+
     /** Test hook: the add-on's live templates and sessions, or -1 when its library has no test hooks (release builds). */
     public fun testLiveObjects(): Long = -1L
 
@@ -58,6 +64,15 @@ public interface LlamaAgentBridge {
 
         /** `KGGML_LLAMA_AGENT_CONTENT`. */
         public const val PART_CONTENT: Int = 1
+
+        /** `KGGML_LLAMA_AGENT_ROLE_TOOL` (#408): the role of a tool result. */
+        public const val ROLE_TOOL: Int = 3
+
+        /** `KGGML_LLAMA_AGENT_JSON_TOOL_CALLS` (#408). */
+        public const val JSON_TOOL_CALLS: Int = 0
+
+        /** `KGGML_LLAMA_AGENT_JSON_CONSTRAINTS` (#408). */
+        public const val JSON_CONSTRAINTS: Int = 1
     }
 }
 
@@ -79,7 +94,14 @@ public class LlamaAgentRequest(
     public val generation: Int,
     public val enableThinking: Int,
     public val variablesJson: ByteArray?,
-)
+) {
+    /**
+     * The UTF-8 tools object of `kggml_llama_agent_session_init()` (#408: tools, tool choice and each message's tool
+     * data), or `null` for none; set by the engine.
+     */
+    public var toolsJson: ByteArray? = null
+        internal set
+}
 
 /**
  * A status and, when it is OK, a native handle (templates or a session).

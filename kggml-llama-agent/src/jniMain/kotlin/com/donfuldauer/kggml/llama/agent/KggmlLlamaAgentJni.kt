@@ -19,7 +19,7 @@ internal object KggmlLlamaAgentJni {
 
     /**
      * `kggml_llama_agent_session_init`: message i is `roles[i]`, [contents]`[i]` (UTF-8) and [reasonings]`[i]` (UTF-8,
-     * `null` for none).
+     * `null` for none); [toolsJson] the tools object (#408) or `null`.
      */
     @JvmStatic external fun nativeSessionInit(
         templates: Long,
@@ -29,6 +29,7 @@ internal object KggmlLlamaAgentJni {
         generation: Int,
         enableThinking: Int,
         variablesJson: ByteArray?,
+        toolsJson: ByteArray?,
         outHandle: LongArray,
     ): Int
 
@@ -45,6 +46,9 @@ internal object KggmlLlamaAgentJni {
 
     /** One part of the parsed message (UTF-8), or `null` on failure. */
     @JvmStatic external fun nativeSessionMessage(handle: Long, part: Int): ByteArray?
+
+    /** `kggml_llama_agent_session_json` (#408): the document [what] (UTF-8), or `null` on failure. */
+    @JvmStatic external fun nativeSessionJson(handle: Long, what: Int): ByteArray?
 
     /** Test hook: live templates / sessions of the add-on, or -1 for a library built without test hooks. */
     @JvmStatic external fun nativeTestLiveObjects(): Long

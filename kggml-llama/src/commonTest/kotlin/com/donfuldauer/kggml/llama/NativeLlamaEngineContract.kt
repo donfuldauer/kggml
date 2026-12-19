@@ -714,12 +714,12 @@ abstract class NativeLlamaEngineContract {
         }
     }
 
-    // ---- reasoning (the agent add-on, #407) ---------------------------------------------------------------
+    // ---- reasoning (#407) and tool calls (#408): the agent add-on --------------------------------------------
 
     @Test
-    fun reasoningIsParsedApartFromTheAnswerAndAFinalAssistantMessageIsContinued() = nativeTest {
+    fun reasoningIsParsedApartFromTheAnswerAndToolCallsAreConstrainedParsedAndAnswered() = nativeTest {
         LlamaAgent.install()
-        chatEngine().use { it.checkReasoning(TWO_LETTERS) }
+        checkReasoningAndToolCalls(TWO_LETTERS) { chatEngine() }
     }
 
     protected companion object {

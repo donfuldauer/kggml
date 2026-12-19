@@ -81,6 +81,8 @@ struct kggml_llama_sampler {
     /// One record per sample taken by the most recent sampling call (#298); empty before the first one.
     std::vector<kggml::llama::LogprobRecord> records;
     std::vector<int32_t> order; // scratch space of the top-N selection
+    /// Tokens accepted into a non-lazy grammar at create and reset (#408: the chat template's generation prompt).
+    std::vector<llama_token> grammar_prefill;
 
     kggml_llama_sampler() = default;
     kggml_llama_sampler(const kggml_llama_sampler &) = delete;
@@ -312,6 +314,13 @@ kggml_llama_sampler_params default_sampler_params() {
     p.mirostat_tau = 5.0f;
     p.mirostat_eta = 0.1f;
     p.n_top_logprobs = 0;
+    p.grammar_lazy = 0;
+    p.grammar_trigger_patterns = nullptr;
+    p.n_grammar_trigger_patterns = 0;
+    p.grammar_trigger_tokens = nullptr;
+    p.n_grammar_trigger_tokens = 0;
+    p.grammar_prefill = nullptr;
+    p.n_grammar_prefill = 0;
     return p;
 }
 
@@ -627,6 +636,45 @@ double begin_logprob_record(const float * logits, int32_t n_vocab, int32_t n, Lo
 constexpr std::array<const char *, 4> kDefaultDryBreakers = {"\n", ":", "\"", "*"};
 
 /// Validates the #298 fields of `p` against `vocab` (see kggml_llama_sampler_create() in kggml_llama.h).
+/// The #408 fields of `p` (lazy grammar triggers, grammar prefill); see kggml_llama_sampler_create().
+kggml_status validate_lazy_grammar(const kggml_llama_sampler_params & p, const llama_vocab * vocab, bool has_grammar) {
+    const auto invalid = [](const std::string & message) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, message.c_str());
+    };
+    if (p.grammar_lazy < 0 || p.grammar_lazy > 1) return invalid("grammar_lazy must be 0 or 1");
+    const auto count_ok = [](int32_t n, bool has_array, int32_t max) {
+        return n >= 0 && n <= max && (n == 0 || has_array);
+    };
+    if (!count_ok(p.n_grammar_trigger_patterns, p.grammar_trigger_patterns != nullptr,
+                  KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS) ||
+        !count_ok(p.n_grammar_trigger_tokens, p.grammar_trigger_tokens != nullptr, KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS)) {
+        return invalid("n_grammar_trigger_patterns / n_grammar_trigger_tokens must be in 0..256, with a non-NULL array "
+                       "when > 0");
+    }
+    if (!count_ok(p.n_grammar_prefill, p.grammar_prefill != nullptr, KGGML_LLAMA_MAX_GRAMMAR_PREFILL)) {
+        return invalid("n_grammar_prefill must be in 0..4096, with a non-NULL array when > 0");
+    }
+    for (int32_t i = 0; i < p.n_grammar_trigger_patterns; ++i) {
+        if (p.grammar_trigger_patterns[i] == nullptr)
+            return invalid("grammar trigger pattern " + std::to_string(i) + " is NULL");
+    }
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    const auto in_vocab = [n_vocab](const kggml_llama_token * tokens, int32_t n) {
+        return std::all_of(tokens, tokens + n, [n_vocab](kggml_llama_token t) { return t >= 0 && t < n_vocab; });
+    };
+    if (!in_vocab(p.grammar_trigger_tokens, p.n_grammar_trigger_tokens) ||
+        !in_vocab(p.grammar_prefill, p.n_grammar_prefill)) {
+        return invalid("a grammar trigger or prefill token is outside [0, " + std::to_string(n_vocab) + ")");
+    }
+    if (p.grammar_lazy == 1 && (!has_grammar || p.n_grammar_trigger_patterns + p.n_grammar_trigger_tokens == 0)) {
+        return invalid("a lazy grammar (grammar_lazy = 1) needs a grammar and at least one trigger");
+    }
+    if (p.n_grammar_prefill > 0 && (!has_grammar || p.grammar_lazy == 1)) {
+        return invalid("a grammar prefill needs a grammar that is not lazy");
+    }
+    return KGGML_STATUS_OK;
+}
+
 kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const llama_vocab * vocab,
                                      bool has_grammar) {
     const auto invalid = [](const std::string & message) {
@@ -715,7 +763,7 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
     if (p.n_top_logprobs < 0 || p.n_top_logprobs > KGGML_LLAMA_MAX_TOP_LOGPROBS) {
         return invalid("n_top_logprobs must be in 0..20, was " + std::to_string(p.n_top_logprobs));
     }
-    return KGGML_STATUS_OK;
+    return validate_lazy_grammar(p, vocab, has_grammar);
 }
 
 /// Largest finite logit-bias magnitude (kggml_llama.h, KGGML_LLAMA_MAX_LOGIT_BIAS).
@@ -816,6 +864,22 @@ kggml_status accept_token(kggml_llama_sampler * sampler, kggml_llama_token token
         llama_sampler_accept(sampler->grammar, token);
     }
     llama_sampler_accept(sampler->chain, token);
+    return KGGML_STATUS_OK;
+}
+
+/// Accepts the sampler's grammar prefill (#408) into its grammar: INVALID_ARGUMENT when the grammar does not admit it.
+kggml_status prefill_grammar(kggml_llama_sampler & sampler) {
+    if (sampler.grammar == nullptr) return KGGML_STATUS_OK;
+    for (const llama_token token : sampler.grammar_prefill) {
+        llama_token_data probe{token, 0.0f, 0.0f};
+        llama_token_data_array arr{&probe, 1, -1, false};
+        llama_sampler_apply(sampler.grammar, &arr);
+        if (!std::isfinite(probe.logit)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("the grammar does not admit its prefill token " + std::to_string(token)).c_str());
+        }
+        llama_sampler_accept(sampler.grammar, token);
+    }
     return KGGML_STATUS_OK;
 }
 
@@ -1689,11 +1753,31 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         sampler->n_top_logprobs = p.n_top_logprobs;
         if (has_grammar) {
             const char * root = p.grammar_root != nullptr && p.grammar_root[0] != '\0' ? p.grammar_root : "root";
-            sampler->grammar = llama_sampler_init_grammar(model->vocab, p.grammar, root);
+            if (p.grammar_lazy == 1) {
+                // #408: llama.cpp compiles each trigger pattern with std::regex, which throws for an invalid one.
+                std::vector<const char *> patterns(p.grammar_trigger_patterns,
+                                                   p.grammar_trigger_patterns + p.n_grammar_trigger_patterns);
+                try {
+                    sampler->grammar = llama_sampler_init_grammar_lazy_patterns(
+                        model->vocab, p.grammar, root, patterns.data(), patterns.size(), p.grammar_trigger_tokens,
+                        static_cast<size_t>(p.n_grammar_trigger_tokens));
+                } catch (const std::bad_alloc &) {
+                    throw;
+                } catch (const std::exception & e) {
+                    return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                                (std::string("invalid grammar trigger pattern: ") + e.what()).c_str());
+                }
+            } else {
+                sampler->grammar = llama_sampler_init_grammar(model->vocab, p.grammar, root);
+            }
             if (sampler->grammar == nullptr) {
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
                             (std::string("invalid GBNF grammar (parse error or undefined root symbol '") + root + "')")
                                 .c_str());
+            }
+            if (p.grammar_lazy == 0 && p.n_grammar_prefill > 0) {
+                sampler->grammar_prefill.assign(p.grammar_prefill, p.grammar_prefill + p.n_grammar_prefill);
+                if (const auto s = kggml::llama::prefill_grammar(*sampler); s != KGGML_STATUS_OK) return s;
             }
         }
 
@@ -1864,7 +1948,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sam
         if (sampler->grammar != nullptr) llama_sampler_reset(sampler->grammar);
         llama_sampler_reset(sampler->chain);
         sampler->records.clear();
-        return KGGML_STATUS_OK;
+        return kggml::llama::prefill_grammar(*sampler);
     });
 }
 
