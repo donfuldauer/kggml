@@ -434,6 +434,19 @@ public final class com/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothes
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/donfuldauer/kggml/core/TranscriptionEvent$Progress : com/donfuldauer/kggml/core/TranscriptionEvent {
+	public fun <init> (IJ)V
+	public final fun component1 ()I
+	public final fun component2 ()J
+	public final fun copy (IJ)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Progress;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$Progress;IJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Progress;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPercent ()I
+	public final fun getProcessedMs ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/core/TranscriptionSegment {
 	public fun <init> (Ljava/lang/String;JJ)V
 	public final fun component1 ()Ljava/lang/String;

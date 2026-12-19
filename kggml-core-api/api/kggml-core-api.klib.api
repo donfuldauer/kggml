@@ -263,6 +263,22 @@ sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfulda
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.toString|toString(){}[0]
     }
+
+    final class Progress : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.Progress|null[0]
+        constructor <init>(kotlin/Int, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.<init>|<init>(kotlin.Int;kotlin.Long){}[0]
+
+        final val percent // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.percent|{}percent[0]
+            final fun <get-percent>(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.percent.<get-percent>|<get-percent>(){}[0]
+        final val processedMs // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.processedMs|{}processedMs[0]
+            final fun <get-processedMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.processedMs.<get-processedMs>|<get-processedMs>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.component2|component2(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionEvent.Progress // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.copy|copy(kotlin.Int;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.Progress.toString|toString(){}[0]
+    }
 }
 
 final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.core/BackendConfig|null[0]

@@ -17,6 +17,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +58,7 @@ object WhisperStudioTags {
     const val BACKGROUND_STRESS = "whisper-background-stress"
     const val WAVEFORM = "whisper-waveform"
     const val ACTIVITY = "whisper-activity"
+    const val FILE_PROGRESS = "whisper-file-progress"
     const val ACTIVE_BACKEND = "whisper-active-backend"
     const val FALLBACK_REASON = "whisper-fallback-reason"
     const val DEVICE_PROFILE = "whisper-device-profile"
@@ -223,6 +225,8 @@ fun WhisperStudioContent(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag(WhisperStudioTags.ACTIVITY),
         )
+
+        FileProgress(state)
 
         Waveform(state.levels)
 
@@ -522,3 +526,17 @@ private fun DecodingControls(state: WhisperStudioState, onBeamSearchChange: (Boo
         )
     }
 }
+
+/** The file transcription's progress (#409), while one runs; its segments appear as soon as each is final. */
+@Composable
+private fun FileProgress(state: WhisperStudioState) {
+    val percent = state.fileProgress?.takeIf { state.activity == StudioActivity.TRANSCRIBING_FILE } ?: return
+    LinearProgressIndicator(
+        progress = { percent / PERCENT },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$percent % transcribed" }
+            .testTag(WhisperStudioTags.FILE_PROGRESS),
+    )
+}
+
+/** [WhisperStudioState.fileProgress] of a finished transcription: divides it to the indicator's fraction. */
+private const val PERCENT = 100f

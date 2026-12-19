@@ -543,6 +543,41 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
 KGGML_WHISPER_API kggml_status kggml_whisper_result_language(const kggml_whisper_context * context, int32_t * out_id,
                                                              float * out_probability);
 
+/**
+ * Called synchronously on the thread running kggml_whisper_transcribe_with_callbacks() each time whisper.cpp
+ * finalizes new segments (#409): segments [first_index, first_index + n_new) of `context` are then readable through
+ * kggml_whisper_get_segment() / kggml_whisper_get_segment_token_data() (from inside the callback; times already mapped
+ * back to the input with a VAD). No segment is announced twice, but with DTW alignment heads whisper.cpp may skip the
+ * callback for a 30 s window: after the call, read kggml_whisper_segment_count() to pick up the rest.
+ * Return KGGML_STATUS_OK (0) to continue; any other kggml_status stops decoding at the next abort poll and becomes the
+ * result of kggml_whisper_transcribe_with_callbacks() (unless an abort request makes it CANCELLED).
+ * The callback must not call kggml_whisper_transcribe*() or free the context.
+ */
+typedef int32_t (*kggml_whisper_segment_callback)(kggml_whisper_context * context, int32_t first_index, int32_t n_new,
+                                                  void * user_data);
+
+/**
+ * Called synchronously on the thread running kggml_whisper_transcribe_with_callbacks() with the share of the decoded
+ * input in percent (0..100; of the detected speech with a VAD), at the start of every decoder window (#409). Values
+ * strictly increase within one call; whisper.cpp's last report may stay below 100 (it stops 100 ms before the end), a
+ * successful return means 100. Return KGGML_STATUS_OK (0) to continue; any other kggml_status stops decoding like a
+ * kggml_whisper_segment_callback's.
+ */
+typedef int32_t (*kggml_whisper_progress_callback)(int32_t progress, void * user_data);
+
+/**
+ * kggml_whisper_transcribe() that also reports its progress (#409): `on_segments` (optional) for every batch of newly
+ * finalized segments and `on_progress` (optional) for the decoded share of the input, both with `user_data`. Results,
+ * accessors and every other behaviour equal kggml_whisper_transcribe()'s: segments of a cancelled or failed run are
+ * discarded (count 0) once the call returns, also those already announced.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_callbacks(kggml_whisper_context * context,
+                                                                       const float * samples, size_t n_samples,
+                                                                       const kggml_whisper_transcribe_params * params,
+                                                                       kggml_whisper_segment_callback on_segments,
+                                                                       kggml_whisper_progress_callback on_progress,
+                                                                       void * user_data);
+
 /* ------------------------------------------------------------------------------------------------------ */
 /* Streaming states (whisper_init_state / whisper_free_state)                                              */
 /* ------------------------------------------------------------------------------------------------------ */
