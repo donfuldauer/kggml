@@ -345,8 +345,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStreamBegin)(JNIEnv * env, jclass, jlong 
     return jni_guard([&]() -> jint {
         const OptionalUtf8 language(env, language_utf8);
         if (!language.valid) return KGGML_STATUS_INVALID_ARGUMENT;
-        return static_cast<jint>(
-            kggml_transcribe_stream_begin(from_handle(handle), language.c_str(), min_decode_interval_ms));
+        return static_cast<jint>(kggml_transcribe_stream_begin(
+            from_handle(handle), language.c_str(), min_decode_interval_ms, -1 /* the model's default chunk size */));
     });
 }
 

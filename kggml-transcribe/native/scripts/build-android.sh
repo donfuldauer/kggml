@@ -6,7 +6,9 @@
 # libkggml_transcribe_jni.so (JNI bridge of TranscribeEngine) per ABI under
 # <repo>/build/native-transcribe-android-<abi>/lib and stages them in
 # <repo>/build/native-android-transcribe-jniLibs/<abi>/ (the :kggml-transcribe AAR jniLibs; the runtime libraries stay
-# in build/native-android-jniLibs so no .so is packaged by two AARs).
+# in build/native-android-jniLibs so no .so is packaged by two AARs). The FastConformer add-on
+# (libkggml_transcribe_fastconformer.so + its JNI bridge, #403) is staged in
+# <repo>/build/native-android-transcribe-fastconformer-jniLibs/<abi>/ (the :kggml-transcribe-fastconformer AAR jniLibs).
 #
 # Requires ANDROID_NDK_HOME (or ANDROID_NDK_ROOT / ANDROID_HOME/ndk/<latest>).
 # Usage: kggml-transcribe/native/scripts/build-android.sh [abi ...]   (default: arm64-v8a x86_64)
@@ -58,6 +60,12 @@ for abi in "${abis[@]}"; do
   mkdir -p "${out}"
   cp "${REPO_ROOT}/build/native-transcribe-${preset}/lib/libkggml_transcribe.so" "${out}/"
   cp "${REPO_ROOT}/build/native-transcribe-${preset}/lib/libkggml_transcribe_jni.so" "${out}/"
+  # The FastConformer add-on (:kggml-transcribe-fastconformer, #403) gets its own jniLibs: its AAR packages only these.
+  addon_out="${REPO_ROOT}/build/native-android-transcribe-fastconformer-jniLibs/${abi}"
+  mkdir -p "${addon_out}"
+  cp "${REPO_ROOT}/build/native-transcribe-${preset}/lib/libkggml_transcribe_fastconformer.so" "${addon_out}/"
+  cp "${REPO_ROOT}/build/native-transcribe-${preset}/lib/libkggml_transcribe_fastconformer_jni.so" "${addon_out}/"
 done
 
 echo "==> libkggml_transcribe.so + libkggml_transcribe_jni.so staged under ${REPO_ROOT}/build/native-android-transcribe-jniLibs"
+echo "==> libkggml_transcribe_fastconformer.so + its JNI bridge staged under ${REPO_ROOT}/build/native-android-transcribe-fastconformer-jniLibs"

@@ -14,7 +14,9 @@
 #   - rejects legacy ggml `.bin` files with TRANSCRIBE_ERR_UNSUPPORTED_ARCH instead of calling the whisper and
 #     silero_vad families' .bin loaders, which are not compiled (src/kggml_transcribe.cpp maps it to a typed error).
 # - src/transcribe-arch.cpp: the architecture registry, regenerated to list only the compiled families
-#   (KGGML_TRANSCRIBE_FAMILIES), so the other families' code is never linked.
+#   (KGGML_TRANSCRIBE_FAMILIES), so the other families' code is never linked. A name it does not list is looked up in
+#   the families the engine's add-on modules registered at run time (#403; kggml_transcribe_addon.h,
+#   src/addon.cpp: kggml_transcribe_find_addon_arch()).
 #
 # Every pattern must match exactly once: if a transcribe.cpp bump changes a patched site, configuring fails here
 # instead of silently building an unpatched library. The copies' quoted includes fall through to the submodule's src/
@@ -129,6 +131,32 @@ function(kggml_patch_transcribe src_dir out_dir)
         string(APPEND _new_list "        &${_family}::arch,\n")
     endforeach()
     _kggml_transcribe_replace_once(_registry "${_old_list}" "${_new_list}" "#402 architecture registry"
+    )
+    _kggml_transcribe_replace_once(_registry
+        "const Arch * find_arch(const char * name) {\n"
+[=[// kggml #403: the families the engine's add-on modules registered (src/addon.cpp).
+const Arch * kggml_transcribe_find_addon_arch(const char * name);
+
+const Arch * find_arch(const char * name) {
+]=]
+        "#403 add-on registry declaration"
+    )
+    _kggml_transcribe_replace_once(_registry
+[=[        if (std::strcmp(a->name, name) == 0) {
+            return a;
+        }
+    }
+    return nullptr;
+}
+]=]
+[=[        if (std::strcmp(a->name, name) == 0) {
+            return a;
+        }
+    }
+    return kggml_transcribe_find_addon_arch(name); // kggml #403: a family an add-on module registered, or nullptr
+}
+]=]
+        "#403 add-on registry lookup"
     )
     _kggml_transcribe_write("${out_dir}/transcribe-arch.cpp" "${_registry}")
 endfunction()

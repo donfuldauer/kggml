@@ -1,12 +1,20 @@
 /*
- * ELF export list of libkggml_transcribe (Linux, Android, #402). Only the kggml_transcribe_* C ABI is global.
- * Everything else stays local, in particular transcribe.cpp's own default-visibility API (TRANSCRIBE_API: transcribe_*),
- * so no other copy of transcribe.cpp in the process can interpose it. Audited by scripts/ci/audit-transcribe-linkage.sh.
- * Only patterns here: exact names of symbols that do not exist are an error under LLD >= 16.
+ * ELF export list of libkggml_transcribe (Linux, Android, #402). Global: the kggml_transcribe_* C ABI and the parts of
+ * transcribe.cpp's core the model-family add-ons (#403, libkggml_transcribe_fastconformer) share with this library
+ * instead of compiling their own copy: the log sink (transcribe::log_msg, so their messages reach the runtime's log
+ * callback) and the two C functions behind the status strings and option checks. Everything else stays local, in
+ * particular transcribe.cpp's own default-visibility C API (TRANSCRIBE_API: transcribe_*). Audited by
+ * scripts/ci/audit-transcribe-linkage.sh. Only patterns here: exact names of symbols that do not exist are an error
+ * under LLD >= 16.
  */
 {
   global:
     kggml_transcribe_*;
+    transcribe_ext_check*;
+    transcribe_status_string*;
+    extern "C++" {
+      transcribe::log_msg*;
+    };
   local:
     *;
 };

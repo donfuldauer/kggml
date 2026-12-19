@@ -250,6 +250,223 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     return path;
 }
 
+namespace {
+
+// FastConformer (parakeet) toy dimensions. The pre-encode stack is three stride-2 convolutions (subsampling 8) over
+// the mel bins: 8 bins leave 1 (offline, symmetric padding) or 2 (cache-aware, causal padding) per channel.
+constexpr int64_t kPkWidth = 8;
+constexpr int64_t kPkHeads = 2;
+constexpr int64_t kPkFfn = 16;
+constexpr int64_t kPkConvKernel = 3;
+constexpr int64_t kPkChannels = 4;
+constexpr int64_t kPkMels = 8;
+constexpr int64_t kPkPredHidden = 4;
+constexpr int64_t kPkJointHidden = 4;
+
+/// SentencePiece-style vocabulary; the blank token is last, as in the real models.
+std::vector<std::string> parakeet_vocabulary() {
+    const std::string space = "\xE2\x96\x81";
+    return {"<unk>",
+            space + "hello",
+            space + "world",
+            space + "kggml",
+            space + "the",
+            space + "a",
+            "s",
+            "ed",
+            "ing",
+            ".",
+            space + "of",
+            space + "to",
+            "er",
+            "ly",
+            ",",
+            "<blank>"};
+}
+
+int64_t pre_encode_bins(bool causal) {
+    const int64_t pad = causal ? 3 : 2; // (k - 1) + (s - 1) causal, (k - 1) / 2 on both sides otherwise
+    int64_t dim = kPkMels;
+    for (int i = 0; i < 3; ++i) {
+        dim = (dim + pad - 3) / 2 + 1;
+    }
+    return dim;
+}
+
+} // namespace
+
+std::string write_tiny_parakeet(const TinyParakeetOptions & options) {
+    Writer w("");
+    gguf_context * g = w.gguf();
+    const auto u32 = [&](const std::string & key, uint32_t v) { gguf_set_val_u32(g, key.c_str(), v); };
+    const auto i32 = [&](const std::string & key, int32_t v) { gguf_set_val_i32(g, key.c_str(), v); };
+    const auto str = [&](const std::string & key, const char * v) { gguf_set_val_str(g, key.c_str(), v); };
+    const auto i32s = [&](const std::string & key, std::initializer_list<int32_t> values) {
+        const std::vector<int32_t> v(values);
+        gguf_set_arr_data(g, key.c_str(), GGUF_TYPE_INT32, v.data(), v.size());
+    };
+    const bool streaming = options.streaming;
+    const std::vector<std::string> tokens = parakeet_vocabulary();
+    const auto vocab = static_cast<int64_t>(tokens.size());
+
+    str("general.architecture", "parakeet");
+    str("general.name", "kggml-transcribe-test-fastconformer");
+    str("stt.variant", options.variant.c_str());
+    gguf_set_val_bool(g, "stt.capability.lang_detect", true);
+    gguf_set_val_bool(g, "stt.capability.streaming", streaming);
+    if (streaming) {
+        const char * languages[] = {"en-US", "es-ES"};
+        gguf_set_arr_str(g, "general.languages", languages, 2);
+    } else {
+        const char * languages[] = {"en", "de", "fr"};
+        gguf_set_arr_str(g, "general.languages", languages, 3);
+    }
+
+    // Tokenizer: the token types mark <unk> unknown and <blank> control.
+    std::vector<const char *> token_ptrs;
+    std::vector<float> scores;
+    std::vector<int32_t> token_types;
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        token_ptrs.push_back(tokens[i].c_str());
+        scores.push_back(-static_cast<float>(i));
+        token_types.push_back(i == 0 ? 2 : (i + 1 == tokens.size() ? 3 : 1));
+    }
+    str("tokenizer.ggml.model", "bpe");
+    gguf_set_arr_str(g, "tokenizer.ggml.tokens", token_ptrs.data(), token_ptrs.size());
+    gguf_set_arr_data(g, "tokenizer.ggml.scores", GGUF_TYPE_FLOAT32, scores.data(), scores.size());
+    gguf_set_arr_data(g, "tokenizer.ggml.token_type", GGUF_TYPE_INT32, token_types.data(), token_types.size());
+    u32("tokenizer.ggml.unknown_token_id", 0);
+    u32("tokenizer.ggml.blank_token_id", static_cast<uint32_t>(vocab - 1));
+
+    // Encoder.
+    const std::string e = "stt.parakeet.encoder.";
+    u32(e + "n_layers", 1);
+    u32(e + "d_model", static_cast<uint32_t>(kPkWidth));
+    u32(e + "n_heads", static_cast<uint32_t>(kPkHeads));
+    u32(e + "d_ff", static_cast<uint32_t>(kPkFfn));
+    u32(e + "conv_kernel", static_cast<uint32_t>(kPkConvKernel));
+    u32(e + "subsampling_factor", 8);
+    u32(e + "subsampling_channels", static_cast<uint32_t>(kPkChannels));
+    u32(e + "pos_emb_max_len", 512);
+    gguf_set_val_bool(g, (e + "use_bias").c_str(), false);
+    gguf_set_val_bool(g, (e + "xscaling").c_str(), false);
+    if (streaming) {
+        i32(e + "att_context_left", 56);
+        i32(e + "att_context_right", 13);
+        str(e + "att_context_style", "chunked_limited");
+        i32s(e + "att_context_size_choices", {56, 13, 56, 6, 56, 3, 56, 0});
+        i32(e + "conv_context_left", static_cast<int32_t>(kPkConvKernel - 1));
+        i32(e + "conv_context_right", 0);
+        str(e + "conv_norm_type", "layer_norm");
+        i32(e + "streaming.pre_encode_cache_size", 9);
+        i32(e + "streaming.drop_extra_pre_encoded", 2);
+        i32(e + "streaming.sampling_frames_first", 1);
+    } else {
+        i32(e + "att_context_left", -1);
+        i32(e + "att_context_right", -1);
+        str(e + "att_context_style", "regular");
+        i32(e + "conv_context_left", static_cast<int32_t>((kPkConvKernel - 1) / 2));
+        i32(e + "conv_context_right", static_cast<int32_t>((kPkConvKernel - 1) / 2));
+        str(e + "conv_norm_type", "batch_norm");
+    }
+
+    // Decoder: RNN-T (streaming) or TDT with durations (offline).
+    str("stt.parakeet.head_kind", streaming ? "rnnt" : "tdt");
+    u32("stt.parakeet.predictor.hidden", static_cast<uint32_t>(kPkPredHidden));
+    u32("stt.parakeet.predictor.n_layers", 1);
+    u32("stt.parakeet.predictor.vocab", static_cast<uint32_t>(vocab));
+    u32("stt.parakeet.joint.hidden", static_cast<uint32_t>(kPkJointHidden));
+    const int64_t extra = streaming ? 0 : 3;
+    u32("stt.parakeet.joint.num_extra_outputs", static_cast<uint32_t>(extra));
+    str("stt.parakeet.joint.activation", "relu");
+    if (!streaming) {
+        i32s("stt.parakeet.tdt.durations", {0, 1, 2});
+        u32("stt.parakeet.tdt.max_symbols", 4);
+    }
+
+    // Language prompt (Nemotron 3.5): a one-hot slot per locale, "auto" last.
+    constexpr int64_t kPrompts = 3;
+    if (streaming) {
+        u32("stt.parakeet.prompt.num_prompts", static_cast<uint32_t>(kPrompts));
+        u32("stt.parakeet.prompt.hidden", 4);
+        str("stt.parakeet.prompt.field", "target_lang");
+        str("stt.parakeet.prompt.activation", "relu");
+        const char * locales[] = {"en-US", "en", "es-ES", "es", "auto"};
+        gguf_set_arr_str(g, "stt.parakeet.prompt.dictionary.locales", locales, 5);
+        i32s("stt.parakeet.prompt.dictionary.indices", {0, 0, 1, 1, 2});
+        u32("stt.parakeet.prompt.auto_id", 2);
+    }
+
+    // Log-mel front end with the real models' 10 ms hop (80 ms encoder frames); no dither, so runs are repeatable.
+    str("stt.frontend.type", "mel");
+    u32("stt.frontend.num_mels", static_cast<uint32_t>(kPkMels));
+    u32("stt.frontend.sample_rate", 16000);
+    u32("stt.frontend.n_fft", 512);
+    u32("stt.frontend.win_length", 400);
+    u32("stt.frontend.hop_length", 160);
+    str("stt.frontend.window", "hann");
+    str("stt.frontend.normalize", streaming ? "none" : "per_feature");
+    gguf_set_val_f32(g, "stt.frontend.dither", 0.0f);
+    gguf_set_val_f32(g, "stt.frontend.pre_emphasis", 0.97f);
+    gguf_set_val_f32(g, "stt.frontend.f_min", 0.0f);
+    gguf_set_val_f32(g, "stt.frontend.f_max", 8000.0f);
+
+    // Weights.
+    for (const char * conv : {"0", "2", "5"}) {
+        w.tensor(std::string("enc.pre_encode.conv.") + conv + ".weight", {3, 3, 1, kPkChannels}, 0.3f);
+        w.tensor(std::string("enc.pre_encode.conv.") + conv + ".bias", {kPkChannels}, 0.05f);
+    }
+    for (const char * conv : {"3", "6"}) {
+        w.tensor(std::string("enc.pre_encode.conv.") + conv + ".weight", {1, 1, kPkChannels, kPkChannels}, 0.3f);
+        w.tensor(std::string("enc.pre_encode.conv.") + conv + ".bias", {kPkChannels}, 0.05f);
+    }
+    w.tensor("enc.pre_encode.out.weight", {kPkChannels * pre_encode_bins(streaming), kPkWidth}, 0.3f);
+    w.tensor("enc.pre_encode.out.bias", {kPkWidth}, 0.05f);
+    const std::string b = "enc.blocks.0.";
+    for (const char * norm : {"norm_ff1", "norm_attn", "norm_conv", "norm_ff2", "norm_out"}) {
+        w.tensor(b + norm + ".weight", {kPkWidth}, 0.0f);
+        w.tensor(b + norm + ".bias", {kPkWidth}, 0.0f, 0.0f);
+    }
+    for (const char * ff : {"ff1", "ff2"}) {
+        w.tensor(b + ff + ".linear1.weight", {kPkWidth, kPkFfn}, 0.3f);
+        w.tensor(b + ff + ".linear2.weight", {kPkFfn, kPkWidth}, 0.3f);
+    }
+    for (const char * proj : {"linear_q", "linear_k", "linear_v", "linear_out", "linear_pos"}) {
+        w.tensor(b + "attn." + proj + ".weight", {kPkWidth, kPkWidth}, 0.3f);
+    }
+    w.tensor(b + "attn.pos_bias_u", {kPkWidth / kPkHeads, kPkHeads}, 0.1f);
+    w.tensor(b + "attn.pos_bias_v", {kPkWidth / kPkHeads, kPkHeads}, 0.1f);
+    w.tensor(b + "conv.pointwise1.weight", {1, kPkWidth, 2 * kPkWidth}, 0.3f);
+    w.tensor(b + "conv.depthwise.weight", {kPkConvKernel, 1, kPkWidth}, 0.3f);
+    w.tensor(b + "conv.pointwise2.weight", {1, kPkWidth, kPkWidth}, 0.3f);
+    w.tensor(b + "conv.bn.weight", {kPkWidth}, 0.0f);
+    w.tensor(b + "conv.bn.bias", {kPkWidth}, 0.0f, 0.0f);
+    if (!streaming) {
+        w.tensor(b + "conv.bn.running_mean", {kPkWidth}, 0.0f, 0.0f);
+        w.tensor(b + "conv.bn.running_var", {kPkWidth}, 0.0f);
+    }
+    w.tensor("pred.embed.weight", {kPkPredHidden, vocab}, 0.5f);
+    w.tensor("pred.lstm.0.Wx", {kPkPredHidden, 4 * kPkPredHidden}, 0.3f);
+    w.tensor("pred.lstm.0.Wh", {kPkPredHidden, 4 * kPkPredHidden}, 0.3f);
+    w.tensor("pred.lstm.0.bias", {4 * kPkPredHidden}, 0.05f);
+    w.tensor("joint.enc.weight", {kPkWidth, kPkJointHidden}, 0.5f);
+    w.tensor("joint.enc.bias", {kPkJointHidden}, 0.1f);
+    w.tensor("joint.pred.weight", {kPkPredHidden, kPkJointHidden}, 0.5f);
+    w.tensor("joint.pred.bias", {kPkJointHidden}, 0.1f);
+    w.tensor("joint.out.weight", {kPkJointHidden, vocab + extra}, 0.8f);
+    w.tensor("joint.out.bias", {vocab + extra}, 0.2f);
+    if (streaming) {
+        w.tensor("prompt.mlp.0.weight", {kPkWidth + kPrompts, 4}, 0.3f);
+        w.tensor("prompt.mlp.0.bias", {4}, 0.05f);
+        w.tensor("prompt.mlp.2.weight", {4, kPkWidth}, 0.3f);
+        w.tensor("prompt.mlp.2.bias", {kPkWidth}, 0.05f);
+    }
+
+    const std::string path = temp_path("tiny-parakeet", ".gguf");
+    w.write(path);
+    return path;
+}
+
 std::vector<float> noise(double seconds, uint32_t seed) {
     Random r{seed * 0x9E3779B9u + 1u};
     std::vector<float> pcm(static_cast<size_t>(seconds * KGGML_TRANSCRIBE_SAMPLE_RATE));

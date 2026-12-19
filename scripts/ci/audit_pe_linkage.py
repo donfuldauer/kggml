@@ -17,7 +17,10 @@ imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports li
 audits kggml-llama-agent's library (issue #407) like llama_mtmd: it exports only its kggml_llama_agent_* C ABI (its
 private copy of llama.cpp's chat layer and Jinja engine stays hidden).
 
-Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|llama_agent|diffusion|upscaler|transcribe>
+transcribe_fastconformer audits kggml-transcribe-fastconformer's add-on library (issue #403) like llama_mtmd: it imports
+kggml_transcribe.dll (transcribe.cpp's shared scaffolding) and ggml-base.dll, and exports only its C ABI.
+
+Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|llama_agent|diffusion|upscaler|transcribe|transcribe_fastconformer>
                            <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
        audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
@@ -110,8 +113,9 @@ REQUIRED_EXPORTS = {
         "kggml_upscaler_last_error",
         "kggml_upscaler_upstream_commit",
     ],
-    # #402: transcribe.cpp builds as a static library inside kggml_transcribe.dll; only the kggml_transcribe_* C ABI
-    # is exported.
+    # #402: transcribe.cpp builds inside kggml_transcribe.dll. #403: the DLL exports all its symbols (CMake's
+    # WINDOWS_EXPORT_ALL_SYMBOLS) for the model-family add-ons, so transcribe.cpp's own C API is exported too: harmless
+    # on Windows, where an import names its DLL (no interposition between libraries).
     "transcribe": [
         "kggml_transcribe_init_from_file",
         "kggml_transcribe_free",
@@ -121,6 +125,13 @@ REQUIRED_EXPORTS = {
         "kggml_transcribe_clear_abort",
         "kggml_transcribe_last_error",
         "kggml_transcribe_upstream_commit",
+    ],
+    # #403: kggml-transcribe-fastconformer's add-on (transcribe.cpp's parakeet family): its C ABI only, transcribe.cpp's
+    # scaffolding and ggml imported from kggml_transcribe.dll and the runtime.
+    "transcribe_fastconformer": [
+        "kggml_transcribe_fastconformer_install",
+        "kggml_transcribe_fastconformer_version",
+        "kggml_transcribe_fastconformer_family",
     ],
 }
 
@@ -143,7 +154,28 @@ FOREIGN_PREFIXES = {
     ),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
     "upscaler": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "new_upscaler_ctx", "upscale"),
-    "transcribe": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "transcribe_"),
+    "transcribe": (
+        "whisper_",
+        "llama_",
+        "mtmd_",
+        "new_sd_ctx",
+        "generate_image",
+        "sd_",
+        "kggml_transcribe_fastconformer_",
+    ),
+    # Only its C ABI: the scaffolding and the transcribe.cpp C API belong to kggml_transcribe.dll.
+    "transcribe_fastconformer": (
+        "whisper_",
+        "llama_",
+        "mtmd_",
+        "new_sd_ctx",
+        "generate_image",
+        "sd_",
+        "transcribe_",
+        "kggml_transcribe_init",
+        "kggml_transcribe_run",
+        "?",
+    ),
 }
 
 JNI_ENTRY = {
@@ -154,6 +186,9 @@ JNI_ENTRY = {
     "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
     "upscaler": "Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale",
     "transcribe": "Java_com_donfuldauer_kggml_transcribe_KggmlTranscribeJni_nativeStreamFeed",
+    "transcribe_fastconformer": (
+        "Java_com_donfuldauer_kggml_transcribe_fastconformer_KggmlTranscribeFastConformerJni_nativeInstall"
+    ),
 }
 
 RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
@@ -163,6 +198,7 @@ RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
 REQUIRED_IMPORTS = {
     "llama_mtmd": ("ggml-base.dll", "kggml_llama.dll"),
     "llama_agent": ("ggml-base.dll", "kggml_llama.dll"),
+    "transcribe_fastconformer": ("ggml-base.dll", "kggml_transcribe.dll"),
 }
 
 

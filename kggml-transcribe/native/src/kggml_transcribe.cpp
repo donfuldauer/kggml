@@ -4,12 +4,15 @@
 // firewall (guard.hpp); transcribe.cpp's statuses map to kggml_status in map_status(). transcribe.cpp's log goes to
 // :kggml-runtime's log (warnings and errors only), and its first error line of a failing call is appended to the last
 // error message.
+#include "addon.hpp"
 #include "guard.hpp"
 #include "kggml_transcribe.h"
 #include "stream_align.hpp"
 
+#include "gguf.h"
 #include "transcribe.h"
 #include "transcribe/moonshine_streaming.h"
+#include "transcribe/parakeet.h"
 
 #include <atomic>
 #include <climits>
@@ -18,6 +21,7 @@
 #include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +67,10 @@ struct kggml_transcribe_context {
     std::vector<std::string> languages;
     bool detects_language = false;
     bool streams = false;
+    /// The stream chunk sizes (ms) the model offers, its default first; empty without a choice (#403).
+    std::vector<int32_t> chunk_ms;
+    /// Encoder frame of the chunk choices in ms (FastConformer: 80).
+    int32_t chunk_frame_ms = 0;
 
     // The last run's result.
     std::string text;
@@ -135,10 +143,91 @@ kggml_status fail_upstream(transcribe_status status, Phase phase, const char * w
                           std::to_string(static_cast<int>(status)) + " (" +
                           transcribe_status_string(static_cast<int>(status)) + ")";
     if (status == TRANSCRIBE_ERR_UNSUPPORTED_ARCH) {
-        message += "; this build compiles the model families: " KGGML_TRANSCRIBE_FAMILIES_STRING
+        message += std::string("; the model families available: ") + kggml::transcribe::families_csv() +
                    " (legacy ggml .bin files are not supported)";
     }
     return fail_with_upstream_log(map_status(status, phase), message.c_str());
+}
+
+/// A GGUF file's metadata (no tensor data), or nothing when it cannot be read.
+class GgufMetadata {
+public:
+    explicit GgufMetadata(const char * path) {
+        gguf_init_params params{};
+        params.no_alloc = true;
+        params.ctx = nullptr;
+        gguf_ = gguf_init_from_file(path, params);
+    }
+    GgufMetadata(const GgufMetadata &) = delete;
+    GgufMetadata & operator=(const GgufMetadata &) = delete;
+    GgufMetadata(GgufMetadata &&) = delete;
+    GgufMetadata & operator=(GgufMetadata &&) = delete;
+    ~GgufMetadata() {
+        if (gguf_ != nullptr) gguf_free(gguf_);
+    }
+
+    /// A string value, "" when absent or of another type.
+    std::string string(const char * key) const {
+        const int64_t id = find(key, GGUF_TYPE_STRING);
+        return id < 0 ? std::string() : std::string(gguf_get_val_str(gguf_, id));
+    }
+
+    /// An integer value (any 32-bit integer type), `fallback` when absent or of another type.
+    int64_t integer(const char * key, int64_t fallback) const {
+        if (const int64_t id = find(key, GGUF_TYPE_UINT32); id >= 0) return gguf_get_val_u32(gguf_, id);
+        if (const int64_t id = find(key, GGUF_TYPE_INT32); id >= 0) return gguf_get_val_i32(gguf_, id);
+        return fallback;
+    }
+
+    /// An int32 array, empty when absent or of another type.
+    std::vector<int32_t> int32_array(const char * key) const {
+        const int64_t id = find(key, GGUF_TYPE_ARRAY);
+        if (id < 0 || gguf_get_arr_type(gguf_, id) != GGUF_TYPE_INT32) return {};
+        const auto * data = static_cast<const int32_t *>(gguf_get_arr_data(gguf_, id));
+        const size_t n = gguf_get_arr_n(gguf_, id);
+        return data != nullptr ? std::vector<int32_t>(data, data + n) : std::vector<int32_t>();
+    }
+
+private:
+    int64_t find(const char * key, gguf_type type) const {
+        if (gguf_ == nullptr) return -1;
+        const int64_t id = gguf_find_key(gguf_, key);
+        return id >= 0 && gguf_get_kv_type(gguf_, id) == type ? id : -1;
+    }
+
+    gguf_context * gguf_ = nullptr;
+};
+
+/// The stream chunk sizes a FastConformer (parakeet family) model offers (#403), its default first. Cache-aware
+/// streaming models (Nemotron ASR streaming) train a menu of (left, right) attention contexts: a chunk is right + 1
+/// encoder frames. Chunked-attention models (parakeet-unified) list their chunk menu in frames.
+void read_chunk_choices(const char * path, kggml_transcribe_context & ctx) {
+    const GgufMetadata gguf(path);
+    const int64_t subsampling = gguf.integer("stt.parakeet.encoder.subsampling_factor", 0);
+    const int64_t hop = gguf.integer("stt.frontend.hop_length", 0);
+    const int64_t rate = gguf.integer("stt.frontend.sample_rate", KGGML_TRANSCRIBE_SAMPLE_RATE);
+    if (subsampling <= 0 || hop <= 0 || rate <= 0 || (subsampling * hop * 1000) % rate != 0) return;
+    const auto frame_ms = static_cast<int32_t>(subsampling * hop * 1000 / rate);
+    std::vector<int32_t> frames;
+    if (transcribe_model_accepts_ext_kind(ctx.model, TRANSCRIBE_EXT_SLOT_STREAM, TRANSCRIBE_EXT_KIND_PARAKEET_STREAM)) {
+        const std::vector<int32_t> pairs = gguf.int32_array("stt.parakeet.encoder.att_context_size_choices");
+        for (size_t i = 1; i < pairs.size(); i += 2) {
+            frames.push_back(pairs[i] + 1);
+        }
+        if (frames.empty()) {
+            frames.push_back(static_cast<int32_t>(gguf.integer("stt.parakeet.encoder.att_context_right", -1)) + 1);
+        }
+    } else if (transcribe_model_accepts_ext_kind(ctx.model, TRANSCRIBE_EXT_SLOT_STREAM,
+                                                 TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM)) {
+        frames = gguf.int32_array("stt.parakeet.encoder.att_chunk_chunk_choices");
+    }
+    std::set<int32_t> seen;
+    for (const int32_t n : frames) {
+        if (n > 0 && n <= INT32_MAX / frame_ms && seen.insert(n).second) {
+            ctx.chunk_ms.push_back(n * frame_ms);
+        }
+    }
+    ctx.chunk_frame_ms = ctx.chunk_ms.empty() ? 0 : frame_ms;
 }
 
 std::string strip_newlines(const char * text) {
@@ -302,7 +391,7 @@ KGGML_TRANSCRIBE_API const char * kggml_transcribe_upstream_commit(void) {
 }
 
 KGGML_TRANSCRIBE_API const char * kggml_transcribe_families(void) {
-    return KGGML_TRANSCRIBE_FAMILIES_STRING;
+    return kggml::transcribe::families_csv();
 }
 
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_context_default_params(kggml_transcribe_context_params * params) {
@@ -347,6 +436,14 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_init_from_file(const char * m
         load.no_mmap = p.use_mmap == 0;
         if (const auto s = transcribe_model_load_file(model_path, &load, &ctx->model); s != TRANSCRIBE_OK) {
             ctx->model = nullptr;
+            if (s == TRANSCRIBE_ERR_UNSUPPORTED_ARCH) {
+                // A family an add-on module provides: name the module to add (#403).
+                const std::string hint =
+                    kggml::transcribe::missing_addon_hint(GgufMetadata(model_path).string("general.architecture"));
+                if (!hint.empty()) {
+                    return fail(KGGML_STATUS_MODEL_LOAD_FAILED, ("loading the model failed: " + hint).c_str());
+                }
+            }
             return fail_upstream(s, Phase::Load, "loading the model");
         }
 
@@ -375,6 +472,9 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_init_from_file(const char * m
         ctx->variant = variant != nullptr ? variant : "";
         const char * backend_name = transcribe_model_backend(ctx->model);
         ctx->backend_name = backend_name != nullptr ? backend_name : "";
+        if (ctx->streams) {
+            read_chunk_choices(model_path, *ctx);
+        }
 
         *out_context = ctx.release();
         return KGGML_STATUS_OK;
@@ -552,12 +652,39 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_segment(const kggml_transcrib
     });
 }
 
+KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_chunk_count(const kggml_transcribe_context * context,
+                                                                      int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = check_context(context); s != KGGML_STATUS_OK) return s;
+        if (const auto s = check_out(out_count, "out_count"); s != KGGML_STATUS_OK) return s;
+        *out_count = static_cast<int32_t>(context->chunk_ms.size());
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_chunk_ms(const kggml_transcribe_context * context,
+                                                                   int32_t index, int32_t * out_chunk_ms) {
+    return guarded(__func__, [&] {
+        if (const auto s = check_context(context); s != KGGML_STATUS_OK) return s;
+        if (const auto s = check_out(out_chunk_ms, "out_chunk_ms"); s != KGGML_STATUS_OK) return s;
+        if (index < 0 || static_cast<size_t>(index) >= context->chunk_ms.size()) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunk index out of range");
+        }
+        *out_chunk_ms = context->chunk_ms[static_cast<size_t>(index)];
+        return KGGML_STATUS_OK;
+    });
+}
+
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_begin(kggml_transcribe_context * context,
-                                                                const char * language, int32_t min_decode_interval_ms) {
+                                                                const char * language, int32_t min_decode_interval_ms,
+                                                                int32_t chunk_ms) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = check_context(context); s != KGGML_STATUS_OK) return s;
         if (min_decode_interval_ms < -1) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "min_decode_interval_ms must be >= -1");
+        }
+        if (chunk_ms < -1 || chunk_ms == 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunk_ms must be -1 or > 0");
         }
         reset_stream(*context);
         if (!context->streams) {
@@ -578,6 +705,43 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_begin(kggml_transcribe
                                               TRANSCRIBE_EXT_KIND_MOONSHINE_STREAMING_STREAM)) {
             moonshine.min_decode_interval_ms = min_decode_interval_ms;
             stream.family = &moonshine.ext;
+        }
+        // FastConformer (#403). The structs are filled here rather than by transcribe_parakeet_*_ext_init(), which
+        // live in the add-on library (libkggml_transcribe_fastconformer) this one does not link.
+        transcribe_parakeet_stream_ext cache_aware{};
+        cache_aware.ext.size = sizeof(cache_aware);
+        cache_aware.ext.kind = TRANSCRIBE_EXT_KIND_PARAKEET_STREAM;
+        cache_aware.att_context_right = -1;
+        transcribe_parakeet_buffered_stream_ext buffered{};
+        buffered.ext.size = sizeof(buffered);
+        buffered.ext.kind = TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM;
+        buffered.left_ms = -1;
+        buffered.chunk_ms = -1;
+        buffered.right_ms = -1;
+        if (chunk_ms != -1) {
+            bool offered = false;
+            for (const int32_t c : context->chunk_ms) {
+                offered = offered || c == chunk_ms;
+            }
+            if (!offered) {
+                std::string choices;
+                for (const int32_t c : context->chunk_ms) {
+                    choices += (choices.empty() ? "" : ", ") + std::to_string(c);
+                }
+                const std::string message =
+                    choices.empty()
+                        ? "the " + context->family + " model has no stream chunk size choice"
+                        : "chunk_ms " + std::to_string(chunk_ms) + " is not offered by the model (" + choices + " ms)";
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, message.c_str());
+            }
+            if (transcribe_model_accepts_ext_kind(context->model, TRANSCRIBE_EXT_SLOT_STREAM,
+                                                  TRANSCRIBE_EXT_KIND_PARAKEET_STREAM)) {
+                cache_aware.att_context_right = chunk_ms / context->chunk_frame_ms - 1;
+                stream.family = &cache_aware.ext;
+            } else {
+                buffered.chunk_ms = chunk_ms;
+                stream.family = &buffered.ext;
+            }
         }
         if (const auto s = transcribe_stream_begin(context->session, &run, &stream); s != TRANSCRIBE_OK) {
             const kggml_status mapped = fail_upstream(s, Phase::Run, "transcribe_stream_begin");

@@ -1,7 +1,7 @@
 # CTest script (#402): checks cmake/kggml-transcribe-patch.cmake against the pinned transcribe.cpp sources.
 # - The patched src/transcribe.cpp installs no ggml backend-registration filter, leaves ggml's log callback alone,
 #   reports no device UUID and refuses legacy .bin files.
-# - The patched src/transcribe-arch.cpp registers exactly the requested families.
+# - The patched src/transcribe-arch.cpp registers exactly the requested families and then the add-on ones (#403).
 # - Patching fails (configuring would fail) when a copy lacks any patched site, or for an unknown family.
 #
 # cmake -DKGGML_TRANSCRIBE_SRC_DIR=<transcribe.cpp src> -DKGGML_TRANSCRIBE_PATCH_SCRIPT=<kggml-transcribe-patch.cmake>
@@ -63,6 +63,11 @@ string(REGEX MATCHALL "&[a-z0-9_]+::arch," _entries "${_registry}")
 if(NOT _entries STREQUAL "&moonshine_streaming::arch,")
     message(FATAL_ERROR "the patched architecture registry lists `${_entries}`, expected only moonshine_streaming")
 endif()
+# #403: an unlisted family is looked up among the families add-on modules registered.
+string(FIND "${_registry}" "return kggml_transcribe_find_addon_arch(name);" _position)
+if(_position EQUAL -1)
+    message(FATAL_ERROR "the patched architecture registry does not consult the add-on families")
+endif()
 
 _patch("${KGGML_TRANSCRIBE_SRC_DIR}" "${KGGML_TRANSCRIBE_WORK_DIR}/unknown" "no_such_family" _unknown)
 if(_unknown EQUAL 0)
@@ -77,6 +82,7 @@ foreach(
     "transcribe.cpp|staged.device_uuid  = props.device_uuid;"
     "transcribe.cpp|transcribe::whisper::load_from_bin_header(path, out);"
     "transcribe-arch.cpp|static const Arch * const k_archs[] = {"
+    "transcribe-arch.cpp|const Arch * find_arch(const char * name) {"
 )
     string(FIND "${_case}" "|" _bar)
     string(SUBSTRING "${_case}" 0 ${_bar} _file)

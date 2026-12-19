@@ -153,7 +153,7 @@ jobs:
           source scripts/ci/python.sh && kggml_require_python 3.9
           arch=x86_64
           [[ "${{ matrix.platform }}" != windows-aarch64 ]] || arch=aarch64
-          for engine in whisper llama llama_mtmd llama_agent diffusion upscaler transcribe; do
+          for engine in whisper llama llama_mtmd llama_agent diffusion upscaler transcribe transcribe_fastconformer; do
             kggml_python scripts/ci/audit_pe_linkage.py "${engine}" build/native-release-install/bin \
               build/native-release-install/bin --arch "${arch}"
           done
