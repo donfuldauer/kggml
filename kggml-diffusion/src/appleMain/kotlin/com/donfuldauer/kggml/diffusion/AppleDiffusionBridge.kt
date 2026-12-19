@@ -41,6 +41,7 @@ import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
@@ -56,7 +57,8 @@ import kotlinx.cinterop.value
  *
  * The generated RGB8 image is copied into a `ByteArray` and its native buffer is released with
  * `kggml_diffusion_image_free()` in a `finally`, so it never outlives the call. Progress reaches the
- * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path). Every C entry
+ * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path), and so do live
+ * previews (#410), each frame copied once into a `ByteArray`. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The init /
  * mask pixels of an image-to-image request are pinned (`usePinned`, which does not block the GC) for the call and
  * read in place, never copied. The
@@ -100,6 +102,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         p.vae_decode_only = params.vaeDecodeOnly.toInt()
         p.weight_type = params.weightType
         p.lora_apply_mode = params.loraApplyMode
+        p.tae_preview_only = params.taePreviewOnly.toInt()
         val out = alloc<CPointerVar<kggml_diffusion_context>>()
         val status = kggml_diffusion_context_create(p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == DiffusionStatus.OK) out.value.toLong() else 0L)
@@ -162,9 +165,14 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
                 p.loras = loras
                 p.lora_count = params.loras.size.toUInt()
             }
+            p.preview_mode = params.previewMode
+            p.preview_interval = params.previewInterval
+            p.preview_noisy = params.previewNoisy.toInt()
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
             val ref = listener?.let { StableRef.create(ProgressForward(context, it)) }
+            // Live previews (#410) reach the same listener through the same StableRef; none without a listener.
+            p.preview_cb = if (ref != null && params.previewMode != RawGenerateParams.PREVIEW_NONE) previewCallback else null
             try {
                 val status = withPinned(params.initImage) { init ->
                     withPinned(params.mask) { mask ->
@@ -251,5 +259,42 @@ private val progressCallback = staticCFunction { step: Int, total: Int, secondsP
         }
     }
 }
+
+/**
+ * `kggml_diffusion_preview_callback` (#410) forwarding a copy of the borrowed frame to the [DiffusionProgressListener]
+ * passed as a [StableRef] in `user_data`. Like [progressCallback], a throwing listener latches an abort instead of
+ * unwinding into C++; a frame that cannot be copied is skipped.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private val previewCallback = staticCFunction {
+        step: Int,
+        total: Int,
+        frame: CPointer<kggml_diffusion_image_view>?,
+        _: Int,
+        userData: COpaquePointer?,
+    ->
+    val forward = userData?.asStableRef<ProgressForward>()?.get()
+    val view = frame?.pointed?.takeIf { it.channels.toInt() == PREVIEW_CHANNELS }
+    // A frame that cannot be copied (e.g. no memory for it) is skipped; only a throwing listener aborts.
+    val pixels = view?.let { runCatching { copyPreviewPixels(it) }.getOrNull() }
+    if (forward != null && view != null && pixels != null) {
+        try {
+            forward.listener.onPreview(step, total, view.width.toInt(), view.height.toInt(), pixels)
+        } catch (_: Throwable) {
+            kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
+        }
+    }
+}
+
+/** A copy of the RGB8 pixels of a borrowed preview frame, or `null` when it has none or is too large for a `ByteArray`. */
+@OptIn(ExperimentalForeignApi::class)
+private fun copyPreviewPixels(view: kggml_diffusion_image_view): ByteArray? {
+    val data = view.data ?: return null
+    val size = view.width.toLong() * view.height.toLong() * PREVIEW_CHANNELS
+    return if (size in 1..Int.MAX_VALUE) data.reinterpret<ByteVar>().readBytes(size.toInt()) else null
+}
+
+/** Channels of a preview frame (RGB8). */
+private const val PREVIEW_CHANNELS = 3
 
 internal actual fun createPlatformDiffusionBridge(): NativeDiffusionBridge = AppleDiffusionBridge

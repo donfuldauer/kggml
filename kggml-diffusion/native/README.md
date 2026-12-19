@@ -245,6 +245,34 @@ and the context is left in a state that broke the next generation. Two guards:
   critical region must never be held across inference (#218, `scripts/ci/check-jni-critical.sh`); the Kotlin/Native
   bridge pins the caller's arrays for the call instead.
 
+## Live previews (#410)
+
+- `kggml_diffusion_generate_params.preview_mode` (`KGGML_DIFFUSION_PREVIEW_NONE` (default), `_PROJ`, `_TAE`, `_VAE`),
+  `preview_interval` (`1..10000`: every *n* denoising steps), `preview_noisy` (`0`: the denoised estimate, `1`: the
+  noisy latent) and `preview_cb` (`kggml_diffusion_preview_callback(step, total_steps, frame, is_noisy, user_data)`,
+  the same `user_data` as the progress callback) ask for previews. A bad mode or interval, or `_TAE` on a context
+  without `taesd_path`, is `KGGML_STATUS_INVALID_ARGUMENT` before any stable-diffusion.cpp call. The fields were
+  appended to the struct: initialise it with `kggml_diffusion_generate_default_params()`.
+- `frame` is a borrowed RGB view, valid only during the callback, always `width` x `height` of the request:
+  stable-diffusion.cpp's projection frame (latent resolution) is scaled up nearest-neighbour into a per-thread buffer
+  first. A callback must not throw; a C++ exception from it is caught, and it aborts the generation at the next
+  progress point (`KGGML_STATUS_CANCELLED`).
+- stable-diffusion.cpp's preview hook (`sd_set_preview_callback`) and its mode, interval and denoised / noisy flags
+  are process-wide globals, so the wrapper never sets them. The patched `src/stable-diffusion.cpp`
+  ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake), [`src/sd_preview.hpp`](src/sd_preview.hpp)) reads the
+  callback and mode of the generating thread's request instead (`kggml_sd_preview_callback()`,
+  `kggml_sd_preview_mode()`), and decides per step whether a preview is due (`kggml_sd_preview_due(step, noisy)`: the
+  interval, never step 0, the second evaluation of a second-order step once), so concurrent engines get only their
+  own previews at their own settings. A `kggml_sd_preview_scope` in `preview_image()` marks the decode: progress
+  reported from inside it (a tiled TAE / VAE preview decode) only checks the abort flag and is not forwarded.
+- `kggml_diffusion_context_params.tae_preview_only = 1` (with `taesd_path`) loads TAESD for previews only and keeps
+  the full VAE for the final decode. The patch also fixes upstream's loading of that mode, which registered the
+  wrong tensors (`get_param_tensors_p(first_stage_model, ...)` instead of the preview VAE's) and failed with
+  "tensor ... not in model file". With both decoders loaded, upstream also decoded `_VAE` previews with the TAESD; the patched
+  `preview_image()` uses the full VAE for them and the TAESD only for `_TAE`.
+- JNI: `DiffusionProgressListener.onPreview(step, totalSteps, width, height, pixels)` (`(IIII[B)V`), the frame copied
+  once into a new `byte[]`; the Kotlin/Native bridge copies it with `readBytes`.
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):
