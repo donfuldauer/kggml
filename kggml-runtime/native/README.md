@@ -227,8 +227,9 @@ the dot product, int8 matmul, SVE and SME instructions
   checkout without the submodule fails to configure (`git submodule update --init`), or builds without KleidiAI with
   `-DKGGML_CPU_KLEIDIAI=OFF`.
 - Every kernel is compiled for its own instruction set and chosen at run time from the CPU's features, so the kernels
-  are compiled once (static library `kleidiai`, hidden visibility) and linked into each CPU backend. On Android each
-  dot product module (`armv8.2_1` and up) carries them, about 131 KiB stripped per module
+  are compiled once (static library `kleidiai`, hidden visibility; its assembly entry points, global in the sources,
+  are kept local by the link: `--exclude-libs` on ELF, `-unexported_symbol _kai_*` on Apple) and linked into each CPU
+  backend. On Android each dot product module (`armv8.2_1` and up) carries them, about 131 KiB stripped per module
   (`scripts/ci/native-size-budget.txt`); the `armv8.0_1` module is built without them, since it is only loaded on
   cores without the dot product instructions every KleidiAI kernel needs. On iOS the baseline and the `apple_a11` /
   `apple_a13` / `apple_a15` variants share one copy, prelinked into `libkggml_runtime.a`.
@@ -264,16 +265,28 @@ as a regression, so its exit status decides nothing here: every scenario must ha
 each percentage it prints is checked against this check's 3 % limit by hand. It rounds to one decimal, so a printed
 `3.0 %` slowdown counts as over the limit (or compute the change from the unrounded medians in the two reports).
 
-On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh --suite standard` on a
-connected device, or the Sauce Labs `real-devices-standard` run,
-[`kggml-benchmark/README.md`](../../kggml-benchmark/README.md); the `standard` suite has SmolLM2 Q4_0 and Q4_K_M and
-Whisper, `smoke` lacks Q4_K_M) once with natives built with `-DKGGML_CPU_KLEIDIAI=OFF` and once with
-`-DKGGML_CPU_KLEIDIAI=ON`, each with its own output directory (`--out build/bench-no-kleidiai-android`,
-`--out build/bench-kleidiai-android`: a run replaces `device.log` and `summary.md` in its directory). Compare the
-decoded `reports/*.json` of the two runs, not `summary.md` (it shows only the fastest and the default configuration
-and no prompt throughput): for each model take the same `CPU_ONLY` configuration (threads, flash attention) in both
-runs and record its prompt and decode tokens per second (`decodeTokensPerSecond`) and Whisper's `transcribeMs` (RTF)
-medians in issue #412; KleidiAI stays on only where nothing regresses by more than 3 %.
+On Android, run the device benchmark (`:kggml-benchmark`, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md))
+with the `standard` suite (SmolLM2 Q4_0 and Q4_K_M and Whisper; `smoke` lacks Q4_K_M), once per setting. The APKs
+bundle the natives, so set the option in the arm64 build directory (`build-android.sh` keeps it) and rebuild both APKs
+before each run, or both runs install the same libraries:
+
+```bash
+for mode in OFF ON; do
+  cmake -S kggml-runtime/native --preset android-arm64-v8a -DKGGML_CPU_KLEIDIAI=${mode}
+  ./gradlew -Pkggml.bundleNative=true :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
+  scripts/bench/run-android-apks.sh --suite standard --out "build/bench-kleidiai-${mode}-android"
+done
+```
+
+(or the Sauce Labs `real-devices-standard` run with each pair of APKs). Each run has its own output directory, since a
+run replaces `device.log` and `summary.md` in its directory. Compare the decoded `reports/*.json` of the two runs, not
+`summary.md` (it shows only the fastest and the default configuration and no prompt throughput): for each model take
+the same `CPU_ONLY` configuration (threads, flash attention) in both runs and record its `promptTokensPerSecond`,
+`generationTokensPerSecond` and Whisper's `transcribeMs` (RTF) medians in issue #412; KleidiAI stays on only where
+nothing regresses by more than 3 %.
+
+On both platforms, a run that failed, is missing a scenario, or differs from a repeat of itself by more than the
+change being judged is inconclusive: rerun both settings before deciding.
 
 ## Metal shader libraries
 

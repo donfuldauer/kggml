@@ -290,12 +290,13 @@ endfunction()
 # expressions, e.g. $<TARGET_FILE:ggml-base>), DEPENDS targets that must be built first. EXPORTED_SYMBOLS (ld64
 # -exported_symbol patterns, e.g. "_kggml_upscaler_*") keeps only the matching symbols global and makes every other
 # definition local, for a library that compiles third-party sources with default visibility another Kggml archive also
-# contains (:kggml-upscaler, #292).
+# contains (:kggml-upscaler, #292). UNEXPORTED_SYMBOLS (ld64 -unexported_symbol patterns) makes the matching
+# definitions local and keeps the rest as they are, e.g. KleidiAI's default-visibility assembly kernels (#412).
 #   kggml_apple_static_prelink(<target> <name> [ARCHIVES <archive>...] [DEPENDS <target>...]
-#                              [EXPORTED_SYMBOLS <pattern>...])
+#                              [EXPORTED_SYMBOLS <pattern>...] [UNEXPORTED_SYMBOLS <pattern>...])
 set(KGGML_PRELINK_APPLE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/kggml-prelink-apple.sh")
 function(kggml_apple_static_prelink target name)
-    cmake_parse_arguments(_kasp "" "" "ARCHIVES;DEPENDS;EXPORTED_SYMBOLS" ${ARGN})
+    cmake_parse_arguments(_kasp "" "" "ARCHIVES;DEPENDS;EXPORTED_SYMBOLS;UNEXPORTED_SYMBOLS" ${ARGN})
     set(_arch "${CMAKE_OSX_ARCHITECTURES}")
     if(NOT _arch)
         set(_arch "${CMAKE_SYSTEM_PROCESSOR}")
@@ -311,6 +312,9 @@ function(kggml_apple_static_prelink target name)
     set(_exports "")
     foreach(_pattern ${_kasp_EXPORTED_SYMBOLS})
         list(APPEND _exports "--exported-symbol" "${_pattern}")
+    endforeach()
+    foreach(_pattern ${_kasp_UNEXPORTED_SYMBOLS})
+        list(APPEND _exports "--unexported-symbol" "${_pattern}")
     endforeach()
     add_custom_command(
         TARGET ${target}

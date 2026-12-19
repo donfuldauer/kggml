@@ -16,4 +16,5 @@
 
 - KleidiAI v1.32.0 (Apache-2.0) is a new pinned native dependency of `kggml-runtime`, compiled from the
   `kggml-runtime/native/third_party/kleidiai` submodule (`git submodule update --init` when building from source;
-  `-DKGGML_CPU_KLEIDIAI=OFF` builds without it) (#412).
+  `-DKGGML_CPU_KLEIDIAI=OFF` builds without it). Its symbols stay internal to the Kggml libraries, so an app that also
+  ships another KleidiAI copy links and runs both (#412).

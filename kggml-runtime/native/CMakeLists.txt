@@ -560,6 +560,23 @@ if(MSVC)
 endif()
 kggml_target_warnings(kggml_runtime)
 
+# KleidiAI's assembly kernels declare their entry points global with default visibility (KAI_ASM_GLOBAL), which the
+# hidden preset above cannot reach: keep them out of every shared library that links the static kleidiai (#412),
+# so an app that also ships another KleidiAI copy never binds one library's kernels to the other's.
+if(TARGET kleidiai)
+    foreach(_t IN LISTS KGGML_GGML_TARGETS KGGML_CPU_MODULE_TARGETS ITEMS kggml_runtime)
+        get_target_property(_kggml_type ${_t} TYPE)
+        if(NOT _kggml_type MATCHES "^(SHARED|MODULE)_LIBRARY$")
+            continue()
+        endif()
+        if(APPLE)
+            target_link_options(${_t} PRIVATE "LINKER:-unexported_symbol,_kai_*")
+        elseif(NOT MSVC)
+            target_link_options(${_t} PRIVATE "LINKER:--exclude-libs,libkleidiai.a")
+        endif()
+    endforeach()
+endif()
+
 if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
     # Apple static distribution (issue #285): kggml_runtime and every ggml archive (plus the prelinked CPU static
     # variants) are prelinked into ONE object, packed as ${CMAKE_BINARY_DIR}/apple-static/libkggml_runtime.a. ggml's
@@ -585,6 +602,7 @@ if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
         kggml_runtime
         ARCHIVES ${_kggml_prelink_archives} ${KGGML_CPU_STATIC_VARIANT_ARCHIVES}
         DEPENDS ${_kggml_prelink_targets}
+        UNEXPORTED_SYMBOLS "_kai_*"
     )
     target_include_directories(kggml_runtime SYSTEM PUBLIC $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
     # Downstream consumers see the same logical targets in both layouts.
