@@ -289,19 +289,6 @@ JNIEXPORT jbyteArray JNICALL KGGML_JNI(nativeSessionMessage)(JNIEnv * env, jclas
     }));
 }
 
-/// The number of complete tool calls (#408) into `out_count[0]`.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeSessionToolCallCount)(JNIEnv * env, jclass, jlong handle, jintArray out_count) {
-    return jni_guard([&]() -> jint {
-        if (!has_length(env, out_count, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
-        int32_t count = 0;
-        const kggml_status s =
-            kggml_llama_agent_session_tool_call_count(from_handle<kggml_llama_agent_session>(handle), &count);
-        const jint value = s == KGGML_STATUS_OK ? count : 0;
-        env->SetIntArrayRegion(out_count, 0, 1, &value);
-        return s;
-    });
-}
-
 /// A JSON document (KGGML_LLAMA_AGENT_JSON_*, #408) of the session (UTF-8), or null on failure.
 JNIEXPORT jbyteArray JNICALL KGGML_JNI(nativeSessionJson)(JNIEnv * env, jclass, jlong handle, jint what) {
     return static_cast<jbyteArray>(jni_guard_object([&]() -> jobject {

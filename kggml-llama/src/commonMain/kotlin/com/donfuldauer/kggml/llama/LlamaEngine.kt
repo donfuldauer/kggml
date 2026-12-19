@@ -231,6 +231,10 @@ internal class PromptInput(
     /** The conversation of a [LlamaEngine.chat] with [ChatOptions.contextShift], for turn-aligned shifting. */
     val chat: ChatShiftState? = null,
 ) {
+    /** The sampler constraints of a chat with tools (#408), applied to the generation from this prompt. */
+    var constraints: ToolConstraints? = null
+        private set
+
     /** [text] for libmtmd: with one [marker] per media item (each on its own line, in order) prepended if it has none and may. */
     fun textWithMarkers(marker: String): String = if (!prependMarkers || text.contains(marker)) {
         text
@@ -249,6 +253,7 @@ internal class PromptInput(
         /** A rendered [LlamaEngine.chat] prompt: BOS as the vocabulary requires, control tokens parsed, markers in place. */
         fun chat(rendered: RenderedChat, state: ChatShiftState? = null): PromptInput =
             PromptInput(rendered.text, rendered.media, addSpecial = true, parseSpecial = true, prependMarkers = false, chat = state)
+                .apply { constraints = rendered.constraints }
     }
 }
 
@@ -675,12 +680,7 @@ public class LlamaEngine internal constructor(
         val conversation = messages.toList()
         val parse = chatOptions.reasoning != ChatReasoning.RAW
         val sink = { out: ProducerScope<ChatEvent> -> ChatEventSink.of(bridges.get(), chatOptions, conversation, chatTemplates, out) }
-        return generation(options, chatOptions.contextShift, sink) {
-            if (chatOptions.tools.isNotEmpty() && options.grammar != null) {
-                throw InvalidInputException("GenerationOptions.grammar and ChatOptions.tools cannot be used together")
-            }
-            shifting.chatPrompt(conversation, options, chatOptions, parse)
-        }
+        return generation(options, chatOptions.contextShift, sink) { shifting.chatPrompt(conversation, options, chatOptions, parse) }
     }
 
     /**
@@ -1194,18 +1194,14 @@ public class LlamaEngine internal constructor(
         try {
             loras.reconcile(bridges)
             val prompt = input(bridge)
-            // A chat with tools (#408): the add-on's tool-call grammar and stop strings for this reply.
-            val constraints = chatTemplates.takeConstraints(bridge)
-            val options = constraints?.applyTo(requested) ?: requested
-            val nCtx = contextLength
+            val options = prompt.constraints?.applyTo(requested) ?: requested // a chat with tools (#408): their stops
             var promptTokens = IntArray(0)
             if (prompt.media.isEmpty()) {
-                promptTokens = bridge.textPromptTokens(model, prompt, nCtx)
+                promptTokens = bridge.textPromptTokens(model, prompt, contextLength)
             } else {
-                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, nCtx)
+                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
             }
-            val raw = options.toRaw()
-            val created = bridge.samplerCreate(model, constraints?.applyTo(raw) ?: raw)
+            val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
             bridge.check(created.status, "kggml_llama_sampler_create")
             activeSampler.store(created.handle)
             val sampler = created.handle

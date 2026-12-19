@@ -17,7 +17,6 @@ import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_init
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_json
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_message
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_prompt
-import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_tool_call_count
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_templates_free
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_templates_init
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_version
@@ -26,7 +25,6 @@ import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
@@ -142,12 +140,6 @@ internal object AppleAgentBridge : LlamaAgentBridge {
 
     override fun sessionMessage(session: Long, part: Int): ByteArray? = readBytes { buffer, capacity, length ->
         kggml_llama_agent_session_message(sessionPtr(session), part, buffer, capacity.convert(), length).toInt()
-    }
-
-    override fun sessionToolCallCount(session: Long): Int = memScoped {
-        val count = alloc<IntVar>()
-        val status = kggml_llama_agent_session_tool_call_count(sessionPtr(session), count.ptr).toInt()
-        if (status == AGENT_STATUS_OK) count.value else -1
     }
 
     override fun sessionJson(session: Long, what: Int): ByteArray? = readBytes { buffer, capacity, length ->

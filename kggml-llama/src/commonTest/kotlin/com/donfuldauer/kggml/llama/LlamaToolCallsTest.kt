@@ -274,10 +274,9 @@ class LlamaToolCallsTest {
 
     @Test
     fun addOnFailuresAreTypedErrors() = runTest {
-        for (failure in listOf("count", "calls", "constraints")) {
+        for (failure in listOf("calls", "constraints")) {
             val (bridge, agent) = withAgent("[[current_time|{}]]")
             when (failure) {
-                "count" -> agent.countFails = true
                 "calls" -> agent.callsMissing = true
                 else -> agent.constraintsMissing = true
             }

@@ -155,7 +155,7 @@ public data class ChatTool(
     /** Constants of [ChatTool]. */
     public companion object {
         /** The schema of a tool without arguments: `{"type":"object","properties":{}}`. */
-        public const val NO_PARAMETERS: String = "{\"type\":\"object\",\"properties\":{}}"
+        public const val NO_PARAMETERS: String = """{"type":"object","properties":{}}"""
 
         /** Longest [parametersJsonSchema], in characters: schemas are compiled into a grammar, so they are bounded. */
         public const val MAX_SCHEMA_LENGTH: Int = 32 * 1024

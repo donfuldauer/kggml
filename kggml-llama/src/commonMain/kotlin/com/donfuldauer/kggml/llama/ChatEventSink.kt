@@ -116,13 +116,9 @@ internal class ChatEventSink(
      * the caller emits them with [emitCalls] once every native call of the event is done.
      */
     private fun newToolCalls(): List<IndexedValue<ToolCall>> {
-        if (!tools) return emptyList()
-        val count = bridge.requireAgent().sessionToolCallCount(session)
-        if (count < 0) throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_tool_call_count")
-        if (count <= callsEmitted) return emptyList()
-        val calls = readToolCalls()
-        val fresh = (callsEmitted until minOf(count, calls.size)).map { IndexedValue(it, calls[it]) }
-        callsEmitted = maxOf(callsEmitted, minOf(count, calls.size))
+        val calls = if (tools) readToolCalls() else emptyList()
+        val fresh = calls.withIndex().drop(callsEmitted)
+        callsEmitted = maxOf(callsEmitted, calls.size)
         return fresh
     }
 

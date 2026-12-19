@@ -15,23 +15,31 @@ internal object ChatTools {
         "LlamaEngine.chatEvents / chatReply with ChatReasoning.PARSE or HIDE, and the agent add-on " +
         "${LlamaAddons.AGENT_COORDINATE} (LlamaAgent.install())"
 
+    private const val KIB = 1024
+
     /** Largest tools object sent to the add-on, in characters (the add-on accepts 1 MiB of UTF-8). */
-    private const val MAX_TOOLS_JSON = 512 * 1024
+    private const val MAX_TOOLS_JSON = 512 * KIB
 
     /** Whether [messages] or [options] use tool calling: tools, TOOL messages or earlier tool calls. */
     fun used(messages: List<ChatMessage>, options: ChatOptions): Boolean =
         options.tools.isNotEmpty() || messages.any { it.role == ChatRole.TOOL || it.toolCalls.isNotEmpty() }
 
     /**
-     * The tools object for [messages] and [options], or `null` when they use no tool calling.
+     * The tools object for [messages] and [options], or `null` when they use no tool calling. [parse]: the chat is
+     * rendered and parsed by the agent add-on ([LlamaEngine.chatEvents] with a parsing [ChatReasoning]).
      *
-     * @throws InvalidInputException for duplicate tool names, too many tools, a schema that is not a JSON object or is
-     *   too long, a [ToolChoice] naming no tool of [ChatOptions.tools] (or requiring one without tools), arguments of a
-     *   [ToolCall] that are not JSON, or a final ASSISTANT message (to continue) with tool calls or with a required call.
+     * @throws InvalidInputException for tool calling without [parse] or with a builtin template, duplicate tool names,
+     *   too many tools, a schema that is not a JSON object or is too long, a [ToolChoice] naming no tool of
+     *   [ChatOptions.tools] (or requiring one without tools), arguments of a [ToolCall] that are not JSON, or a final
+     *   ASSISTANT message (to continue) with tool calls or with a required call.
      */
-    fun json(messages: List<ChatMessage>, options: ChatOptions): String? {
+    fun json(messages: List<ChatMessage>, options: ChatOptions, parse: Boolean): String? {
         if (!used(messages, options)) return null
-        validate(messages, options)
+        if (!parse || options.template is ChatTemplate.Builtin) {
+            val builtin = if (parse) " (and a Jinja template: builtin formats have no tool calls)" else ""
+            throw InvalidInputException(NEEDS_PARSING + builtin)
+        }
+        ChatToolChecks.validate(messages, options)
         val doc = LinkedHashMap<String, Json>()
         if (options.tools.isNotEmpty()) {
             doc["tools"] = Json.Arr(options.tools.map(::toolJson))
@@ -48,37 +56,9 @@ internal object ChatTools {
         }
         val text = Json.encode(Json.Obj(doc))
         if (text.length > MAX_TOOLS_JSON) {
-            throw InvalidInputException("the tools and tool calls of the chat are larger than ${MAX_TOOLS_JSON / 1024} KiB")
+            throw InvalidInputException("the tools and tool calls of the chat are larger than ${MAX_TOOLS_JSON / KIB} KiB")
         }
         return text
-    }
-
-    private fun validate(messages: List<ChatMessage>, options: ChatOptions) {
-        val tools = options.tools
-        if (tools.size > ChatTool.MAX_TOOLS) throw InvalidInputException("at most ${ChatTool.MAX_TOOLS} tools, was ${tools.size}")
-        tools.groupBy { it.name }.entries.firstOrNull { it.value.size > 1 }?.let {
-            throw InvalidInputException("tool \"${it.key}\" is defined more than once")
-        }
-        val choice = options.toolChoice
-        if (choice is ToolChoice.Named && tools.none { it.name == choice.name }) {
-            throw InvalidInputException("ToolChoice.Named(\"${choice.name}\") names no tool of ChatOptions.tools")
-        }
-        val required = choice == ToolChoice.Required || choice is ToolChoice.Named
-        if (choice == ToolChoice.Required && tools.isEmpty()) throw InvalidInputException("ToolChoice.Required needs ChatOptions.tools")
-        val last = messages.lastOrNull()
-        if (last?.role == ChatRole.ASSISTANT && (last.toolCalls.isNotEmpty() || (required && tools.isNotEmpty()))) {
-            throw InvalidInputException(
-                "a final ASSISTANT message cannot be continued with tool calls or a required tool call; " +
-                    "end the conversation with the USER or TOOL message to answer",
-            )
-        }
-        messages.forEachIndexed { index, message ->
-            message.toolCalls.forEach { call ->
-                if (parseOrNull(call.argumentsJson) == null) {
-                    throw InvalidInputException("message $index: the arguments of tool call \"${call.name}\" are not JSON")
-                }
-            }
-        }
     }
 
     private fun toolJson(tool: ChatTool): Json {
@@ -148,7 +128,8 @@ internal object ChatTools {
         return constraints.takeIf { grammar.isNotEmpty() || constraints.stops.isNotEmpty() }
     }
 
-    private fun parseOrNull(text: String): Json? = try {
+    /** [text] parsed as JSON, or `null` when it is not JSON. */
+    fun parseOrNull(text: String): Json? = try {
         Json.parse(text)
     } catch (_: JsonException) {
         null

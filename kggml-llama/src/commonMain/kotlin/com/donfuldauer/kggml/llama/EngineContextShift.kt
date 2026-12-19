@@ -104,6 +104,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
         chatOptions: ChatOptions,
         parse: Boolean = false,
     ): PromptInput {
+        ChatToolChecks.checkGrammar(options, chatOptions)
         val shift = chatOptions.contextShift
         if (shift == null || !options.reusePromptCache) reset()
         if (shift ==

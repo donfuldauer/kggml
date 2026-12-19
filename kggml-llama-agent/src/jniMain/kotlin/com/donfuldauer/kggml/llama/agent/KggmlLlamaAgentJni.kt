@@ -47,9 +47,6 @@ internal object KggmlLlamaAgentJni {
     /** One part of the parsed message (UTF-8), or `null` on failure. */
     @JvmStatic external fun nativeSessionMessage(handle: Long, part: Int): ByteArray?
 
-    /** `kggml_llama_agent_session_tool_call_count` (#408) into [outCount]`[0]`. */
-    @JvmStatic external fun nativeSessionToolCallCount(handle: Long, outCount: IntArray): Int
-
     /** `kggml_llama_agent_session_json` (#408): the document [what] (UTF-8), or `null` on failure. */
     @JvmStatic external fun nativeSessionJson(handle: Long, what: Int): ByteArray?
 

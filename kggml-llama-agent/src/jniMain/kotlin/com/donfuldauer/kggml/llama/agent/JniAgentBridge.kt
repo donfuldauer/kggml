@@ -44,11 +44,6 @@ internal object JniAgentBridge : LlamaAgentBridge {
 
     override fun sessionMessage(session: Long, part: Int): ByteArray? = KggmlLlamaAgentJni.nativeSessionMessage(session, part)
 
-    override fun sessionToolCallCount(session: Long): Int {
-        val out = IntArray(1)
-        return if (KggmlLlamaAgentJni.nativeSessionToolCallCount(session, out) == AGENT_STATUS_OK) out[0] else -1
-    }
-
     override fun sessionJson(session: Long, what: Int): ByteArray? = KggmlLlamaAgentJni.nativeSessionJson(session, what)
 
     override fun testLiveObjects(): Long = KggmlLlamaAgentJni.nativeTestLiveObjects()

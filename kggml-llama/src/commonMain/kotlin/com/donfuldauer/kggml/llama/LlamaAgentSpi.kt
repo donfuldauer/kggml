@@ -47,10 +47,10 @@ public interface LlamaAgentBridge {
     /** `kggml_llama_agent_session_message()`: [part] ([PART_REASONING] / [PART_CONTENT]) of the parsed message, or `null` on failure. */
     public fun sessionMessage(session: Long, part: Int): ByteArray?
 
-    /** `kggml_llama_agent_session_tool_call_count()` (#408): the complete tool calls so far, or -1 on failure. */
-    public fun sessionToolCallCount(session: Long): Int
-
-    /** `kggml_llama_agent_session_json()` (#408): the document [what] ([JSON_TOOL_CALLS] / [JSON_CONSTRAINTS]), or `null` on failure. */
+    /**
+     * `kggml_llama_agent_session_json()` (#408): the document [what] ([JSON_TOOL_CALLS]: the complete tool calls so far;
+     * [JSON_CONSTRAINTS]), or `null` on failure.
+     */
     public fun sessionJson(session: Long, what: Int): ByteArray?
 
     /** Test hook: the add-on's live templates and sessions, or -1 when its library has no test hooks (release builds). */
@@ -85,8 +85,6 @@ public interface LlamaAgentBridge {
  * @property generation `KGGML_LLAMA_CHAT_GENERATION_*`.
  * @property enableThinking -1 (undefined), 0 or 1.
  * @property variablesJson a UTF-8 JSON object of extra template variables, or `null`.
- * @property toolsJson the UTF-8 tools object of `kggml_llama_agent_session_init()` (#408: tools, tool choice and each
- *   message's tool data), or `null` for none.
  */
 @InternalKggmlApi
 public class LlamaAgentRequest(
@@ -96,8 +94,14 @@ public class LlamaAgentRequest(
     public val generation: Int,
     public val enableThinking: Int,
     public val variablesJson: ByteArray?,
-    public val toolsJson: ByteArray? = null,
-)
+) {
+    /**
+     * The UTF-8 tools object of `kggml_llama_agent_session_init()` (#408: tools, tool choice and each message's tool
+     * data), or `null` for none; set by the engine.
+     */
+    public var toolsJson: ByteArray? = null
+        internal set
+}
 
 /**
  * A status and, when it is OK, a native handle (templates or a session).

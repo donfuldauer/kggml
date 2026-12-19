@@ -25,6 +25,12 @@ internal val TOOLS_TEMPLATE: ChatTemplate = ChatTemplate.Jinja(
 /** A tool without parameters, so the forced call is short in the tiny model's letters-and-bytes vocabulary. */
 private val PING = ChatTool("ping", "Answers pong")
 
+/** [checkReasoning] with [twoLetters], then [checkToolCalls], each on a fresh tiny chat model from [newEngine]. */
+internal suspend fun checkReasoningAndToolCalls(twoLetters: GenerationOptions, newEngine: suspend () -> LlamaEngine) {
+    newEngine().use { it.checkReasoning(twoLetters) }
+    newEngine().use { it.checkToolCalls() }
+}
+
 /**
  * A real-engine round trip on the tiny chat model [this]. Its random weights never start a call by themselves, so the
  * call parsing on its vocabulary is checked by CTest (`LlamaAgentModel`); here the engine applies the call grammar to

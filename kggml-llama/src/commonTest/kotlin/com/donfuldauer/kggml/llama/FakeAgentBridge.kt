@@ -25,8 +25,8 @@ internal data class AgentSessionCall(
  *   message (generation CONTINUE) starts the content. [feedStatus] injects feed failures; [promptMissing],
  *   [messageMissing] and [contentMissing] (content part only) make [sessionPrompt] / [sessionMessage] fail (null).
  * - Tool calls (#408): `[[name|arguments]]` in the content is a call (not content); an unclosed `[[` is held back. Every
- *   closed call is complete. [constraintsJson] is every session's constraints document; [countFails] / [callsMissing] /
- *   [constraintsMissing] make [sessionToolCallCount] / [sessionJson] fail; [callIds] gives the calls ids.
+ *   closed call is complete. [constraintsJson] is every session's constraints document; [callsMissing] /
+ *   [constraintsMissing] make [sessionJson] fail; [callIds] gives the calls ids.
  */
 internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBridge {
     val sessions = ConcurrentLog<AgentSessionCall>()
@@ -35,7 +35,6 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
     var messageMissing: Boolean = false
     var contentMissing: Boolean = false
     var constraintsJson: String = DEFAULT_CONSTRAINTS
-    var countFails: Boolean = false
     var callsMissing: Boolean = false
     var constraintsMissing: Boolean = false
     var callIds: Boolean = false
@@ -136,12 +135,6 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
         val (reasoning, content) = parse(state.getValue(session))
         val prefill = state.getValue(session).prefill
         return (if (part == LlamaAgentBridge.PART_REASONING) reasoning else prefill + content).encodeToByteArray()
-    }
-
-    override fun sessionToolCallCount(session: Long): Int {
-        host.checkLive(session, "agent-session")
-        if (countFails) return -1
-        return calls(state.getValue(session)).size
     }
 
     override fun sessionJson(session: Long, what: Int): ByteArray? {
