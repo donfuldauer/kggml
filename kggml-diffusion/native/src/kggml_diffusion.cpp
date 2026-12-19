@@ -756,7 +756,8 @@ kggml_status validate_size_for_model(const kggml_diffusion_context & context,
 /// Identity of a LoRA file a context already checked (#411): path, size and modification time, so a file replaced in
 /// place is checked again.
 std::string lora_file_key(const std::string & path, uint64_t size, const std::filesystem::file_time_type & mtime) {
-    return path + '\n' + std::to_string(size) + '\n' + std::to_string(mtime.time_since_epoch().count());
+    return path + '\n' + std::to_string(size) + '\n' +
+           std::to_string(static_cast<long long>(mtime.time_since_epoch().count())); // libc++: __int128 ticks
 }
 
 /// Checks the LoRA entries of a request without reading them (#411): count, paths (set, distinct, an existing,
