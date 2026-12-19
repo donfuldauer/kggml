@@ -80,9 +80,15 @@ int32_t on_progress(int32_t progress, void * user_data) {
     return log->stop_progress_with;
 }
 
-std::vector<Seg> results(kggml_whisper_context * ctx) {
-    int32_t n = -1;
+/// The context's segment count, 0 (with a test failure) when it cannot be read.
+int32_t segment_count(kggml_whisper_context * ctx) {
+    int32_t n = 0;
     EXPECT_EQ(kggml_whisper_segment_count(ctx, &n), KGGML_STATUS_OK);
+    return n;
+}
+
+std::vector<Seg> results(kggml_whisper_context * ctx) {
+    const int32_t n = segment_count(ctx);
     std::vector<Seg> out;
     for (int32_t i = 0; i < n; ++i) {
         kggml_whisper_segment seg{};

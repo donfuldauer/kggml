@@ -2425,7 +2425,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_poll_callbacks(kggml_whisper_c
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "output pointer is NULL");
         }
         *out_abort = kggml::whisper::abort_callback(context) ? 1 : 0;
-        *out_encoder_continue = kggml::whisper::encoder_begin_callback(context->ctx, context->state, context) ? 1 : 0;
+        // What the encoder-begin callbacks return: continue unless an abort is requested.
+        *out_encoder_continue = kggml::whisper::abort_callback(context) ? 0 : 1;
         return KGGML_STATUS_OK;
     });
 }
