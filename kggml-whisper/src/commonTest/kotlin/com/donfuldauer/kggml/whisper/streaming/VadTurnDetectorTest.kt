@@ -1,5 +1,12 @@
 package com.donfuldauer.kggml.whisper.streaming
 
+import com.donfuldauer.kggml.core.speech.EnergyFrameClassifier
+import com.donfuldauer.kggml.core.speech.FrameClassifier
+import com.donfuldauer.kggml.core.speech.OverflowPolicy
+import com.donfuldauer.kggml.core.speech.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.SpeechTurn
+import com.donfuldauer.kggml.core.speech.TurnEndReason
+import com.donfuldauer.kggml.core.speech.VadState
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -22,13 +29,13 @@ class VadTurnDetectorTest {
     private fun speech(ms: Int) = FloatArray(WindowFloor.samplesForMs(ms)) { if (it % 2 == 0) 0.1f else -0.1f }
     private fun silence(ms: Int) = FloatArray(WindowFloor.samplesForMs(ms))
 
-    private class Harness(config: VadConfig) {
+    private class Harness(val config: VadConfig) {
         val turns = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(config) { turns += it }
+        val vad = vadTurnDetector(config) { turns += it }
 
         /** Feeds frame by frame and records the state after each frame. */
         fun feed(audio: FloatArray): List<VadState> {
-            val frame = vad.config.frameSamples
+            val frame = config.frameSamples
             val states = mutableListOf<VadState>()
             var pos = 0
             while (pos < audio.size) {
@@ -245,7 +252,7 @@ class VadTurnDetectorTest {
     @Test
     fun thirtySecondTurnIsEmittedUnpaddedAtTheWhisperWindow() {
         val turns = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(VadConfig(preRollMs = 0)) { turns += it }
+        val vad = vadTurnDetector(VadConfig(preRollMs = 0)) { turns += it }
         vad.accept(speech(30_500))
         vad.flush()
         assertEquals(TurnEndReason.MAX_LENGTH, turns[0].reason)
@@ -286,13 +293,13 @@ class VadTurnDetectorTest {
             pos += n
         }
         val direct = mutableListOf<SpeechTurn>()
-        VadTurnDetector(small) { direct += it }.apply {
+        vadTurnDetector(small) { direct += it }.apply {
             accept(audio)
             flush()
         }
 
         val viaRing = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(small) { viaRing += it }
+        val vad = vadTurnDetector(small) { viaRing += it }
         val ring = PcmRingBuffer(4_096)
         pos = 0
         while (pos < audio.size) {
@@ -325,7 +332,7 @@ class VadTurnDetectorTest {
 
     @Test
     fun acceptValidatesRange() {
-        val vad = VadTurnDetector(small) {}
+        val vad = vadTurnDetector(small) {}
         assertFailsWith<IndexOutOfBoundsException> { vad.accept(FloatArray(4), 2, 3) }
         assertFailsWith<IndexOutOfBoundsException> { vad.accept(FloatArray(4), -1, 1) }
     }
@@ -357,7 +364,7 @@ class VadTurnDetectorTest {
         // A pre-roll leaving exactly the rounded onset and one more frame is accepted, and its turn is not split at onset.
         val config = VadConfig(frameMs = 30, minSpeechMs = 91, preRollMs = 29_850)
         val turns = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(config) { turns += it }
+        val vad = vadTurnDetector(config) { turns += it }
         vad.accept(silence(31_000)) // fills the whole pre-roll history
         vad.accept(speech(120)) // the 4 onset frames
         vad.flush()

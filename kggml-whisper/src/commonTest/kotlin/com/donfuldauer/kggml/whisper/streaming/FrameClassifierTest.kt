@@ -1,5 +1,13 @@
 package com.donfuldauer.kggml.whisper.streaming
 
+import com.donfuldauer.kggml.core.speech.EnergyFrameClassifier
+import com.donfuldauer.kggml.core.speech.FrameClassifier
+import com.donfuldauer.kggml.core.speech.OverflowPolicy
+import com.donfuldauer.kggml.core.speech.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.SpeechTurn
+import com.donfuldauer.kggml.core.speech.SpeechTurnDetector
+import com.donfuldauer.kggml.core.speech.TurnEndReason
+import com.donfuldauer.kggml.core.speech.VadState
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
@@ -9,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * The frame classifiers of [VadTurnDetector] (#302): the energy classifier classifies exactly like the detector's RMS
+ * The frame classifiers of [SpeechTurnDetector] (#302): the energy classifier classifies exactly like the detector's RMS
  * gate always did, batching never changes the turns, and the Silero classifier's hysteresis and 32 ms frames drive the
  * unchanged onset / pause / 30 s split state machine.
  */
@@ -51,9 +59,9 @@ class FrameClassifierTest {
     fun batchingNeverChangesTheTurns() {
         val config = VadConfig(maxTurnMs = 5_000)
         val audio = mixed(16_000 * 40, 7)
-        fun turns(feed: (VadTurnDetector) -> Unit): List<String> {
+        fun turns(feed: (SpeechTurnDetector) -> Unit): List<String> {
             val out = mutableListOf<String>()
-            val vad = VadTurnDetector(config) { out += "$it" }
+            val vad = vadTurnDetector(config) { out += "$it" }
             feed(vad)
             val _ = vad.flush()
             return out
@@ -138,7 +146,7 @@ class FrameClassifierTest {
         // Speech in frames 100..199 (3.2 s .. 6.4 s): default config, 32 ms frames.
         val scripted = Scripted { if (it in 100L..199L) 0.9f else 0.05f }
         val turns = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(VadConfig(detector = VadDetector.Silero()), scripted.classifier) { turns += it }
+        val vad = vadTurnDetector(VadConfig(detector = VadDetector.Silero()), scripted.classifier) { turns += it }
         vad.accept(FloatArray(512 * 400))
         val turn = turns.single()
         assertEquals(TurnEndReason.PAUSE, turn.reason)
@@ -154,7 +162,7 @@ class FrameClassifierTest {
     fun continuousSileroSpeechIsSplitAtThirtySecondsAndContinues() {
         val scripted = Scripted { 0.9f }
         val turns = mutableListOf<SpeechTurn>()
-        val vad = VadTurnDetector(VadConfig(detector = VadDetector.Silero()), scripted.classifier) { turns += it }
+        val vad = vadTurnDetector(VadConfig(detector = VadDetector.Silero()), scripted.classifier) { turns += it }
         vad.accept(FloatArray(16_000 * 70))
         val _ = vad.flush()
         assertEquals(listOf(TurnEndReason.MAX_LENGTH, TurnEndReason.MAX_LENGTH, TurnEndReason.FLUSH), turns.map { it.reason })
@@ -181,7 +189,7 @@ class FrameClassifierTest {
         val scripted = Scripted { if (it < 20L) 0.9f else 0.05f }
         val turns = mutableListOf<SpeechTurn>()
         val config = VadConfig(trailingSilenceMs = 200_000_000, detector = VadDetector.Silero())
-        val vad = VadTurnDetector(config, scripted.classifier) { turns += it }
+        val vad = vadTurnDetector(config, scripted.classifier) { turns += it }
         vad.accept(FloatArray(512 * 60))
         assertTrue(turns.isEmpty(), "$turns")
         assertEquals(VadState.TRAILING_PAUSE, vad.state, "still waiting for the pause to end")

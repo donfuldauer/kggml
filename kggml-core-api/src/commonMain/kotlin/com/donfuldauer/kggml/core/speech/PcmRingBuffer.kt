@@ -1,10 +1,16 @@
-package com.donfuldauer.kggml.whisper.streaming
+package com.donfuldauer.kggml.core.speech
 
+import com.donfuldauer.kggml.core.InternalKggmlApi
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.plusAssign
 
-/** What [PcmRingBuffer.write] does when the samples being written do not fit in the free space. */
-internal enum class OverflowPolicy {
+/**
+ * What [PcmRingBuffer.write] does when the samples being written do not fit in the free space.
+ *
+ * Shared by the Kggml speech engines (#402); not part of the public API ([InternalKggmlApi]).
+ */
+@InternalKggmlApi
+public enum class OverflowPolicy {
     /**
      * Keep the newest audio: unread samples at the head of the buffer are discarded to make room (live
      * capture where a stalled consumer should resume with the latest audio). Every sample offered is accepted.
@@ -19,7 +25,7 @@ internal enum class OverflowPolicy {
 }
 
 /**
- * Fixed-capacity, lock-free circular buffer of mono Float32 PCM samples (16 kHz in the Whisper pipeline).
+ * Fixed-capacity, lock-free circular buffer of mono Float32 PCM samples (16 kHz in the speech engines' streaming pipelines).
  *
  * **Threading:** one producer thread calls [write]; one consumer thread calls [read], [peek], [peekLatest],
  * [skip] and [clear]. The producer and the consumer may run concurrently without external locking; multiple
@@ -41,9 +47,15 @@ internal enum class OverflowPolicy {
  * retried against the new read position.
  *
  * @property capacity maximum number of samples the buffer holds.
+ * Shared by the Kggml speech engines (#402); not part of the public API ([InternalKggmlApi]).
+ *
  * @property overflowPolicy what [write] does when the buffer is full.
  */
-internal class PcmRingBuffer(
+// Lock-free protocol: empty-buffer fast paths return early, and the CAS retry loops exit on success or on a newer
+// read position, which reads clearer than flags.
+@Suppress("ReturnCount", "LoopWithTooManyJumpStatements")
+@InternalKggmlApi
+public class PcmRingBuffer(
     public val capacity: Int,
     public val overflowPolicy: OverflowPolicy = OverflowPolicy.DROP_OLDEST,
 ) {
