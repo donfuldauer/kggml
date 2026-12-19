@@ -108,6 +108,7 @@ rc=0
   :kggml-whisper:connectedAndroidDeviceTest \
   :kggml-llama:connectedAndroidDeviceTest \
   :kggml-llama-multimodal:connectedAndroidDeviceTest \
+  :kggml-llama-agent:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
   :kggml-diffusion-tokenizer-t5:connectedAndroidDeviceTest \
   :kggml-diffusion-tokenizer-umt5:connectedAndroidDeviceTest \

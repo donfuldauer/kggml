@@ -164,6 +164,26 @@ EXPECT_MSG="does not import kggml_llama.dll" expect mtmd-no-engine-import 1 llam
 mtmd mtmd-copy "$MTMD_EXPORTS,llama_decode" ggml-base.dll=ggml_init kggml_llama.dll=llama_decode
 EXPECT_MSG="another engine's API" expect mtmd-llama-copy 1 llama_mtmd "$T/mtmd-copy/bin" "$T/rt-arm64"
 
+# llama_agent (issue #407): kggml-llama-agent's DLL imports kggml_llama.dll + ggml-base.dll, exports only its C ABI.
+AGENT_EXPORTS="kggml_llama_agent_version,kggml_llama_agent_check_engine,kggml_llama_agent_last_error"
+AGENT_EXPORTS+=",kggml_llama_agent_templates_init,kggml_llama_agent_session_init,kggml_llama_agent_session_feed"
+AGENT_EXPORTS+=",kggml_llama_agent_session_message"
+JNI_AGENT="Java_com_donfuldauer_kggml_llama_agent_KggmlLlamaAgentJni_nativeSessionFeed,JNI_OnLoad"
+# agent <case> <lib exports> [lib imports...]: bin dir with kggml_llama_agent(_jni).dll.
+agent() {
+  local d="$T/$1/bin" exports="$2"
+  shift 2
+  mkdir -p "$d"
+  dll "$d/kggml_llama_agent.dll" aarch64 "$exports" "$@"
+  dll "$d/kggml_llama_agent_jni.dll" aarch64 "$JNI_AGENT" kggml_llama_agent.dll=kggml_llama_agent_session_feed
+}
+agent agent-good "$AGENT_EXPORTS" ggml-base.dll=ggml_abort kggml_llama.dll=llama_vocab_n_tokens
+expect agent-good 0 llama_agent "$T/agent-good/bin" "$T/rt-arm64"
+agent agent-chat-leak "$AGENT_EXPORTS,common_chat_parse" ggml-base.dll=ggml_abort kggml_llama.dll=llama_vocab_n_tokens
+EXPECT_MSG="another engine's API" expect agent-chat-layer-export 1 llama_agent "$T/agent-chat-leak/bin" "$T/rt-arm64"
+agent agent-nollama "$AGENT_EXPORTS" ggml-base.dll=ggml_abort
+EXPECT_MSG="does not import kggml_llama.dll" expect agent-no-engine-import 1 llama_agent "$T/agent-nollama/bin" "$T/rt-arm64"
+
 engine jnientry aarch64 "$WHISPER_EXPORTS" "JNI_OnLoad" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="does not export Java_com_donfuldauer_kggml_whisper" expect jni-entry-missing 1 whisper "$T/jnientry/bin" "$T/rt-arm64"
 

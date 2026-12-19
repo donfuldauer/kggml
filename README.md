@@ -65,11 +65,12 @@ Kggml is split into small Gradle modules so an app includes only the native code
 
 ```mermaid
 flowchart TD
-    app["your app"] --> W & L & LM & D & DT & UP & MM & AU
+    app["your app"] --> W & L & LM & LA & D & DT & UP & MM & AU
 
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp"]
     LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
+    LA["kggml-llama-agent<br/>chat parser: reasoning<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
     UP["kggml-upscaler<br/>ESRGAN, optional"]
@@ -83,6 +84,7 @@ flowchart TD
 
     W & L & D & UP --> R
     LM -.->|"LlamaMultimodal.install()"| L
+    LA -.->|"LlamaAgent.install()"| L
     DT -.->|"T5Tokenizer.install() ..."| D
     VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
     R --> API
@@ -98,6 +100,7 @@ flowchart TD
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
 | `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
@@ -164,6 +167,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
         implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
@@ -622,6 +626,40 @@ suspend fun chat(photo: ByteArray) {
 }
 ```
 
+Reasoning models (Qwen3, the DeepSeek-R1 distills, SmolLM3, gpt-oss, ...) write a chain of thought before their answer.
+`chatEvents` separates the two with llama.cpp's chat parser, for the model's own format (`<think>` tags, gpt-oss
+channels), found from its chat template; the parser is the optional add-on `kggml-llama-agent` (from 0.6.0 on, about
+2.7 MB of native code). A final assistant message is continued instead of answered (prefill), with or without the
+add-on (experimental; see [`kggml-llama/README.md`, "Reasoning and prefill"](kggml-llama/README.md#reasoning-and-prefill)):
+
+<!-- snippet: llama-reasoning -->
+```kotlin
+// Reasoning and prefill are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun think(engine: LlamaEngine) {
+    LlamaAgent.install() // reasoning needs the kggml-llama-agent add-on, registered once per process
+    val messages = mutableListOf(ChatMessage.user("Is 391 a prime number?"))
+    var reply: ChatReply? = null
+    engine.chatEvents(messages, GenerationOptions(maxTokens = 1024)).collect { event ->
+        when (event) {
+            is ChatEvent.ReasoningDelta -> print(event.text) // the chain of thought, e.g. for a "Thinking" pane
+            is ChatEvent.ContentDelta -> print(event.text) // the answer
+            is ChatEvent.Completed -> reply = event.reply
+            is ChatEvent.Error -> throw event.exception
+        }
+    }
+    // The reply's message keeps reasoning and answer apart; the template renders the reasoning of earlier turns
+    // (as reasoning_content) the way the model expects, often by dropping it.
+    messages += checkNotNull(reply).message
+
+    // Prefill: a final assistant message is continued, not answered. HIDE drops the reasoning from the events.
+    messages += ChatMessage.user("Answer in JSON.")
+    messages += ChatMessage.assistant("{\"prime\": ")
+    val json = engine.chatReply(messages, GenerationOptions(maxTokens = 16), ChatOptions(reasoning = ChatReasoning.HIDE))
+    println(json.message.content) // the whole message, "{\"prime\": " included
+}
+```
+
 Long conversations: with `ChatOptions(contextShift = ContextShift.DEFAULT)` a full context no longer ends the reply
 with `StopReason.CONTEXT_FULL`. The engine discards old tokens (preferably whole exchanges) from the KV cache, as llama.cpp's
 `llama-server --context-shift` does, and continues; `generate(prompt, options, ContextShift())` does the same at token
@@ -982,7 +1020,7 @@ through `AUTO` on Android.
 | Platform | How the native code is shipped |
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
-| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries (the add-on jars theirs: `kggml_llama_mtmd`, `kggml_diffusion_vocab_<name>`), for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
+| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries (the add-on jars theirs: `kggml_llama_mtmd`, `kggml_llama_agent`, `kggml_diffusion_vocab_<name>`), for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
 | iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.5.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.5.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
 ### Binary size
@@ -996,6 +1034,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-llama` | 4.86 | 5.26 |
 | `kggml-llama-multimodal` (optional, images and audio) | 2.46 | 2.75 |
+| `kggml-llama-agent` (optional, reasoning separation) | 2.34 | 2.50 |
 | `kggml-diffusion` | 3.70 | 4.08 |
 | `kggml-diffusion-tokenizer-t5` (optional, SD3 / FLUX.1) | 2.43 | 2.43 |
 | `kggml-diffusion-tokenizer-umt5` (optional, Wan) | 9.16 | 9.16 |

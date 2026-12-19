@@ -83,12 +83,14 @@ internal fun ContextShift.keepFor(promptLength: Int, bos: Int): Int =
 /**
  * A chat conversation split for turn-aligned shifting (#290): the leading SYSTEM messages, the [exchanges] that may be
  * discarded (each a USER message plus the non-USER messages up to the next USER message; non-USER messages before the
- * first USER message form an exchange of their own), and the [current] USER message, which is never discarded.
+ * first USER message form an exchange of their own), and the [current] turn, which is never discarded: the last USER
+ * message and an ASSISTANT message after it that the chat continues (#407), or only that ASSISTANT message when the
+ * conversation has no USER message.
  */
 internal class ChatConversation(
     val system: List<ChatMessage>,
     val exchanges: List<List<ChatMessage>>,
-    val current: ChatMessage,
+    val current: List<ChatMessage>,
 ) {
     /** The conversation without its first [dropped] exchanges. */
     fun withoutFirst(dropped: Int): List<ChatMessage> = system + exchanges.drop(dropped).flatten() + current
@@ -97,16 +99,26 @@ internal class ChatConversation(
     fun firstExchanges(dropped: Int): List<ChatMessage> = exchanges.take(dropped).flatten()
 
     companion object {
-        /** Splits [messages] (valid for [LlamaEngine.chat]: non-empty, SYSTEM first, a USER message last). */
+        /**
+         * Splits [messages] (valid for [LlamaEngine.chat]: non-empty, SYSTEM first, a USER message last or an ASSISTANT
+         * message to continue).
+         */
         fun of(messages: List<ChatMessage>): ChatConversation {
             val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
-            val body = messages.subList(firstOther, messages.size - 1)
+            val continued = messages.last().role == ChatRole.ASSISTANT
+            val lastUser = messages.indexOfLast { it.role == ChatRole.USER }
+            val currentStart = when {
+                !continued -> messages.size - 1
+                lastUser == messages.size - 2 -> lastUser
+                else -> messages.size - 1
+            }
+            val body = messages.subList(firstOther, currentStart)
             val exchanges = mutableListOf<MutableList<ChatMessage>>()
             for (message in body) {
                 if (message.role == ChatRole.USER || exchanges.isEmpty()) exchanges += mutableListOf<ChatMessage>()
                 exchanges.last() += message
             }
-            return ChatConversation(messages.subList(0, firstOther), exchanges, messages.last())
+            return ChatConversation(messages.subList(0, firstOther), exchanges, messages.subList(currentStart, messages.size))
         }
     }
 }

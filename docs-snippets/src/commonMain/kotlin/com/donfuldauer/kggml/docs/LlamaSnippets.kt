@@ -4,8 +4,11 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatReasoning
+import com.donfuldauer.kggml.llama.ChatReply
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheConfig
@@ -17,6 +20,7 @@ import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
+import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import com.donfuldauer.kggml.models.GgmlType
 import com.donfuldauer.kggml.models.LlmRamEstimateOptions
@@ -134,6 +138,36 @@ internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: B
     }
     // snippet:end llama-chat
     chat(jpeg)
+}
+
+internal suspend fun llamaReasoning(modelPath: String) {
+    // snippet:start llama-reasoning
+    // Reasoning and prefill are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun think(engine: LlamaEngine) {
+        LlamaAgent.install() // reasoning needs the kggml-llama-agent add-on, registered once per process
+        val messages = mutableListOf(ChatMessage.user("Is 391 a prime number?"))
+        var reply: ChatReply? = null
+        engine.chatEvents(messages, GenerationOptions(maxTokens = 1024)).collect { event ->
+            when (event) {
+                is ChatEvent.ReasoningDelta -> print(event.text) // the chain of thought, e.g. for a "Thinking" pane
+                is ChatEvent.ContentDelta -> print(event.text) // the answer
+                is ChatEvent.Completed -> reply = event.reply
+                is ChatEvent.Error -> throw event.exception
+            }
+        }
+        // The reply's message keeps reasoning and answer apart; the template renders the reasoning of earlier turns
+        // (as reasoning_content) the way the model expects, often by dropping it.
+        messages += checkNotNull(reply).message
+
+        // Prefill: a final assistant message is continued, not answered. HIDE drops the reasoning from the events.
+        messages += ChatMessage.user("Answer in JSON.")
+        messages += ChatMessage.assistant("{\"prime\": ")
+        val json = engine.chatReply(messages, GenerationOptions(maxTokens = 16), ChatOptions(reasoning = ChatReasoning.HIDE))
+        println(json.message.content) // the whole message, "{\"prime\": " included
+    }
+    // snippet:end llama-reasoning
+    LlamaEngine(modelPath).use { think(it) }
 }
 
 internal object LlamaContextShiftSnippet {

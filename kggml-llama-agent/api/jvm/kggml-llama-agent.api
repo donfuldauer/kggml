@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/llama/agent/LlamaAgent {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/llama/agent/LlamaAgent;
+	public final fun install ()V
+	public final fun isInstalled ()Z
+}
+
