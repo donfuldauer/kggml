@@ -320,6 +320,15 @@ void apply_tools(const std::string & tools_json, common_chat_templates_inputs & 
     }
 }
 
+/// The regex of a word or pattern trigger, as common/sampling.cpp builds it: a word escaped, a full pattern anchored.
+std::string trigger_pattern(const common_grammar_trigger & trigger) {
+    if (trigger.type == COMMON_GRAMMAR_TRIGGER_TYPE_WORD) return regex_escape(trigger.value);
+    const std::string & pattern = trigger.value;
+    if (trigger.type != COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL) return pattern;
+    if (pattern.empty()) return "^$";
+    return (pattern.front() != '^' ? "^" : "") + pattern + (pattern.back() != '$' ? "$" : "");
+}
+
 /// KGGML_LLAMA_AGENT_JSON_CONSTRAINTS of a session (#408): its grammar and triggers as the engine's sampler takes them
 /// (the trigger conversion of llama.cpp's common/sampling.cpp:231-268), the generation prompt's tokens a non-lazy
 /// grammar starts with (common/sampling.cpp:290-305) and the template's extra stop strings.
@@ -331,19 +340,10 @@ std::string constraints_json(const common_chat_session & session, const common_p
     const std::string & grammar = sampling.grammar.grammar;
     if (!grammar.empty()) {
         for (const auto & trigger : sampling.grammar_triggers) {
-            switch (trigger.type) {
-                case COMMON_GRAMMAR_TRIGGER_TYPE_WORD: patterns.push_back(regex_escape(trigger.value)); break;
-                case COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN: patterns.push_back(trigger.value); break;
-                case COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL: {
-                    const std::string & pattern = trigger.value;
-                    std::string anchored = "^$";
-                    if (!pattern.empty()) {
-                        anchored = (pattern.front() != '^' ? "^" : "") + pattern + (pattern.back() != '$' ? "$" : "");
-                    }
-                    patterns.push_back(anchored);
-                    break;
-                }
-                case COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN: trigger_tokens.push_back(trigger.token); break;
+            if (trigger.type == COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN) {
+                trigger_tokens.push_back(trigger.token);
+            } else {
+                patterns.push_back(trigger_pattern(trigger));
             }
         }
         if (!sampling.grammar_lazy && vocab != nullptr && !sampling.generation_prompt.empty()) {
