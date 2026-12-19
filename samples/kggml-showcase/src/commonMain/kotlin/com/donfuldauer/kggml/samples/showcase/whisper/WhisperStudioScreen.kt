@@ -226,14 +226,7 @@ fun WhisperStudioContent(
             modifier = Modifier.testTag(WhisperStudioTags.ACTIVITY),
         )
 
-        state.fileProgress?.takeIf { state.activity == StudioActivity.TRANSCRIBING_FILE }?.let { percent ->
-            // #409: the file transcription's progress; its segments appear below as soon as each is final.
-            LinearProgressIndicator(
-                progress = { percent / PERCENT_FULL },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$percent % transcribed" }
-                    .testTag(WhisperStudioTags.FILE_PROGRESS),
-            )
-        }
+        FileProgress(state)
 
         Waveform(state.levels)
 
@@ -534,5 +527,16 @@ private fun DecodingControls(state: WhisperStudioState, onBeamSearchChange: (Boo
     }
 }
 
-/** A [WhisperStudioState.fileProgress] of 100 %, as the fraction 1. */
-private const val PERCENT_FULL = 100f
+/** The file transcription's progress (#409), while one runs; its segments appear as soon as each is final. */
+@Composable
+private fun FileProgress(state: WhisperStudioState) {
+    val percent = state.fileProgress?.takeIf { state.activity == StudioActivity.TRANSCRIBING_FILE } ?: return
+    LinearProgressIndicator(
+        progress = { percent / PERCENT },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$percent % transcribed" }
+            .testTag(WhisperStudioTags.FILE_PROGRESS),
+    )
+}
+
+/** [WhisperStudioState.fileProgress] of a finished transcription: divides it to the indicator's fraction. */
+private const val PERCENT = 100f
