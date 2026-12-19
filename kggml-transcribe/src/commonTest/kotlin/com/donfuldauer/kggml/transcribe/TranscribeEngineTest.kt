@@ -196,4 +196,73 @@ class TranscribeEngineTest {
         assertTrue(result.segments.isEmpty())
         engine.close()
     }
+
+    @Test
+    fun aMultilingualModelWithoutDetectionReportsNoLanguageUnlessHinted() = runTest {
+        val bridge = FakeTranscribeBridge(languages = listOf("en", "es"))
+        val engine = openTestEngine(bridge)
+        assertTrue(engine.isMultilingual)
+        val audio = FakeTranscribeBridge.tone(1.0)
+        assertNull(engine.transcribe(audio).language)
+        assertEquals("es", engine.transcribe(audio, options = SpeechOptions(language = "es")).language)
+        assertFailsWith<InvalidInputException> { engine.transcribe(audio, options = SpeechOptions(language = "fr")) }
+        engine.close()
+    }
+
+    @Test
+    fun aModelWithoutDeclaredLanguagesTakesAnyHint() = runTest {
+        val bridge = FakeTranscribeBridge(languages = emptyList())
+        val engine = openTestEngine(bridge)
+        assertFalse(engine.isMultilingual)
+        val result = engine.transcribe(FakeTranscribeBridge.tone(1.0), options = SpeechOptions(language = "xx"))
+        assertEquals("xx", result.language)
+        assertEquals("xx", bridge.runs.items.last().second)
+        engine.close()
+    }
+
+    @Test
+    fun anUnknownNativeBackendNameKeepsTheRequestedBackend() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge(reportedBackend = "cuda"))
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        engine.close()
+    }
+
+    @Test
+    fun aLanguageWithoutTextIsEmpty() = runTest {
+        val fake = FakeTranscribeBridge()
+        val bridge = object : NativeTranscribeBridge by fake {
+            override fun language(context: Long, index: Int): RawTextResult = RawTextResult(TranscribeStatus.OK)
+        }
+        val engine = openTestEngine(bridge)
+        assertEquals(listOf(""), engine.supportedLanguages)
+        engine.close()
+    }
+
+    @Test
+    fun nativeInfoSkipsEmptyFamilies() {
+        val bridge = object : NativeTranscribeBridge by FakeTranscribeBridge() {
+            override fun families(): String = "moonshine_streaming,, "
+        }
+        assertEquals(listOf("moonshine_streaming"), TranscribeEngine.nativeInfo(bridge).families)
+    }
+
+    @Test
+    fun stereoAudioAtTheModelRateIsDownmixed() = runTest {
+        val bridge = FakeTranscribeBridge()
+        val engine = openTestEngine(bridge)
+        val result = engine.transcribe(FakeTranscribeBridge.tone(1.0, channels = 2), sampleRate = 16_000, channels = 2)
+        assertEquals(16_000, bridge.runs.items.single().first)
+        assertEquals(1_000, result.audioDurationMs)
+        engine.close()
+    }
+
+    @Test
+    fun audioTheConverterCannotSizeIsAnInputError() = runTest {
+        val bridge = object : NativeTranscribeBridge by FakeTranscribeBridge() {
+            override fun pcmResampledLength(frames: Long, sampleRate: Int): Long = -1L
+        }
+        val engine = openTestEngine(bridge)
+        assertFailsWith<InvalidInputException> { engine.transcribe(FakeTranscribeBridge.tone(1.0, rate = 44_100), sampleRate = 44_100) }
+        engine.close()
+    }
 }

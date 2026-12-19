@@ -9,6 +9,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -102,5 +103,32 @@ class JvmNativeTranscribeTest : NativeTranscribeContract() {
         assertEquals(-1L, KggmlTranscribeJni.nativePcmResampledLength(-1, 48_000))
         assertEquals(16_000L, KggmlTranscribeJni.nativePcmResampledLength(48_000, 48_000))
         assertEquals(invalid, KggmlTranscribeJni.nativeStreamFeed(0, FloatArray(4), 2, 4, IntArray(1)))
+    }
+
+    @Test
+    fun theJniBridgeReturnsNoValuesForAFailedCall() {
+        val bridge = JniTranscribeBridge(jvmTranscribeLoader::load)
+        val invalid = TranscribeStatus.INVALID_ARGUMENT
+        val noContext = 0L
+        assertEquals(RawHandleResult(invalid, 0L), bridge.init(RawContextParams("", TranscribeBackendKind.CPU, 1, false)))
+        assertEquals(invalid, bridge.modelInfo(noContext).status)
+        val language = bridge.language(noContext, 0)
+        assertEquals(invalid, language.status)
+        assertNull(language.text)
+        assertEquals(invalid, bridge.result(noContext).status)
+        assertEquals(invalid, bridge.segment(noContext, 0).status)
+        assertEquals(invalid, bridge.streamText(noContext).status)
+        assertEquals(RawFeedResult(invalid, false), bridge.streamFeed(noContext, FloatArray(4), 0, 4))
+        assertEquals(invalid, bridge.run(noContext, FloatArray(4), 4, null))
+        assertEquals(invalid, bridge.streamBegin(noContext, "en", 0))
+        assertEquals(invalid, bridge.streamFinalize(noContext))
+        assertEquals(invalid, bridge.streamReset(noContext))
+        val resampler = bridge.resamplerCreate(0, 1)
+        assertTrue(resampler.status != TranscribeStatus.OK && resampler.handle == 0L, "$resampler")
+        val converted = bridge.pcmConvert(FloatArray(4), 4, 0, 16_000, FloatArray(4))
+        assertTrue(converted.status != TranscribeStatus.OK && converted.value == 0, "$converted")
+        assertTrue(bridge.statusName(invalid).isNotEmpty())
+        assertTrue(bridge.lastError().isNotEmpty(), "the failed call left a diagnostic")
+        assertTrue(bridge.families().contains("moonshine_streaming"), bridge.families())
     }
 }

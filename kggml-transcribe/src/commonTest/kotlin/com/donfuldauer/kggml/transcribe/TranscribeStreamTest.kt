@@ -295,4 +295,35 @@ class TranscribeStreamTest {
         awaitCondition { bridge.live.isEmpty() && bridge.liveResamplers.isEmpty() }
         assertEquals(1, bridge.resets.items.size, "the unfinished native stream is abandoned")
     }
+
+    @Test
+    fun emptyChunksAreSkipped() = runTest {
+        val bridge = FakeTranscribeBridge()
+        val engine = openTestEngine(bridge)
+        val audio = FakeTranscribeBridge.tone(1.0)
+        val events = engine.transcribeStream(
+            flow {
+                emit(FloatArray(0))
+                emit(audio)
+                emit(FloatArray(0))
+            },
+        ).toList()
+        assertEquals(TranscriptionEvent.Completed(committed(events).size, 1_000), events.last())
+        engine.close()
+    }
+
+    @Test
+    fun aBlankTurnOfAModelThatDoesNotStreamCommitsNothing() = runTest {
+        val bridge = FakeTranscribeBridge(streaming = false, runText = { " " })
+        val engine = openTestEngine(bridge)
+        val audio = FakeTranscribeBridge.tone(1.0) + FakeTranscribeBridge.silence(1.0)
+        val events = engine.transcribeStream(
+            chunks(audio, 1_600),
+            options = SpeechStreamOptions(vad = SpeechVadConfig()),
+        ).toList()
+        assertTrue(bridge.runs.items.isNotEmpty())
+        assertTrue(committed(events).isEmpty(), events.toString())
+        assertEquals(TranscriptionEvent.Completed(0, 2_000), events.last())
+        engine.close()
+    }
 }
