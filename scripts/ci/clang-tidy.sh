@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs clang-tidy (root .clang-tidy, warnings are errors) on the first-party C/C++ of every native module (issue #139):
-# the tracked kggml-*/native/src/*.cpp and kggml-*/native/jni/*.cpp files, never the vendored third_party/ sources
-# or tests/. Each file is analysed with the compile flags of its module's host build (compile_commands.json, #137);
-# a missing host build is built first with --skip-ctest. Fails on any finding, and on a first-party source that is not
-# in its module's compilation database (so a new file cannot silently escape the check).
+# the tracked kggml-*/native/src/*.cpp and kggml-*/native/jni/*.cpp files, never the vendored third_party/ sources,
+# tests/ or the data-only translation units (DATA_ONLY_RE below, #484). Each file is analysed with the compile flags of
+# its module's host build (compile_commands.json, #137); a missing host build is built first with --skip-ctest. Fails
+# on any finding, and on a first-party source that is not in its module's compilation database (so a new file cannot
+# silently escape the check).
 # Shared by CI (.github/workflows/ci.yml, Linux job) and ./scripts/ci-local.sh (step `native`).
 #
 # Usage: scripts/ci/clang-tidy.sh [<module> ...]   (default: every module with first-party sources; e.g. kggml-whisper)
@@ -49,6 +50,13 @@ if [[ ${#modules[@]} -eq 0 ]]; then
   )
 fi
 
+# Data-only translation units (#484), left out like third_party/: each holds one of stable-diffusion.cpp's generated
+# tokenizer vocabularies (tokenizers/vocab/*.hpp, 10-56 MB of byte-array initializers) behind a single accessor, so
+# there is nothing to analyse, while parsing the arrays took clang-tidy minutes per file and pushed the CI step past
+# its timeout. vocab_registry.cpp, the logic around the embedded CLIP data, stays analysed. Keep logic out of these
+# files; a new data-only file is added here by its exact path.
+DATA_ONLY_RE='^kggml-diffusion/native/src/(vocab_clip_data|vocab_addon/kggml_diffusion_vocab_(t5|umt5|qwen|mistral))\.cpp$'
+
 status=0
 for module in "${modules[@]}"; do
   if ! dir="$(build_dir "${module}")"; then
@@ -56,9 +64,20 @@ for module in "${modules[@]}"; do
     exit 2
   fi
   files=()
-  while IFS= read -r f; do files+=("$f"); done < <(
+  skipped=()
+  while IFS= read -r f; do
+    if [[ "$f" =~ ${DATA_ONLY_RE} ]]; then
+      skipped+=("$f")
+    else
+      files+=("$f")
+    fi
+  done < <(
     git ls-files -- "${module}/native/src/*.cpp" "${module}/native/jni/*.cpp" | grep -v '/third_party/' || true
   )
+  if [[ ${#skipped[@]} -gt 0 ]]; then
+    echo "==> ${module}: skipping ${#skipped[@]} data-only file(s) (no logic to analyse, #484)"
+    printf '  %s\n' "${skipped[@]}"
+  fi
   [[ ${#files[@]} -gt 0 ]] || {
     echo "clang-tidy.sh: ${module}: no first-party sources"
     continue

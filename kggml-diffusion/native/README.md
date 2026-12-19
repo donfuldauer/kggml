@@ -82,13 +82,15 @@ suppressions whenever the pin changes.
 
 Upstream's `src/tokenizers/vocab/vocab.cpp` embeds six tokenizer vocabularies (~20 MB). Kggml compiles
 [`src/vocab_registry.cpp`](src/vocab_registry.cpp) in its place: it implements the same `vocab.h` functions, embeds
-only the CLIP merges (every SD 1.x / 2.x / XL model) and serves T5, UMT5, Qwen2 and Mistral from a registry. Their data
+only the CLIP merges (every SD 1.x / 2.x / XL model; the data in the data-only
+[`src/vocab_clip_data.cpp`](src/vocab_clip_data.cpp)) and serves T5, UMT5, Qwen2 and Mistral from a registry. Their data
 is built here too, as four data-only libraries `libkggml_diffusion_vocab_{t5,umt5,qwen,mistral}`
 ([`src/vocab_addon/`](src/vocab_addon)), each upstream's generated header plus one accessor
 ([`include/kggml_diffusion_vocab_addons.h`](include/kggml_diffusion_vocab_addons.h)), linking nothing, and a
 `libkggml_diffusion_vocab_<name>_jni` returning the data's address to the Kotlin add-on
 (`:kggml-diffusion-tokenizer-<name>`), which registers it with `kggml_diffusion_register_vocab()`
-([`include/kggml_diffusion_vocab.h`](include/kggml_diffusion_vocab.h)).
+([`include/kggml_diffusion_vocab.h`](include/kggml_diffusion_vocab.h)). `scripts/ci/clang-tidy.sh` leaves the data-only
+files out (#484): they hold no logic, and parsing their 10-56 MB byte arrays took minutes per file.
 
 A model whose conditioner needs a vocabulary that is not registered throws `VocabularyMissing` from the tokenizer
 constructor inside `new_sd_ctx()`; `kggml_diffusion_context_create()` returns `KGGML_STATUS_MODEL_LOAD_FAILED` with a
