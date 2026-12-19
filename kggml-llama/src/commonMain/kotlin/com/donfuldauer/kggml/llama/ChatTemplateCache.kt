@@ -35,7 +35,16 @@ internal class ChatRenderRequest(
 }
 
 /** A conversation rendered by its chat template, with every media item of the conversation in order. */
-internal class RenderedChat(val text: String, val media: List<LlamaMedia>)
+internal class RenderedChat(
+    val text: String,
+    val media: List<LlamaMedia>,
+    /** The sampler constraints of a rendering with tools (#408: the add-on's tool-call grammar and stop strings). */
+    val constraints: ToolConstraints? = null,
+) {
+    /** This rendering with [constraints] (unchanged when `null`). */
+    fun withConstraints(constraints: ToolConstraints?): RenderedChat =
+        if (constraints == null) this else RenderedChat(text, media, constraints)
+}
 
 /** The agent add-on's parsed templates of one [ChatTemplate] ([ChatTemplateCache]'s second set of slots). */
 private class AgentTemplates(val key: ChatTemplate, val handle: Long)
@@ -67,12 +76,13 @@ internal class ChatTemplateCache {
      * and the media are listed in the order their placeholders appear in the rendered text, which then carries the
      * media marker again.
      *
-     * @throws InvalidInputException for invalid messages, template failures, and a template that drops or repeats an
-     *   media item's marker.
+     * @throws InvalidInputException for invalid messages, template failures, a template that drops or repeats an
+     *   media item's marker, and tool calling (#408) without a parsed rendering or with invalid tools.
      */
     fun render(bridge: NativeLlamaBridge, model: Long, modelHasTemplate: Boolean, request: ChatRenderRequest): RenderedChat {
         val messages = request.messages
         chatRuleViolation(messages, request.requireUserLast)?.let { throw InvalidInputException(it) }
+        val toolsJson = ChatTools.json(messages, request.chatOptions, request.parse)
         val marker = bridge.mtmdDefaultMarker()
         val options = request.chatOptions
         val contents = messages.mapIndexed { index, message -> contentWithMarkers(message, index, marker) }
@@ -92,16 +102,19 @@ internal class ChatTemplateCache {
             },
             variablesJson = options.templateVariablesJson?.encodeToByteArray(),
         )
-        val text = if (request.parse && options.template !is ChatTemplate.Builtin) {
-            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw)
+        val parsed = if (request.parse && options.template !is ChatTemplate.Builtin) {
+            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw.toAgentRequest(toolsJson))
         } else {
+            null
+        }
+        val text = parsed?.text ?: run {
             discardSession(bridge) // a builtin format is not parsed: no session
             val template = handle(bridge, model, modelHasTemplate, options.template)
             val result = bridge.chatTemplateApply(template, raw)
             bridge.check(result.status, "kggml_llama_chat_template_apply")
             result.bytes.decodeToString()
         }
-        return placeholders?.restore(text, media, marker) ?: RenderedChat(text, media)
+        return (placeholders?.restore(text, media, marker) ?: RenderedChat(text, media)).withConstraints(parsed?.constraints)
     }
 
     /**
@@ -131,24 +144,31 @@ internal class ChatTemplateCache {
         modelHandle = 0L
     }
 
-    /** Renders [raw] with the agent add-on's templates for [template]; the session becomes the pending one. */
+    /**
+     * Renders [request] with the agent add-on's templates for [template]; the session becomes the pending one. With
+     * [LlamaAgentRequest.toolsJson] (#408) the rendering carries the session's sampler constraints. Its media are not set.
+     */
     private fun renderWithAgent(
         bridge: NativeLlamaBridge,
         model: Long,
         modelHasTemplate: Boolean,
         template: ChatTemplate,
-        raw: RawChatRequest,
-    ): String {
+        request: LlamaAgentRequest,
+    ): RenderedChat {
         val agent = bridge.requireAgent()
         val templates = agentHandle(bridge, agent, model, modelHasTemplate, template)
-        val request = LlamaAgentRequest(raw.roles, raw.contents, raw.reasonings, raw.generation, raw.enableThinking, raw.variablesJson)
         val created = agent.sessionInit(templates, request)
         bridge.check(created.status, "kggml_llama_agent_session_init")
         discardSession(bridge)
         pendingSession = created.handle
         val prompt = agent.sessionPrompt(created.handle)
             ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_prompt")
-        return prompt.decodeToString()
+        val constraints = request.toolsJson?.let {
+            val json = agent.sessionJson(created.handle, LlamaAgentBridge.JSON_CONSTRAINTS)
+                ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_json")
+            ChatTools.parseConstraints(json.decodeToString())
+        }
+        return RenderedChat(prompt.decodeToString(), emptyList(), constraints)
     }
 
     /** The agent add-on's templates for [template], created on first use. */
@@ -327,6 +347,7 @@ private fun ChatRole.abiValue(): Int = when (this) {
     ChatRole.SYSTEM -> LlamaChatAbi.ROLE_SYSTEM
     ChatRole.USER -> LlamaChatAbi.ROLE_USER
     ChatRole.ASSISTANT -> LlamaChatAbi.ROLE_ASSISTANT
+    ChatRole.TOOL -> LlamaAgentBridge.ROLE_TOOL // only rendered by the agent add-on (ChatTools.NEEDS_PARSING)
 }
 
 /** The model's `tokenizer.chat_template`, or `null` if its GGUF has none. */
@@ -335,3 +356,9 @@ internal fun NativeLlamaBridge.modelChatTemplateOrNull(model: Long, backend: Com
     check(result.status, "kggml_llama_model_chat_template", backend)
     return result.value.takeIf { result.present }
 }
+
+/** This conversation for the agent add-on, with the tools object [toolsJson] (#408) or none. */
+private fun RawChatRequest.toAgentRequest(toolsJson: String?): LlamaAgentRequest =
+    LlamaAgentRequest(roles, contents, reasonings, generation, enableThinking, variablesJson).apply {
+        this.toolsJson = toolsJson?.encodeToByteArray()
+    }

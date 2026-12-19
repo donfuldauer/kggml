@@ -10,11 +10,13 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatReply
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.llama.LlamaImage
+import com.donfuldauer.kggml.llama.ToolCall
 import kotlin.math.sqrt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -78,6 +80,8 @@ class FakeChatModel(
     override var supportsAudio: Boolean = false,
     /** A reasoning model's thinking, streamed by [chatEvents] before the [chat] reply; `null` for none (#407). */
     var thinking: String? = null,
+    /** Replies of tool calls (#408), one per chat with `ChatOptions.tools`, before the [chat] replies. */
+    val toolReplies: ArrayDeque<List<ToolCall>> = ArrayDeque(),
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
     val formatCalls = mutableListOf<ChatCall>()
@@ -110,6 +114,15 @@ class FakeChatModel(
 
     @OptIn(ExperimentalKggmlApi::class)
     override fun chatEvents(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<ChatEvent> {
+        if (chatOptions.tools.isNotEmpty() && toolReplies.isNotEmpty()) {
+            calls += ChatCall(messages, options, chatOptions)
+            val toolCalls = toolReplies.removeFirst()
+            return flow {
+                toolCalls.forEachIndexed { i, call -> emit(ChatEvent.ToolCallParsed(i, call)) }
+                val message = ChatMessage.assistant("", toolCalls = toolCalls)
+                emit(ChatEvent.Completed(ChatReply(message, StopReason.END_OF_GENERATION, toolCalls.size)))
+            }
+        }
         val answer = super.chatEvents(messages, options, chatOptions)
         val reasoning = thinking ?: return answer
         return flow {

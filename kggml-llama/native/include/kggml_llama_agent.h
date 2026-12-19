@@ -93,6 +93,16 @@ KGGML_LLAMA_AGENT_API void kggml_llama_agent_templates_free(kggml_llama_agent_te
 /** A rendered conversation (common_chat_session) and the incremental parser of the reply generated after it. */
 typedef struct kggml_llama_agent_session kggml_llama_agent_session;
 
+/**
+ * The role of a tool result (#408) in kggml_llama_agent_session_init() messages, next to KGGML_LLAMA_CHAT_ROLE_SYSTEM /
+ * _USER / _ASSISTANT (kggml_llama.h): the result of a tool call, answering the call named by its "tool_call_id"
+ * (`tools_json` "messages"). Only the agent add-on renders it.
+ */
+#define KGGML_LLAMA_AGENT_ROLE_TOOL 3
+
+/** Largest `tools_json_len` of kggml_llama_agent_session_init() (#408): 1 MiB. */
+#define KGGML_LLAMA_AGENT_MAX_TOOLS_JSON 1048576
+
 /** kggml_llama_agent_session_delta() / _message() parts. */
 #define KGGML_LLAMA_AGENT_REASONING 0 /* the reasoning (reasoning_content) */
 #define KGGML_LLAMA_AGENT_CONTENT   1 /* the answer (content)              */
@@ -109,14 +119,33 @@ typedef struct kggml_llama_agent_session kggml_llama_agent_session;
  * A template whose reply format cannot be analysed is rendered as it is, and its reply parsed as content only.
  * `*out_prompt_length` receives the prompt's size in bytes; read it with kggml_llama_agent_session_prompt(). Tokenize
  * it with add_special = 1 and parse_special = 1 (one leading BOS text is already removed when the vocabulary adds BOS).
+ *
+ * Tool calling (#408): `tools_json` (may be NULL; `tools_json_len` bytes, at most KGGML_LLAMA_AGENT_MAX_TOOLS_JSON) is a
+ * JSON object with the optional members
+ *   "tools": the tools in OpenAI's format, [{"type": "function", "function": {"name", "description", "parameters"}}];
+ *   "tool_choice": "auto" (the default), "none", "required", or {"type": "function", "function": {"name": ...}} (that
+ *     tool must be called);
+ *   "parallel_tool_calls": whether the reply may hold more than one call (default false);
+ *   "messages": one object per message (`n_messages` entries) with the message's optional tool data: "tool_calls"
+ *     (an assistant message's calls, [{"id", "name", "arguments"}] with the arguments as JSON text), "tool_call_id"
+ *     and "name" (a KGGML_LLAMA_AGENT_ROLE_TOOL message: the call it answers and the tool's name).
+ * The tools are rendered as the template describes them, and the reply's tool calls are parsed
+ * (kggml_llama_agent_session_tool_call_count(), kggml_llama_agent_session_json()). The constraint that keeps their
+ * arguments valid for the schemas is a grammar for the engine's sampler (KGGML_LLAMA_AGENT_JSON_CONSTRAINTS), lazy
+ * (applying from the format's tool-call marker on) with "auto". The tools JSON is part of the rendering's execution
+ * budget.
+ *
  * INVALID_ARGUMENT: an invalid role, a NULL text with a non-zero length, `generation` or `enable_thinking` out of
  * range, CONTINUE without a final assistant message, JSON that does not parse or is not an object, a template error
- * or one over the execution budget, with the message.
+ * or one over the execution budget, `tools_json` over its limit or with a member of the wrong type, a "messages" array
+ * of another length, an unknown tool name in "tool_choice", a schema llama.cpp cannot turn into a grammar, with the
+ * message.
  */
 KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
     const kggml_llama_agent_templates * templates, const kggml_llama_chat_message * messages, int32_t n_messages,
     int32_t generation, int32_t enable_thinking, const char * variables_json, size_t variables_json_len,
-    kggml_llama_agent_session ** out_session, size_t * out_prompt_length);
+    const char * tools_json, size_t tools_json_len, kggml_llama_agent_session ** out_session,
+    size_t * out_prompt_length);
 
 /** Frees a session. NULL is a no-op. */
 KGGML_LLAMA_AGENT_API void kggml_llama_agent_session_free(kggml_llama_agent_session * session);
@@ -159,6 +188,35 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_delta(const kggml_l
 KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_message(const kggml_llama_agent_session * session,
                                                                      int32_t part, char * buffer, size_t capacity,
                                                                      size_t * out_length);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Tool calls (#408)                                                                                       */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * `*out_count` = the number of complete tool calls parsed from the reply so far: while generating, every call but the
+ * last one (a call is complete once the next one starts), after the final feed all of them (but a last call the final
+ * parse could not complete). It never decreases.
+ */
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_tool_call_count(const kggml_llama_agent_session * session,
+                                                                             int32_t * out_count);
+
+/** kggml_llama_agent_session_json() documents. */
+#define KGGML_LLAMA_AGENT_JSON_TOOL_CALLS  0 /* the complete tool calls: [{"id", "name", "arguments"}]        */
+#define KGGML_LLAMA_AGENT_JSON_CONSTRAINTS 1 /* the sampler settings of the reply (below)                     */
+
+/**
+ * Copies a JSON document of the session (UTF-8). KGGML_LLAMA_AGENT_JSON_TOOL_CALLS: the complete tool calls
+ * (kggml_llama_agent_session_tool_call_count()), each with its "id" ("" when the format has none), "name" and
+ * "arguments" (JSON text). KGGML_LLAMA_AGENT_JSON_CONSTRAINTS: {"grammar": GBNF text ("" for none), "lazy": whether it
+ * applies only from a trigger on, "trigger_patterns": [regex], "trigger_tokens": [token], "prefill": [token] (the
+ * generation prompt's tokens a non-lazy grammar starts with), "stops": [text that ends the reply]}; the fields of
+ * kggml_llama_sampler_params of the same names (kggml_llama.h) and extra stop sequences. BUFFER_TOO_SMALL protocol on
+ * `out_length`; INVALID_ARGUMENT for another `what`.
+ */
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_json(const kggml_llama_agent_session * session,
+                                                                  int32_t what, char * buffer, size_t capacity,
+                                                                  size_t * out_length);
 
 #ifdef __cplusplus
 }

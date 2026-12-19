@@ -22,6 +22,13 @@ public enum class ChatRole {
      * (prefill, #407): the model goes on with its text instead of answering it.
      */
     ASSISTANT,
+
+    /**
+     * The result of a tool call (#408, [ChatMessage.tool]): what the app's tool returned for the
+     * [ChatMessage.toolCallId] of an earlier ASSISTANT message's [ChatMessage.toolCalls]. Rendered by the agent add-on
+     * only ([LlamaEngine.chatEvents] with [ChatReasoning.PARSE] / [ChatReasoning.HIDE]).
+     */
+    TOOL,
 }
 
 /**
@@ -41,7 +48,13 @@ public enum class ChatRole {
  *   [LlamaEngine.chatEvents] returns it (#407); `null` for none. Passed back in the history, it reaches the chat
  *   template as the message's `reasoning_content`, which reasoning models' templates render or drop as they were
  *   trained to (many keep only the reasoning of turns after the last user message).
- * @throws IllegalArgumentException if a non-USER message carries media, or a non-ASSISTANT message has [reasoning].
+ * @property toolCalls the tool calls of an ASSISTANT message (#408), as [LlamaEngine.chatEvents] returns them with
+ *   [ChatOptions.tools]; passed back in the history so the template renders them in the model's format before the
+ *   [ChatRole.TOOL] results that answer them.
+ * @property toolCallId the [ToolCall.id] a [ChatRole.TOOL] message answers (#408, [ChatMessage.tool]); required on
+ *   TOOL messages and `null` on every other.
+ * @throws IllegalArgumentException if a non-USER message carries media, a non-ASSISTANT message has [reasoning] or
+ *   [toolCalls], or [toolCallId] is missing (or blank) on a TOOL message or set on another.
  */
 @ExperimentalKggmlApi
 public data class ChatMessage(
@@ -49,10 +62,15 @@ public data class ChatMessage(
     val content: String,
     val media: List<LlamaMedia> = emptyList(),
     @IntroducedAt("0.6.0") val reasoning: String? = null,
+    @IntroducedAt("0.6.0") val toolCalls: List<ToolCall> = emptyList(),
+    @IntroducedAt("0.6.0") val toolCallId: String? = null,
 ) {
     init {
         require(media.isEmpty() || role == ChatRole.USER) { "only USER messages can carry media, was $role" }
         require(reasoning == null || role == ChatRole.ASSISTANT) { "only ASSISTANT messages can have reasoning, was $role" }
+        require(toolCalls.isEmpty() || role == ChatRole.ASSISTANT) { "only ASSISTANT messages can have tool calls, was $role" }
+        require((toolCallId != null) == (role == ChatRole.TOOL)) { "TOOL messages, and only they, need a toolCallId, was $role" }
+        require(toolCallId == null || toolCallId.isNotBlank()) { "toolCallId must not be blank" }
     }
 
     /** Factory functions of [ChatMessage]. */
@@ -64,10 +82,113 @@ public data class ChatMessage(
         public fun user(content: String, media: List<LlamaMedia> = emptyList()): ChatMessage =
             ChatMessage(ChatRole.USER, content, media.toList())
 
-        /** A [ChatRole.ASSISTANT] message, optionally with its [reasoning] ([ChatMessage.reasoning]). */
-        public fun assistant(content: String, @IntroducedAt("0.6.0") reasoning: String? = null): ChatMessage =
-            ChatMessage(ChatRole.ASSISTANT, content, reasoning = reasoning)
+        /**
+         * A [ChatRole.ASSISTANT] message, optionally with its [reasoning] ([ChatMessage.reasoning]) and the
+         * [toolCalls] it made ([ChatMessage.toolCalls], #408; the list is copied into the message).
+         */
+        public fun assistant(
+            content: String,
+            @IntroducedAt("0.6.0") reasoning: String? = null,
+            @IntroducedAt("0.6.0") toolCalls: List<ToolCall> = emptyList(),
+        ): ChatMessage = ChatMessage(ChatRole.ASSISTANT, content, reasoning = reasoning, toolCalls = toolCalls.toList())
+
+        /**
+         * A [ChatRole.TOOL] message (#408): [content], the result of the tool call with id [callId] ([ToolCall.id] of
+         * the preceding ASSISTANT message's [ChatMessage.toolCalls]).
+         */
+        public fun tool(callId: String, content: String): ChatMessage = ChatMessage(ChatRole.TOOL, content, toolCallId = callId)
     }
+}
+
+/**
+ * A tool call the model made (#408): the [name] of one of [ChatOptions.tools] and its arguments, as parsed from the
+ * reply by llama.cpp's chat parser for the model's format. Returned in [ChatMessage.toolCalls] of a [ChatReply] (and
+ * streamed as [ChatEvent.ToolCallParsed]); the app runs the tool and sends the result back as [ChatMessage.tool] with
+ * this [id], after the ASSISTANT message carrying the call.
+ *
+ * Experimental: tool calling (#408) is new and may still change.
+ *
+ * @property id the call's id: the model's own when its format has ids (Mistral), otherwise one the engine made up
+ *   (`call_` and random letters), unique within the reply.
+ * @property name the tool's name.
+ * @property argumentsJson the arguments as JSON text, normally an object matching the tool's
+ *   [ChatTool.parametersJsonSchema] (generation is constrained to it once the model starts the call).
+ * @throws IllegalArgumentException if [name] is blank.
+ */
+@ExperimentalKggmlApi
+public data class ToolCall(val id: String, val name: String, val argumentsJson: String) {
+    init {
+        require(name.isNotBlank()) { "a tool call needs a name" }
+    }
+}
+
+/**
+ * A tool the model may call (#408), described to it by the chat template: its [name], what it does ([description]) and
+ * the JSON Schema of its arguments ([parametersJsonSchema]). Passed in [ChatOptions.tools].
+ *
+ * Experimental: tool calling (#408) is new and may still change.
+ *
+ * @property name the name the model calls it by: 1 to 64 letters, digits, `_` or `-`.
+ * @property description what the tool does and when to use it, for the model.
+ * @property parametersJsonSchema a JSON Schema object for the arguments, e.g.
+ *   `{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`; the default takes no arguments.
+ *   Checked when a chat uses it: one that is not a JSON object, is longer than [MAX_SCHEMA_LENGTH] characters, or
+ *   cannot be turned into a grammar is reported as [com.donfuldauer.kggml.core.InvalidInputException].
+ * @throws IllegalArgumentException if [name] is not 1 to 64 ASCII letters, digits, `_` or `-`.
+ */
+@ExperimentalKggmlApi
+public data class ChatTool(
+    val name: String,
+    val description: String,
+    val parametersJsonSchema: String = NO_PARAMETERS,
+) {
+    init {
+        require(
+            name.length in 1..MAX_NAME_LENGTH && name.all {
+                it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-'
+            },
+        ) {
+            "a tool name must be 1 to $MAX_NAME_LENGTH ASCII letters, digits, '_' or '-', was \"$name\""
+        }
+    }
+
+    /** Constants of [ChatTool]. */
+    public companion object {
+        /** The schema of a tool without arguments: `{"type":"object","properties":{}}`. */
+        public const val NO_PARAMETERS: String = """{"type":"object","properties":{}}"""
+
+        /** Longest [parametersJsonSchema], in characters: schemas are compiled into a grammar, so they are bounded. */
+        public const val MAX_SCHEMA_LENGTH: Int = 32 * 1024
+
+        /** Most tools per chat ([ChatOptions.tools]). */
+        public const val MAX_TOOLS: Int = 128
+
+        private const val MAX_NAME_LENGTH = 64
+    }
+}
+
+/**
+ * Whether and which tool the model must call (#408, [ChatOptions.toolChoice]), as OpenAI's `tool_choice`.
+ *
+ * Experimental: tool calling (#408) is new and may still change.
+ */
+@ExperimentalKggmlApi
+public sealed interface ToolChoice {
+    /** The model answers in prose or calls tools, as it decides (the default). */
+    public data object Auto : ToolChoice
+
+    /** The tools are described to the model, but it must not call any. */
+    public data object None : ToolChoice
+
+    /** The model must call at least one tool: generation is constrained to tool calls from the first token on. */
+    public data object Required : ToolChoice
+
+    /**
+     * The model must call the tool [name] (one of [ChatOptions.tools]).
+     *
+     * @property name the tool's name.
+     */
+    public data class Named(val name: String) : ToolChoice
 }
 
 /**
@@ -146,6 +267,11 @@ public sealed interface ChatTemplate {
  * @property reasoning how [LlamaEngine.chatEvents] and [LlamaEngine.chatReply] treat a reasoning model's chain of
  *   thought (#407; [ChatReasoning]). [LlamaEngine.chat], [LlamaEngine.chatText] and [LlamaEngine.formatChat] ignore it
  *   and always work as [ChatReasoning.RAW].
+ * @property tools the tools the model may call (#408; at most [ChatTool.MAX_TOOLS], unique names). Tool calling needs
+ *   [LlamaEngine.chatEvents] / [LlamaEngine.chatReply] with [ChatReasoning.PARSE] or [ChatReasoning.HIDE] and the agent
+ *   add-on; see [LlamaEngine.chatEvents].
+ * @property toolChoice whether and which tool the model must call ([ToolChoice]); ignored without [tools].
+ * @property parallelToolCalls whether one reply may hold several tool calls (when the model's format allows it).
  * @throws IllegalArgumentException if [templateVariablesJson] is blank.
  */
 @ExperimentalKggmlApi
@@ -155,6 +281,9 @@ public data class ChatOptions(
     val templateVariablesJson: String? = null,
     val contextShift: ContextShift? = null,
     @IntroducedAt("0.6.0") val reasoning: ChatReasoning = ChatReasoning.PARSE,
+    @IntroducedAt("0.6.0") val tools: List<ChatTool> = emptyList(),
+    @IntroducedAt("0.6.0") val toolChoice: ToolChoice = ToolChoice.Auto,
+    @IntroducedAt("0.6.0") val parallelToolCalls: Boolean = false,
 ) {
     init {
         require(templateVariablesJson == null || templateVariablesJson.isNotBlank()) {
@@ -205,8 +334,8 @@ public enum class ChatReasoning {
  * Experimental: the chat API (#289) is new and may still change.
  *
  * @property message the reply as an ASSISTANT message: [ChatMessage.content] the answer, [ChatMessage.reasoning] the
- *   reasoning ([ChatReasoning.PARSE] only; `null` when there was none). A continued message (prefill) is included:
- *   its text starts the content. Append it to the history as it is.
+ *   reasoning ([ChatReasoning.PARSE] only; `null` when there was none), [ChatMessage.toolCalls] the tool calls (#408).
+ *   A continued message (prefill) is included: its text starts the content. Append it to the history as it is.
  * @property stopReason why generation stopped.
  * @property tokenCount the number of tokens generated.
  */
@@ -235,6 +364,15 @@ public sealed interface ChatEvent {
      * @property text the new text, never empty.
      */
     public data class ContentDelta(val text: String) : ChatEvent
+
+    /**
+     * A tool call of the reply was parsed completely (#408): emitted once the model has finished it (when the next call
+     * starts, or the reply ends), in order. [ChatReply]'s [ChatMessage.toolCalls] holds the same calls.
+     *
+     * @property index the call's position in the reply, from 0.
+     * @property call the call, with its final arguments.
+     */
+    public data class ToolCallParsed(val index: Int, val call: ToolCall) : ChatEvent
 
     /**
      * The reply finished. This is the last event.

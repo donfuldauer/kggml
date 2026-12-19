@@ -1,7 +1,8 @@
 # kggml-llama-agent
 
 Optional, experimental add-on of [`kggml-llama`](../kggml-llama/README.md) (#407): llama.cpp's chat layer, the
-renderer and reply parser `llama-server` uses, which separates a reasoning model's chain of thought from its answer.
+renderer and reply parser `llama-server` uses, which separates a reasoning model's chain of thought from its answer
+and parses tool calls (#408).
 It lives in its own native library so that apps which do not parse reasoning do not ship it: 2.34 MB (`arm64-v8a`) to
 2.50 MB (`x86_64`) stripped per Android ABI, about 2.7 MB on Linux x86_64 ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
 
@@ -27,8 +28,10 @@ The returned message holds the reasoning (`reasoning`) and the answer (`content`
 (`ChatEvent.ReasoningDelta` / `ContentDelta`), `ChatOptions.reasoning` (`PARSE`, `HIDE`, `RAW`), the formats that are
 recognized and prefill are documented in
 [`kggml-llama/README.md`, "Reasoning and prefill"](../kggml-llama/README.md#reasoning-and-prefill).
+Tool definitions (`ChatOptions.tools`), the lazy call grammar and `ToolCall`s are documented in
+[`kggml-llama/README.md`, "Tool calling"](../kggml-llama/README.md#tool-calling).
 
-- **Without the add-on**, `chatEvents` / `chatReply` with `ChatReasoning.PARSE` (the default) or `HIDE` fail with an
+- **Without the add-on**, `chatEvents` / `chatReply` with `ChatReasoning.PARSE` (the default) or `HIDE`, or with tools, fail with an
   `InvalidInputException` that names `com.donfuldauer:kggml-llama-agent` and `LlamaAgent.install()`. `RAW`, `chat`,
   `generate` and embeddings never need it.
 - **Versions:** the add-on checks at `install()` that it was built with the loaded `kggml-llama`
