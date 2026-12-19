@@ -1,4 +1,4 @@
-// resampler.hpp - INTERNAL streaming PCM converter (format -> mono float32, any rate -> any rate).
+// resampler.hpp - INTERNAL streaming PCM converter of kggml_pcm.h (format -> mono float32, any rate -> any rate).
 //
 // Rational polyphase resampler: with g = gcd(in_rate, out_rate), L = out_rate / g and M = in_rate / g, output
 // sample n sits at input position n * M / L. Each output is a dot product of the 2H input samples around that
@@ -19,7 +19,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace kggml::whisper {
+namespace kggml::pcm {
 
 enum class SampleFormat : int32_t { F32 = 0, S16 = 1 };
 enum class Quality : int32_t { Linear = 0, Sinc = 1 };
@@ -90,9 +90,4 @@ void s16_to_f32(const int16_t * in, size_t count, float * out) noexcept;
 /// Interleaved float32 -> mono average. `out` may alias `in`.
 void downmix_f32(const float * in, size_t frames, int32_t channels, float * out) noexcept;
 
-/// Minimum-length guard for whisper_full_with_state(): copies `samples` into `scratch` zero-padded to
-/// `min_samples` when shorter and returns the buffer to feed whisper (either `samples` itself or `scratch`).
-const float * pad_to_min_length(const float * samples, size_t n_samples, size_t min_samples,
-                                std::vector<float> & scratch, size_t & out_n);
-
-} // namespace kggml::whisper
+} // namespace kggml::pcm

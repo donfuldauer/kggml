@@ -5,8 +5,8 @@ package com.donfuldauer.kggml.diffusion
  *
  * The native side copies the generated RGB8 pixels into a new `ByteArray` and releases the native image buffer
  * (`kggml_diffusion_image_free`) on every path. Init / mask images are copied into native memory before the call, so
- * nothing is pinned during inference (#218). Progress reaches the [DiffusionProgressListener] on the generating
- * thread.
+ * nothing is pinned during inference (#218). Progress and live previews (#410, each frame copied once into a new
+ * `ByteArray`) reach the [DiffusionProgressListener] on the generating thread.
  *
  * @param loadLibraries loads `kggml_diffusion_jni` and its dependencies; invoked once, before any native call.
  */
@@ -43,6 +43,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
             params.vaeDecodeOnly.toInt(),
             params.weightType,
             params.loraApplyMode,
+            params.taePreviewOnly.toInt(),
         )
         check(ints.size == KggmlDiffusionJni.CONTEXT_PARAM_COUNT) { "context params out of sync with the JNI layer" }
         val out = LongArray(1)
@@ -89,6 +90,9 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[6] = params.vaeTiling.toInt()
         params.initImage?.copyDimensionsInto(ints, INIT_DIMS_OFFSET)
         params.mask?.copyDimensionsInto(ints, MASK_DIMS_OFFSET)
+        ints[PREVIEW_OFFSET] = params.previewMode
+        ints[PREVIEW_OFFSET + 1] = params.previewInterval
+        ints[PREVIEW_OFFSET + 2] = params.previewNoisy.toInt()
         val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength)
         val loraPaths = params.loras.takeIf { it.isNotEmpty() }?.map { it.path.encodeToByteArray() }?.toTypedArray()
         val loraWeights = params.loras.takeIf { it.isNotEmpty() }?.map { it.weight }?.toFloatArray()
@@ -117,6 +121,9 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
         /** Index of the mask's width / height / channels in the generate ints. */
         private const val MASK_DIMS_OFFSET = 10
+
+        /** Index of preview_mode / preview_interval / preview_noisy in the generate ints (#410). */
+        private const val PREVIEW_OFFSET = 13
 
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {

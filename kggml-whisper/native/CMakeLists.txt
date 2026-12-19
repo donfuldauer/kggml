@@ -2,7 +2,7 @@
 #
 # Builds ONE shared library, kggml_whisper (for Apple Kotlin/Native a prelinked static libkggml_whisper.a, issue #285), from the pinned whisper.cpp
 # sources (git submodule third_party/whisper.cpp) plus the Kggml C ABI wrapper (include/kggml_whisper.h):
-# PCM resampler / downmixer, backend toggle (use_gpu), CoreML gate, abort plumbing and FFI error mapping.
+# PCM forwarding to the runtime (kggml_pcm.h), backend toggle (use_gpu), CoreML gate, abort plumbing and FFI error mapping.
 #
 # ggml is NOT built here. The library links the shared ggml of :kggml-runtime dynamically, found through the
 # runtime's CMake package (build tree or install prefix):
@@ -143,7 +143,6 @@ set_property(
 set(KGGML_WHISPER_SOURCES
     src/kggml_whisper.cpp
     src/pcm.cpp
-    src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
     src/weight_alloc.cpp
@@ -234,7 +233,6 @@ endif()
 set(_kggml_own_sources
     src/kggml_whisper.cpp
     src/pcm.cpp
-    src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
     src/weight_alloc.cpp

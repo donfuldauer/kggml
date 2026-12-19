@@ -23,6 +23,7 @@
 #ifndef KGGML_WHISPER_H
 #define KGGML_WHISPER_H
 
+#include "kggml_pcm.h"     /* kggml_pcm_format, kggml_resample_quality */
 #include "kggml_runtime.h" /* kggml_status, kggml_backend_kind */
 
 #include <stddef.h>
@@ -91,15 +92,10 @@ KGGML_WHISPER_API void kggml_whisper_clear_last_error(void);
 /* PCM conversion (16 kHz mono Float32 is the only format whisper.cpp accepts)                             */
 /* ------------------------------------------------------------------------------------------------------ */
 
-typedef enum kggml_pcm_format {
-    KGGML_PCM_F32 = 0, /* interleaved float32, nominal range [-1, 1]                  */
-    KGGML_PCM_S16 = 1  /* interleaved signed 16-bit, normalized as sample / 32768.0f  */
-} kggml_pcm_format;
-
-typedef enum kggml_resample_quality {
-    KGGML_RESAMPLE_LINEAR = 0, /* 2-tap linear interpolation: cheapest, no anti-aliasing filter            */
-    KGGML_RESAMPLE_SINC = 1    /* Kaiser-windowed sinc low-pass (default): band-limited, alias-suppressing */
-} kggml_resample_quality;
+/*
+ * These functions forward to the runtime's PCM converter (kggml_pcm.h, which defines kggml_pcm_format and
+ * kggml_resample_quality); they stay for existing callers, with errors reported through kggml_whisper_last_error().
+ */
 
 /** Converts `count` int16 samples to float32 (sample / 32768.0f, so the range is [-1, 1)). In-place unsafe. */
 KGGML_WHISPER_API kggml_status kggml_whisper_pcm_s16_to_f32(const int16_t * in, size_t count, float * out);
