@@ -63,6 +63,17 @@
 # (and pmid.hpp, which includes it too) with quotes, so the patched copy next to the patched stable-diffusion.cpp wins;
 # pmid.hpp is copied verbatim for the same reason.
 #
+# #410: stable-diffusion.cpp's live-preview hook (sd_set_preview_callback()) and its mode / denoised / noisy settings are
+# process-wide, and its interval is never applied. The patched copy reads them from the generation running on the
+# calling thread instead (src/sd_preview.hpp): prepare_sample_preview_context() takes kggml_sd_preview_callback() /
+# kggml_sd_preview_mode(), each `sd_should_preview_denoised()` / `sd_should_preview_noisy()` test becomes
+# kggml_sd_preview_due(step, ...) (which applies the interval before a preview is computed), and preview_image() opens a
+# kggml_sd_preview_scope so the tiles of a preview's own VAE decode are not reported as progress. Upstream's
+# tae_preview_only also registered the full VAE's tensors a second time under a "vae." prefix instead of the preview
+# TAESD's under "tae.", so every such load failed ("tensor 'vae.…' not in model file"); the patched copy registers the
+# preview TAESD's tensors, and its preview_image() decoded VAE previews with that TAESD too; the patched copy uses the
+# full VAE for them. Without a preview request every result is exactly as before.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -260,6 +271,78 @@ function(_kggml_sd_patch_model_loader content_var)
     )
 endfunction()
 
+# Replaces each of the `expected` occurrences of `old` in `content_var` with `new`; fails on any other count.
+function(
+    _kggml_sd_replace_n
+    content_var
+    old
+    new
+    expected
+    label
+)
+    string(LENGTH "${${content_var}}" _before)
+    string(REPLACE "${old}" "" _without "${${content_var}}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${old}" _old_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_old_length}")
+    if(NOT _count EQUAL expected)
+        message(
+            FATAL_ERROR
+            "kggml stable-diffusion.cpp patch (${label}): found ${_count} times, expected ${expected}; "
+            "stable-diffusion.cpp changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+        )
+    endif()
+    string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
+    set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
+# #410: routes the live-preview hook per thread (src/sd_preview.hpp) and fixes tae_preview_only's tensor registration.
+function(_kggml_sd_patch_previews content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[        return SamplePreviewContext{sd_get_preview_callback(),
+                                    sd_get_preview_callback_data(),
+                                    sd_get_preview_mode()};
+]=]
+[=[        return SamplePreviewContext{kggml_sd_preview_callback(), nullptr, kggml_sd_preview_mode()};  // kggml #410
+]=]
+        "#410 prepare_sample_preview_context"
+    )
+    _kggml_sd_replace_n(_content
+        "if (sd_should_preview_denoised() && preview.callback != nullptr) {"
+        "if (kggml_sd_preview_due(step, false) && preview.callback != nullptr) {  // kggml #410"
+        2
+        "#410 denoised preview test"
+    )
+    _kggml_sd_replace_once(_content
+        "if (sd_should_preview_noisy() && preview.callback != nullptr) {"
+        "if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {  // kggml #410"
+        "#410 noisy preview test"
+    )
+    _kggml_sd_replace_once(_content
+        "                       bool is_noisy) {\n        if (preview_mode == PREVIEW_PROJ) {\n"
+        "                       bool is_noisy) {\n        kggml_sd_preview_scope kggml_preview;  // kggml #410\n        if (preview_mode == PREVIEW_PROJ) {\n"
+        "#410 preview_image scope"
+    )
+    _kggml_sd_replace_once(_content
+        [=[get_param_tensors_p(first_stage_model, vae_mmap, "vae");]=]
+        [=[get_param_tensors_p(preview_vae, vae_mmap, "tae");  // kggml #410: upstream registered the VAE again]=]
+        "#410 tae_preview_only tensors"
+    )
+    _kggml_sd_replace_once(_content
+        "            if (preview_vae) {\n                vae_latents = preview_vae->diffusion_to_vae_latents(latents);\n"
+        "            if (preview_vae && preview_mode == PREVIEW_TAE) {  // kggml #410: VAE previews use the full VAE\n                vae_latents = preview_vae->diffusion_to_vae_latents(latents);\n"
+        "#410 preview decoder selection"
+    )
+    cmake_path(SET _kggml_sd_preview_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_preview.hpp")
+    set(${content_var}
+        "// kggml #410: per-thread live previews (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_preview_header}\"
+${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
 # #291: opens a VAE phase scope at the start of encode_to_vae_latents() and decode_first_stage().
 function(_kggml_sd_patch_phases content_var)
     set(_content "${${content_var}}")
@@ -356,6 +439,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_append_lora_check(_sd)
     _kggml_sd_patch_lora(_kggml_sd_lora_hpp)
     _kggml_sd_patch_phases(_sd)
+    _kggml_sd_patch_previews(_sd)
     _kggml_sd_replace_once(_sd
         "        ggml_log_set(ggml_log_callback_default, nullptr);\n"
         "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"

@@ -8,6 +8,8 @@ import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
 import com.donfuldauer.kggml.diffusion.DiffusionLora
 import com.donfuldauer.kggml.diffusion.DiffusionPhase
+import com.donfuldauer.kggml.diffusion.DiffusionPreview
+import com.donfuldauer.kggml.diffusion.DiffusionPreviewMode
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.models.DiffusionPreset
@@ -43,6 +45,9 @@ data class GenerationProgress(val phase: DiffusionPhase, val step: Int, val tota
             DiffusionPhase.VAE_ENCODE_TILES -> "Encoding VAE tile $step / $totalSteps"
         }
 }
+
+/** A live preview frame ([image], scaled to the requested size) of denoising step [step] of [totalSteps]. */
+data class LivePreview(val image: DiffusionImage, val step: Int, val totalSteps: Int)
 
 /** Progress of the running upscale (`UpscaleEvent.Progress`: one event per finished tile). */
 data class UpscaleProgress(val tile: Int, val totalTiles: Int, val secondsPerTile: Float) {
@@ -97,6 +102,10 @@ data class DiffusionStudioState(
     val dimensionMultiple: Int? = null,
     val activity: DiffusionActivity = DiffusionActivity.IDLE,
     val progress: GenerationProgress? = null,
+    /** Show live previews while denoising (`DiffusionGenerationParams.preview`, latent projection: almost free). */
+    val livePreview: Boolean = true,
+    /** The newest live preview of the running generation (`DiffusionEvent.Preview`), `null` outside one. */
+    val preview: LivePreview? = null,
     /** The installed upscaler model "Upscale" uses (`null`: none installed, the action is hidden). */
     val upscalerPath: String? = null,
     /** The factor of the loaded [upscalerPath] model (`ImageUpscaler.scale`), `null` before it has loaded. */
@@ -228,6 +237,9 @@ class DiffusionStudioController(
     fun setSeedText(text: String) = mutableState.update { it.copy(seedText = text.filter { c -> c.isDigit() }.take(10)) }
     fun setRandomSeed(enabled: Boolean) = mutableState.update { it.copy(randomSeed = enabled) }
 
+    /** Shows (or hides) live previews of the next generations. */
+    fun setLivePreview(enabled: Boolean) = mutableState.update { it.copy(livePreview = enabled) }
+
     /** Image-to-image strength of "Refine", rounded to 0.05 and clamped to `0.05..1`. */
     fun setRefineStrength(strength: Float) = mutableState.update { it.copy(refineStrength = normalizeStrength(strength)) }
 
@@ -269,6 +281,7 @@ class DiffusionStudioController(
             it.copy(
                 activity = DiffusionActivity.LOADING_MODEL,
                 progress = null,
+                preview = null,
                 upscaleProgress = null,
                 error = null,
                 status = null,
@@ -285,12 +298,13 @@ class DiffusionStudioController(
             } catch (t: Throwable) {
                 mutableState.update { it.copy(error = errorPrefix + t.describe()) }
             } finally {
-                mutableState.update { it.copy(activity = DiffusionActivity.IDLE) }
+                mutableState.update { it.copy(activity = DiffusionActivity.IDLE, preview = null) }
             }
         }
     }
 
     /** The request of the current settings, or `null` when nothing can run (an invalid setting is shown as an error). */
+    @OptIn(ExperimentalKggmlApi::class)
     private fun requestOf(current: DiffusionStudioState, refine: Boolean): Request? {
         val allowed = if (refine) current.canRefine else current.canGenerate
         val init = if (refine) current.result?.image else null
@@ -307,6 +321,7 @@ class DiffusionStudioController(
                 cfgScale = current.cfgScale,
                 seed = seed,
                 loras = loraOf(current),
+                preview = livePreviewOf(current),
             )
             Request(params, seed, init, current.refineStrength)
         } catch (e: IllegalArgumentException) {
@@ -314,6 +329,11 @@ class DiffusionStudioController(
             null
         }
     }
+
+    /** Latent-projection previews of every step when [DiffusionStudioState.livePreview] is on (`null`: none). */
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun livePreviewOf(current: DiffusionStudioState): DiffusionPreview? =
+        if (current.livePreview) DiffusionPreview(mode = DiffusionPreviewMode.PROJECTION, everySteps = 1) else null
 
     /** Loads (or reuses) the engine for [current]'s model and configuration and runs [request] on it. */
     private suspend fun run(current: DiffusionStudioState, request: Request) {
@@ -449,10 +469,15 @@ class DiffusionStudioController(
         }
     }
 
+    @OptIn(ExperimentalKggmlApi::class)
     private fun onEvent(event: DiffusionEvent, request: Request) {
         when (event) {
             is DiffusionEvent.Progress -> mutableState.update {
                 it.copy(progress = GenerationProgress(event.phase, event.step, event.totalSteps, event.secondsPerStep))
+            }
+
+            is DiffusionEvent.Preview -> mutableState.update {
+                it.copy(preview = LivePreview(event.image, event.step, event.totalSteps))
             }
 
             is DiffusionEvent.Completed -> {
@@ -460,6 +485,7 @@ class DiffusionStudioController(
                 val seed = request.seed
                 mutableState.update {
                     it.copy(
+                        preview = null,
                         result = GeneratedImage(
                             event.image,
                             seed,

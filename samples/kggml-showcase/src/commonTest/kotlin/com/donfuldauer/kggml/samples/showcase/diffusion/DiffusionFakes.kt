@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
- * Deterministic generator: emits `Progress(0..steps)` then a `width x height` RGB image whose pixels derive from the
+ * Deterministic generator: emits `Progress(0..steps)` (each step preceded by a `Preview` of [fakeImage] with the
+ * step as seed when `params.preview` asks for one) then a `width x height` RGB image whose pixels derive from the
  * seed. With [stepGate] set, every step after the first waits for an element from the channel.
  */
 class FakeImageGenerator(
@@ -70,6 +71,9 @@ class FakeImageGenerator(
             if (step == failAtStep) {
                 emit(DiffusionEvent.Error(failure!!))
                 return@flow
+            }
+            params.preview?.takeIf { step % it.everySteps == 0 }?.let {
+                emit(DiffusionEvent.Preview(step, params.sampleSteps, fakeImage(params.width, params.height, step.toLong())))
             }
             emit(DiffusionEvent.Progress(DiffusionPhase.DENOISING, step, params.sampleSteps, 0.5f))
         }
