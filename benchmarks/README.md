@@ -134,6 +134,7 @@ The JVM benchmark measures this checkout's native code: it loads the Release hos
 ./kggml-whisper/native/scripts/build-host.sh --no-tests
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 ./kggml-diffusion/native/scripts/build-host.sh --no-tests
+./kggml-transcribe/native/scripts/build-host.sh --no-tests
 ./scripts/ci/setup/linux.sh --bench          # Linux only: GNU time (/usr/bin/time); macOS has it
 python3 -I scripts/ci/benchmark.py fetch-models --set ci
 python3 -I scripts/ci/benchmark.py run --set ci
@@ -152,7 +153,7 @@ com.donfuldauer.kggml.benchmarks.BenchmarkMainKt`. `./scripts/ci-local.sh --only
 
 ### Windows
 
-Build the four host natives with the `windows-x64` preset (`build-host.sh` from Git Bash in an MSVC developer
+Build the five host natives (runtime, whisper, llama, diffusion, transcribe) with the `windows-x64` preset (`build-host.sh` from Git Bash in an MSVC developer
 environment; the libraries land in `build/native*/bin`), then run `python -I scripts/ci/benchmark.py run --set ci`.
 Windows has no `/usr/bin/time`, so `peakRssMb` is not measured there; every timing metric is.
 

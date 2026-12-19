@@ -21,6 +21,7 @@ internal suspend fun transcribeStream(microphone: Flow<FloatArray>) {
                 when (event) {
                     is TranscriptionEvent.CommittedSegment -> print(event.text) // final, never revised
                     is TranscriptionEvent.PartialHypothesis -> println("… ${event.text}") // may still change
+                    is TranscriptionEvent.Error -> throw event.exception // the stream ends after it
                     else -> Unit
                 }
             }

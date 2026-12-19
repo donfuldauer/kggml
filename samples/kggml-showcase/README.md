@@ -226,7 +226,8 @@ callback.
   native stream per speech turn (`SpeechStreamOptions(vad = SpeechVadConfig())`): committed text appears while you
   speak, not only after a pause. **Transcribe file** streams the file through the same gate, so a recording longer
   than one Moonshine decode (81.92 s) works and its segments appear as they are decoded. Word timestamps, the fitted encoder window, Silero VAD, beam search and language
-  detection are Whisper features and are ignored (Detect language reports the model's language, English); the iOS
+  detection are Whisper features and are ignored (turning Silero VAD on never reloads a Moonshine model; Detect language
+  says that the model does not detect languages and names the one it transcribes, English); the iOS
   background fallback is Whisper's only.
 
 ## Running

@@ -9,8 +9,10 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.models.isMoonshineFile
 import com.donfuldauer.kggml.transcribe.TranscribeEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 
 /**
  * The Whisper Studio's engine choice (#402): a Moonshine streaming GGUF ([isMoonshineFile]) opens a
@@ -39,8 +41,9 @@ object MoonshineTranscriberFactory : TranscriberFactory {
  * [Transcriber] over `kggml-transcribe`'s [TranscribeEngine] (Moonshine streaming, #402). Live dictation streams into
  * one native stream per speech turn (the energy gate of [SpeechVadConfig]), committing text while the user speaks;
  * Moonshine has no word timestamps, encoder window, Silero VAD, beam search or language detection, so those Whisper
- * Studio options are ignored and [detectLanguage] reports the model's declared language. [reinitialize] opens the
- * model again with [reopen] (the engine has no in-place reload) and then closes the previous engine.
+ * Studio options are ignored ([supportsSileroVad] and [detectsLanguage] are `false`; [detectLanguage] reports the
+ * model's declared language). [reinitialize] opens the model again with [reopen] (the engine has no in-place reload)
+ * and then closes the previous engine.
  */
 @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine and the engine-neutral speech API (#402)
 class MoonshineTranscriber(
@@ -53,6 +56,8 @@ class MoonshineTranscriber(
     override val backendFallbackReason: String? get() = engine.backendFallbackReason
     override val activeDeviceName: String? get() = engine.activeDeviceName
     override val appliedConfig: BackendConfig get() = engine.backendConfig
+    override val supportsSileroVad: Boolean get() = false
+    override val detectsLanguage: Boolean get() = false
 
     override fun stream(
         audio: Flow<FloatArray>,
@@ -105,9 +110,12 @@ class MoonshineTranscriber(
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {
         // Opened first: a backend that fails to load leaves the current engine in place.
         val reopened = reopen(config)
-        engine.closeAndAwait()
+        // Adopted before the old engine is released, and released even if the caller is cancelled meanwhile: neither
+        // engine leaks and this transcriber never points at a closed one.
+        val previous = engine
         engine = reopened
-        return engine.activeBackend
+        withContext(NonCancellable) { previous.closeAndAwait() }
+        return reopened.activeBackend
     }
 
     // No background fallback: kggml-transcribe has no app-lifecycle hook (docs/KNOWN_LIMITATIONS.md).

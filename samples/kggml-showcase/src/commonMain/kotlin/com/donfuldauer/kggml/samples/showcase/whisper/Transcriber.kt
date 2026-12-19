@@ -46,6 +46,15 @@ interface Transcriber : ReleasableEngine {
     /** The Silero VAD model loaded with the Whisper model (`WhisperEngineOptions.vadModelPath`, #302), or `null`. */
     val vadModelPath: String? get() = null
 
+    /** Whether the engine can detect speech with Silero VAD ([vadModelPath]); `false` for Moonshine (#402). */
+    val supportsSileroVad: Boolean get() = true
+
+    /**
+     * Whether [detectLanguage] analyses the audio; `false` when it only reports the model's declared languages
+     * (Moonshine, #402).
+     */
+    val detectsLanguage: Boolean get() = true
+
     /**
      * Streams [audio] (interleaved float PCM in [format]) into transcription events; with [wordTimestamps] the
      * committed segments carry their words, with [fitAudio] every decode encodes a window fitted to its audio
