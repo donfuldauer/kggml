@@ -8,6 +8,8 @@
 # Optional fixture keys for the workflows a push starts: "workflows" {file name: workflow text} (absent: the
 # repository has no .github/workflows, HTTP 404), "files" [changed file], "base" (default main), "message" (head
 # commit message), "mergeable" (default true). A run "<Name>" is the workflow .github/workflows/<name>.yml.
+# "head" (default abc123) and "ref" (default feat/x) are the PR's head commit and branch; "run_status" /
+# "run_conclusion" {run name: value} and "run_started_at" set the runs' own status, conclusion and start time.
 # With NO_GRAPHQL=1 the fake refuses `gh pr view` / `gh pr checks` like a Claude Code cloud session (HTTP 403) and
 # answers the REST fallback instead: pulls/<n>, the head's check runs ("check_runs" in the fixture, plus one
 # github-actions check run per Actions job, marked failed so a script that did not skip them fails the green case)
@@ -38,10 +40,11 @@ if os.path.exists(f + ".rc"):
 data = json.load(open(f))
 runs = list(data.get("runs", {}).items())
 workflows = data.get("workflows")
+head = data.get("head", "abc123")
 if args[0] == "api":
-    path = args[1]
+    path = args[1].replace(head, "abc123")
     if path == "repos/o/r/pulls/1":
-        print(json.dumps({"head": {"sha": "abc123"}, "base": {"ref": data.get("base", "main")},
+        print(json.dumps({"head": {"sha": head, "ref": data.get("ref", "feat/x")}, "base": {"ref": data.get("base", "main")},
                           "mergeable": data.get("mergeable", True)}))
         sys.exit(0)
     if path.startswith("repos/o/r/pulls/1/files?"):
@@ -64,18 +67,18 @@ if os.environ.get("NO_GRAPHQL") == "1":
     if args[0] == "pr":
         sys.stderr.write("HTTP 403: GitHub GraphQL is not available\n")
         sys.exit(1)
-    if args[0] == "api" and args[1].startswith("repos/o/r/commits/abc123/check-runs"):
+    if args[0] == "api" and path.startswith("repos/o/r/commits/abc123/check-runs"):
         page = int(args[1].split("page=")[-1])
         actions = [dict(j, status="completed", conclusion="failure", app={"slug": "github-actions"}) for _, js in runs for j in js]
         print(json.dumps({"check_runs": (data.get("check_runs", []) + actions) if page == 1 else []}))
         sys.exit(0)
-    if args[0] == "api" and args[1].startswith("repos/o/r/commits/abc123/status"):
+    if args[0] == "api" and path.startswith("repos/o/r/commits/abc123/status"):
         print(json.dumps({"statuses": data.get("statuses", [])}))
         sys.exit(0)
     if args[0] == "api" and "/pulls/" in args[1]:
         sys.exit(1)
 if args[:2] == ["pr", "view"]:
-    print(json.dumps({"headRefOid": "abc123", "url": "https://github.com/o/r/pull/1"}))
+    print(json.dumps({"headRefOid": head, "url": "https://github.com/o/r/pull/1"}))
 elif args[:2] == ["pr", "checks"]:
     print(json.dumps(data.get("checks", [])))
 elif args[0] == "api" and "/jobs" in args[1]:
@@ -84,8 +87,16 @@ elif args[0] == "api" and "/jobs" in args[1]:
 elif args[0] == "api":
     page = int(args[1].split("page=")[-1])
     # Run names are stripped: fixtures tell two runs of one workflow apart by trailing spaces ("CI", "CI ").
-    listed = [{"id": i, "name": name.strip(), "path": f".github/workflows/{name.strip().lower()}.yml"}
-              for i, (name, _) in enumerate(runs)] if page == 1 else []
+    # A run's status is "run_status"[name], else in_progress while one of its jobs has no conclusion, else completed;
+    # its conclusion is "run_conclusion"[name], else success.
+    def status(name, jobs):
+        if name in data.get("run_status", {}):
+            return data["run_status"][name]
+        return "in_progress" if any(j["status"] != "completed" and not j.get("conclusion") for j in jobs) else "completed"
+    listed = [{"id": i, "name": name.strip(), "path": f".github/workflows/{name.strip().lower()}.yml",
+               "status": status(name, jobs), "conclusion": data.get("run_conclusion", {}).get(name, "success"),
+               "run_started_at": data.get("run_started_at", "")}
+              for i, (name, jobs) in enumerate(runs)] if page == 1 else []
     print(json.dumps({"workflow_runs": listed}))
 else:
     sys.exit(2)
@@ -234,6 +245,63 @@ expect conflict 1
 mk concluded last "\"CI\": [{\"name\":\"a\",\"status\":\"in_progress\",\"conclusion\":\"success\",\"started_at\":\"$NOW\",\"completed_at\":\"$NOW\",\"html_url\":\"https://github.com/o/r/actions/runs/1/job/2\"}]"
 expect concluded 0
 
+# #490: a run is pending until it completes. ci.yml creates its OS jobs only once `classify` finishes, so right after
+# a push its run can list nothing but a passed classify and skipped jobs while more are to come: not green.
+mkdir -p "$T/runpending" "$T/runlate"
+echo "{\"run_status\": {\"CI\": \"in_progress\"}, \"run_started_at\": \"$NOW\", \"runs\": {\"CI\": [$(pass classify),$(skip sanitizers)], \"Hygiene\": [$(pass audit)]}}" >"$T/runpending/resp.last"
+expect runpending 4 --once
+echo "{\"run_status\": {\"CI\": \"queued\"}, \"runs\": {\"CI\": [$(pass classify)]}}" >"$T/runpending/resp.last"
+expect runpending 2 --queued-deadline 0
+echo "{\"run_status\": {\"CI\": \"in_progress\"}, \"run_started_at\": \"$OLD\", \"runs\": {\"CI\": [$(pass classify)]}}" >"$T/runpending/resp.last"
+expect runpending 2
+# The later jobs then fail: the waiter must report that, not the green it would have read at the first poll.
+echo "{\"run_status\": {\"CI\": \"in_progress\"}, \"run_started_at\": \"$NOW\", \"runs\": {\"CI\": [$(pass classify),$(skip sanitizers)]}}" >"$T/runlate/resp.0"
+echo "{\"runs\": {\"CI\": [$(pass classify),$(skip sanitizers),$(job ubuntu completed failure "$NOW")]}}" >"$T/runlate/resp.last"
+expect runlate 1
+echo "{\"runs\": {\"CI\": [$(pass classify),$(skip sanitizers),$(pass ubuntu)]}}" >"$T/runlate/resp.last"
+expect runlate 0
+# A run that failed before creating any job (an invalid workflow file) fails; a cancelled empty one does not count.
+mkdir -p "$T/startupfail" "$T/emptycancel"
+echo "{\"run_conclusion\": {\"CI\": \"startup_failure\"}, \"runs\": {\"CI\": [], \"Hygiene\": [$(pass audit)]}}" >"$T/startupfail/resp.last"
+expect startupfail 1
+echo "{\"run_conclusion\": {\"CI\": \"cancelled\"}, \"runs\": {\"CI\": [], \"Hygiene\": [$(pass audit)]}}" >"$T/emptycancel/resp.last"
+expect emptycancel 0
+
+# #490: right after `git push` the PR can still name the previous head, whose checks are all green. From a checkout on
+# the PR's branch (feat/x), the commit last pushed there (origin/feat/x here) is waited for until the PR head is it.
+g() { git -C "$T/pushed" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null "$@"; }
+git init -q "$T/pushed"
+g checkout -q -b feat/x
+g commit -q --allow-empty -m a
+A="$(g rev-parse HEAD)"
+g commit -q --allow-empty -m b
+B="$(g rev-parse HEAD)"
+g update-ref refs/remotes/origin/feat/x "$B"
+mkdir -p "$T/stalehead" "$T/stalehead2" "$T/newerhead"
+echo "{\"head\": \"$A\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/stalehead/resp.0"
+echo "{\"head\": \"$B\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/stalehead/resp.last"
+echo "{\"head\": \"$A\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/stalehead2/resp.last"
+pushd "$T/pushed" >/dev/null
+expect stalehead 0
+expect stalehead2 4 --once
+expect stalehead2 2 --queued-deadline 0
+popd >/dev/null
+# The same head read from another checkout, or with the PR on another branch, is taken as it is; --head waits anywhere.
+expect stalehead2 0 --once
+echo "{\"head\": \"$A\", \"ref\": \"feat/y\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/newerhead/resp.last"
+pushd "$T/pushed" >/dev/null
+expect newerhead 0 --once
+popd >/dev/null
+expect stalehead2 4 --once --head "${B:0:12}"
+expect stalehead2 0 --once --head "${A:0:12}"
+# A newer PR head that contains the pushed commit (someone else pushed on top) is not waited for.
+g commit -q --allow-empty -m c
+C="$(g rev-parse HEAD)"
+echo "{\"head\": \"$C\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/newerhead/resp.last"
+pushd "$T/pushed" >/dev/null
+expect newerhead 0 --once
+popd >/dev/null
+
 # REST fallback (GraphQL refused, as in Claude Code cloud sessions): the same verdicts from the REST API, with the
 # repository taken from $GH_REPO or the origin remote, and exit 3 when neither names one.
 rest() { # name expected-exit [env...]: run case <name> with GraphQL refused
@@ -280,6 +348,17 @@ rest green 3 -u GH_REPO
 popd >/dev/null
 mk wrongrepo last "\"CI\": [$(pass a)]"
 rest wrongrepo 3 GH_REPO=x/y
+# The previous PR head right after a push (#490) is waited for over REST too.
+pushd "$T/pushed" >/dev/null
+set +e
+NO_GRAPHQL=1 GH_REPO=o/r STATE_DIR="$T/stalehead2" PATH="$T/bin:$PATH" "$WAIT" 1 --poll 0 --once >/dev/null 2>&1
+got=$?
+set -e
+popd >/dev/null
+if [[ $got -eq 4 ]]; then echo "ok   rest-stalehead (exit $got)"; else
+  echo "FAIL rest-stalehead: want 4 got $got"
+  fails=$((fails + 1))
+fi
 
 # The trigger parser and filter rules of scripts/ci/pr_workflows.py.
 if python3 "$REPO_ROOT/scripts/tests/test_pr_workflows.py"; then echo "ok   pr_workflows unit tests"; else
