@@ -247,6 +247,7 @@ is cached in `build/native`, so each configure names it), then run the same scen
 (`llama-qwen05-q40` is in the `extended` set, so name the scenarios rather than `--set ci`):
 
 ```bash
+set -euo pipefail   # stop at the first failed build or mode check, before anything is measured
 ./kggml-whisper/native/scripts/build-host.sh --no-tests
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
@@ -254,7 +255,7 @@ cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON && cm
 grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib   # the CPU backend lists the KLEIDIAI feature
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
-! grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib # and now does not
+if grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib; then exit 1; fi   # and now does not
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
 python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
   --current build/bench-kleidiai/report.json
@@ -265,15 +266,21 @@ as a regression, so its exit status decides nothing here: every scenario must ha
 each percentage it prints is checked against this check's 3 % limit by hand. It rounds to one decimal, so a printed
 `3.0 %` slowdown counts as over the limit (or compute the change from the unrounded medians in the two reports).
 
-On Android, run the device benchmark (`:kggml-benchmark`, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md))
-with the `standard` suite (SmolLM2 Q4_0 and Q4_K_M and Whisper; `smoke` lacks Q4_K_M), once per setting. The APKs
-bundle the natives, so set the option in the arm64 build directory (`build-android.sh` keeps it) and rebuild both APKs
-before each run, or both runs install the same libraries:
+On Android, run the device benchmark (`:kggml-benchmark`,
+[`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) with the `standard` suite (SmolLM2 Q4_0 and Q4_K_M and
+Whisper; `smoke` lacks Q4_K_M), once per setting. The APKs bundle the natives, so set the option in the arm64 build
+directory (`build-android.sh` keeps it) and rebuild both APKs before each run, or both runs install the same libraries:
 
 ```bash
+set -euo pipefail   # stop at the first failed build or mode check, before anything is installed or measured
+export ANDROID_NDK_HOME=/path/to/ndk   # the preset's toolchain file reads it
+cpu_module=build/native-android-arm64-v8a/lib/libggml-cpu-android_armv8.2_1.so
 for mode in OFF ON; do
   cmake -S kggml-runtime/native --preset android-arm64-v8a -DKGGML_CPU_KLEIDIAI=${mode}
   ./gradlew -Pkggml.bundleNative=true :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
+  found=OFF
+  if grep -aq KLEIDIAI "${cpu_module}"; then found=ON; fi
+  [[ ${found} == "${mode}" ]]   # the module was built in the intended mode
   scripts/bench/run-android-apks.sh --suite standard --out "build/bench-kleidiai-${mode}-android"
 done
 ```
@@ -282,7 +289,8 @@ done
 run replaces `device.log` and `summary.md` in its directory. Compare the decoded `reports/*.json` of the two runs, not
 `summary.md` (it shows only the fastest and the default configuration and no prompt throughput): for each model take
 the same `CPU_ONLY` configuration (threads, flash attention) in both runs and record its `promptTokensPerSecond`,
-`generationTokensPerSecond` and Whisper's `transcribeMs` (RTF) medians in issue #412; KleidiAI stays on only where
+`generationTokensPerSecond` and Whisper's `transcribeMs` (elapsed milliseconds) and `realTimeFactor` medians in issue
+#412; KleidiAI stays on only where
 nothing regresses by more than 3 %.
 
 On both platforms, a run that failed, is missing a scenario, or differs from a repeat of itself by more than the
