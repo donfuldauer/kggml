@@ -20,10 +20,10 @@
 #include <cstdarg>
 #include <cstdio>
 #include <limits>
-#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -63,10 +63,19 @@ void string_replace_all(std::string & s, const std::string & search, const std::
     s = std::move(builder);
 }
 
-// common/common.cpp:545-548.
+// common/common.cpp:545-548, without <regex>: upstream replaces every match of "[.^$|()*+?\\[\\]{}\\\\]" with "\\$&",
+// i.e. puts a backslash before each of those characters, which this loop does byte by byte. Building a std::regex here
+// made GCC 15's -Wmaybe-uninitialized fire inside libstdc++'s <regex> (std::function moves in _NFA) under ASan and
+// -Werror (#482), and the chat layer needs only the escaped string.
 std::string regex_escape(const std::string & s) {
-    static const std::regex special_chars("[.^$|()*+?\\[\\]{}\\\\]");
-    return std::regex_replace(s, special_chars, "\\$&");
+    static constexpr std::string_view special_chars = ".^$|()*+?[]{}\\";
+    std::string escaped;
+    escaped.reserve(s.size());
+    for (const char c : s) {
+        if (special_chars.find(c) != std::string_view::npos) escaped.push_back('\\');
+        escaped.push_back(c);
+    }
+    return escaped;
 }
 
 // common/common.cpp:550-559.
