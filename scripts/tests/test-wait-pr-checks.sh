@@ -9,7 +9,9 @@
 # repository has no .github/workflows, HTTP 404), "files" [changed file], "base" (default main), "message" (head
 # commit message), "mergeable" (default true). A run "<Name>" is the workflow .github/workflows/<name>.yml.
 # "head" (default abc123), "ref" (default feat/x) and "head_repo" (default o/r) are the PR's head commit, branch and repository; "run_status" /
-# "run_conclusion" {run name: value} and "run_started_at" set the runs' own status, conclusion and start time.
+# "run_conclusion" {run name: value} and "run_started_at" set the runs' own status, conclusion and start time;
+# "run_created_at" {run name: value} their creation time. "draft" (default false) and "events" [issue event] are the
+# PR's draft state and its issue events (`ready_for_review`).
 # With NO_GRAPHQL=1 the fake refuses `gh pr view` / `gh pr checks` like a Claude Code cloud session (HTTP 403) and
 # answers the REST fallback instead: pulls/<n>, the head's check runs ("check_runs" in the fixture, plus one
 # github-actions check run per Actions job, marked failed so a script that did not skip them fails the green case)
@@ -45,11 +47,15 @@ if args[0] == "api":
     path = args[1].replace(head, "abc123")
     if path == "repos/o/r/pulls/1":
         print(json.dumps({"head": {"sha": head, "ref": data.get("ref", "feat/x"), "repo": {"full_name": data.get("head_repo", "o/r")}}, "base": {"ref": data.get("base", "main")},
-                          "mergeable": data.get("mergeable", True)}))
+                          "mergeable": data.get("mergeable", True), "draft": data.get("draft", False)}))
         sys.exit(0)
     if path.startswith("repos/o/r/pulls/1/files?"):
         page = int(path.split("page=")[-1])
         print(json.dumps([{"filename": n} for n in data.get("files", [])] if page == 1 else []))
+        sys.exit(0)
+    if path.startswith("repos/o/r/issues/1/events?"):
+        page = int(path.split("page=")[-1])
+        print(json.dumps(data.get("events", []) if page == 1 else []))
         sys.exit(0)
     if path == "repos/o/r/commits/abc123":
         print(json.dumps({"commit": {"message": data.get("message", "")}}))
@@ -95,7 +101,8 @@ elif args[0] == "api":
         return "in_progress" if any(j["status"] != "completed" and not j.get("conclusion") for j in jobs) else "completed"
     listed = [{"id": i, "name": name.strip(), "path": f".github/workflows/{name.strip().lower()}.yml",
                "status": status(name, jobs), "conclusion": data.get("run_conclusion", {}).get(name, "success"),
-               "run_started_at": data.get("run_started_at", "")}
+               "run_started_at": data.get("run_started_at", ""),
+               "created_at": data.get("run_created_at", {}).get(name, "")}
               for i, (name, jobs) in enumerate(runs)] if page == 1 else []
     print(json.dumps({"workflow_runs": listed}))
 else:
@@ -278,6 +285,44 @@ expect runoverdue 2
 echo "{\"run_status\": {\"CI\": \"in_progress\", \"CI \": \"in_progress\"}, \"runs\": {\"CI\": [$(done_job macos "$NOW")], \"CI \": [$(done_job macos "$OLD")]}}" >"$T/runtwo/resp.last"
 expect runtwo 2
 
+# #494: a draft PR's runs skip their jobs; marking it ready creates new runs on the same head, which GitHub lists a
+# few seconds late and whose jobs appear later still. The skipped draft runs must not count as the workflow's run, and
+# the new run is pending while it lists no job: not green.
+READY_WF='"workflows": {"ci.yml": "on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n",
+  "bench.yml": "on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n"}'
+DRAFT_AT="$(iso 30)"
+READY_EVENT="\"events\": [{\"event\": \"ready_for_review\", \"created_at\": \"$(iso 1)\"}]"
+mkdir -p "$T/readynojobs" "$T/readynotlisted" "$T/readygreen" "$T/readyskipped" "$T/stilldraft"
+# The new CI run exists but lists no job yet (the case of PR #492).
+echo "{${READY_WF}, ${READY_EVENT}, \"run_status\": {\"Ci \": \"in_progress\"}, \"run_started_at\": \"$NOW\",
+  \"run_conclusion\": {\"Ci\": \"skipped\", \"Bench\": \"skipped\"},
+  \"run_created_at\": {\"Ci\": \"$DRAFT_AT\", \"Bench\": \"$DRAFT_AT\", \"Ci \": \"$NOW\"},
+  \"runs\": {\"Ci\": [$(skip linux)], \"Bench\": [$(skip bench)], \"Ci \": []}}" >"$T/readynojobs/resp.last"
+expect readynojobs 4 --once
+expect readynojobs 2 --queued-deadline 0
+# The new CI run is not listed yet: CI has not started, whatever its skipped draft run says.
+echo "{${READY_WF}, ${READY_EVENT}, \"run_conclusion\": {\"Ci\": \"skipped\", \"Bench\": \"skipped\"},
+  \"run_created_at\": {\"Ci\": \"$DRAFT_AT\", \"Bench\": \"$DRAFT_AT\"},
+  \"runs\": {\"Ci\": [$(skip linux)], \"Bench\": [$(skip bench)]}}" >"$T/readynotlisted/resp.last"
+expect readynotlisted 4 --once
+expect readynotlisted 2 --queued-deadline 0
+# Once the new run has its jobs and they pass, green. Bench does not start again on ready_for_review: its skipped draft
+# run still counts (waiting for another would never end).
+echo "{${READY_WF}, ${READY_EVENT}, \"run_conclusion\": {\"Ci\": \"skipped\", \"Bench\": \"skipped\"},
+  \"run_created_at\": {\"Ci\": \"$DRAFT_AT\", \"Bench\": \"$DRAFT_AT\", \"Ci \": \"$NOW\"},
+  \"runs\": {\"Ci\": [$(skip linux)], \"Bench\": [$(skip bench)], \"Ci \": [$(pass linux)]}}" >"$T/readygreen/resp.last"
+expect readygreen 0 --queued-deadline 0
+# A run skipped after the PR was marked ready (its jobs skip by their own conditions) is the workflow's run.
+echo "{${READY_WF}, ${READY_EVENT}, \"run_conclusion\": {\"Ci\": \"skipped\", \"Bench\": \"skipped\"},
+  \"run_created_at\": {\"Ci\": \"$NOW\", \"Bench\": \"$DRAFT_AT\"},
+  \"runs\": {\"Ci\": [$(skip linux)], \"Bench\": [$(skip bench)]}}" >"$T/readyskipped/resp.last"
+expect readyskipped 0 --queued-deadline 0
+# While the PR is still a draft, its skipped runs are the runs of the push.
+echo "{${READY_WF}, \"draft\": true, ${READY_EVENT}, \"run_conclusion\": {\"Ci\": \"skipped\", \"Bench\": \"skipped\"},
+  \"run_created_at\": {\"Ci\": \"$DRAFT_AT\", \"Bench\": \"$DRAFT_AT\"},
+  \"runs\": {\"Ci\": [$(skip linux)], \"Bench\": [$(skip bench)]}}" >"$T/stilldraft/resp.last"
+expect stilldraft 0 --queued-deadline 0
+
 # #490: right after `git push` the PR can still name the previous head, whose checks are all green. From a checkout on
 # the PR's branch (feat/x), the commit last pushed there (origin/feat/x here) is waited for until the PR head is it.
 g() { git -C "$T/pushed" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null "$@"; }
@@ -355,6 +400,7 @@ rest pending 0 GH_REPO=o/r
 rest hidden 1 GH_REPO=o/r
 rest split 0 GH_REPO=o/r
 rest dupcancel 0 GH_REPO=o/r
+rest readygreen 0 GH_REPO=o/r
 rest early 1 GH_REPO=o/r
 rest earlygreen 0 GH_REPO=o/r
 run() { printf '{"name":"%s","status":"%s","conclusion":%s,"started_at":"%s","html_url":"https://example.invalid/%s","app":{"slug":"%s"}}' "$@"; }

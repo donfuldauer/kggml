@@ -362,6 +362,21 @@ def expected_workflows(
     return expected, unknown
 
 
+def reruns_when_ready(workflows: dict[str, str]) -> list[str]:
+    """Paths of the workflows whose `pull_request` trigger includes `ready_for_review`: marking a draft PR ready starts
+    a new run of them on the same head, which supersedes the runs the draft got (#494). A trigger that cannot be read
+    is left out."""
+    paths: list[str] = []
+    for path, text in sorted(workflows.items()):
+        try:
+            trigger = pull_request_trigger(text)
+        except ParseError:
+            continue
+        if trigger is not None and "ready_for_review" in trigger.types:
+            paths.append(path)
+    return paths
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", required=True, help="the PR's base branch")
