@@ -333,6 +333,15 @@ allprojects {
         source.setFrom(file("src").listFiles { dir -> dir.isDirectory }.orEmpty().map { it.resolve("kotlin") })
     }
     dependencies { "detektPlugins"(composeRules) }
+    // Detekt's IntelliJ core needs idea.config.path set in the daemon before it starts, or ktlint (Spotless, same JVM)
+    // can leave it unset (gradle.properties, issue #486): fail at once instead of crashing now and then.
+    tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+        doFirst {
+            check(System.getProperty("idea.config.path") != null) {
+                "systemProp.idea.config.path is missing from this build's gradle.properties (issue #486)"
+            }
+        }
+    }
 }
 
 // Build-tool guava floor (issue #356, Dependabot alert 65: guava < 33.7.2 uncontrolled allocation on deserialization).
