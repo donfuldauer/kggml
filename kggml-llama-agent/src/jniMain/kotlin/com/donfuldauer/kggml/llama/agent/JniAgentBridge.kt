@@ -18,7 +18,17 @@ internal object JniAgentBridge : LlamaAgentBridge {
 
     override fun sessionInit(templates: Long, request: LlamaAgentRequest): LlamaAgentHandle = handle {
         with(request) {
-            KggmlLlamaAgentJni.nativeSessionInit(templates, roles, contents, reasonings, generation, enableThinking, variablesJson, it)
+            KggmlLlamaAgentJni.nativeSessionInit(
+                templates,
+                roles,
+                contents,
+                reasonings,
+                generation,
+                enableThinking,
+                variablesJson,
+                toolsJson,
+                it,
+            )
         }
     }
 
@@ -33,6 +43,8 @@ internal object JniAgentBridge : LlamaAgentBridge {
     }
 
     override fun sessionMessage(session: Long, part: Int): ByteArray? = KggmlLlamaAgentJni.nativeSessionMessage(session, part)
+
+    override fun sessionJson(session: Long, what: Int): ByteArray? = KggmlLlamaAgentJni.nativeSessionJson(session, what)
 
     override fun testLiveObjects(): Long = KggmlLlamaAgentJni.nativeTestLiveObjects()
 

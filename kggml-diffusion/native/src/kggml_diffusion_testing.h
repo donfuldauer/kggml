@@ -180,6 +180,26 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_unregister_vocabs(void);
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_read_vocab(int32_t kind, int32_t secondary, size_t * out_size);
 
+/*
+ * LoRA checks and merges on a fixed fake model (#411), without a diffusion model: two F32 weights,
+ * "model.diffusion_model.kggml_test.linear.weight" (ne = [16, 8]) and "model.diffusion_model.kggml_test.square.weight"
+ * (ne = [16, 16]), with deterministic values, in a CPU buffer; names are converted as for an unknown model version.
+ */
+#define KGGML_DIFFUSION_TEST_LORA_LINEAR_FLOATS 128
+
+/**
+ * Runs the check kggml_diffusion_generate() runs on a LoRA (kggml_sd_check_lora()) against the fake model:
+ * KGGML_STATUS_OK when it fits, KGGML_STATUS_INVALID_ARGUMENT (with the message) when it does not.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_check_lora(const char * lora_path);
+
+/**
+ * Merges the LoRA at `lora_path` with `multiplier` into a fresh fake model as the MERGE mode does and copies the merged
+ * "linear" weight (KGGML_DIFFUSION_TEST_LORA_LINEAR_FLOATS floats) to `out`; `lora_path` NULL copies the unmerged one.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_lora(const char * lora_path, float multiplier, float * out,
+                                                                 size_t n_floats);
+
 #ifdef __cplusplus
 }
 #endif

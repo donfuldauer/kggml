@@ -142,9 +142,32 @@ typedef struct kggml_diffusion_context_params {
     int32_t vae_decode_only;
     /** Weight type to convert to at load time (stable-diffusion.cpp sd_type_t / ggml_type), -1 = as stored (default). */
     int32_t weight_type;
+    /**
+     * How generations apply their LoRAs (kggml_diffusion_generate_params.loras, #411), KGGML_DIFFUSION_LORA_APPLY_*.
+     * Always start from kggml_diffusion_context_default_params(): fields appended here are defaulted there.
+     * Default: KGGML_DIFFUSION_LORA_APPLY_AUTO.
+     */
+    int32_t lora_apply_mode;
 } kggml_diffusion_context_params;
 
-/** Fills `params` with defaults (CPU, performance-core threads, mmap on, flash attention off, txt2img only). */
+/* LoRA apply modes (kggml_diffusion_context_params.lora_apply_mode, stable-diffusion.cpp lora_apply_mode_t). */
+/** MERGE for models whose weights are all unquantized (F32 / F16 / BF16), RUNTIME as soon as one is quantized. */
+#define KGGML_DIFFUSION_LORA_APPLY_AUTO    0
+/**
+ * Merges the LoRAs into the model's weights before sampling: no extra cost per step, but a generation whose LoRA set
+ * or weights differ from the previous one first subtracts the old and adds the new deltas (one pass over every
+ * patched weight per changed LoRA). With mmap the patched pages become private copies (extra resident memory), and
+ * quantized weights are re-quantized each time (a loss of precision that accumulates across changes).
+ */
+#define KGGML_DIFFUSION_LORA_APPLY_MERGE   1
+/**
+ * Keeps the weights untouched and adds each LoRA's contribution in every forward pass: extra compute and memory for
+ * the LoRA tensors on every step, but exact with quantized weights and free to change between generations.
+ */
+#define KGGML_DIFFUSION_LORA_APPLY_RUNTIME 2
+
+/** Fills `params` with defaults (CPU, performance-core threads, mmap on, flash attention off, txt2img only, LoRA apply
+    mode AUTO). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_default_params(kggml_diffusion_context_params * params);
 
 /**
@@ -212,6 +235,22 @@ typedef struct kggml_diffusion_image_view {
     uint32_t channels;
 } kggml_diffusion_image_view;
 
+/** Most LoRAs one generation accepts (kggml_diffusion_generate_params.lora_count). */
+#define KGGML_DIFFUSION_MAX_LORAS 16
+
+/** Largest LoRA file accepted, in bytes (8 GiB). */
+#define KGGML_DIFFUSION_MAX_LORA_FILE_BYTES (8ULL * 1024ULL * 1024ULL * 1024ULL)
+
+/**
+ * A LoRA adapter applied by one generation (#411): a `.safetensors`, `.ckpt` or `.gguf` file in a layout
+ * stable-diffusion.cpp converts on load (kohya, diffusers / PEFT, ComfyUI; LoRA, LoHa, LoKr and full-difference
+ * tensors). The caller keeps `path` alive for the whole kggml_diffusion_generate() call.
+ */
+typedef struct kggml_diffusion_lora {
+    const char * path; /* UTF-8, required                                                              */
+    float weight;      /* multiplier of the LoRA's delta, finite (0 = no effect, negative subtracts it) */
+} kggml_diffusion_lora;
+
 typedef struct kggml_diffusion_generate_params {
     const char * prompt;          /* required, UTF-8 (may be "")                                               */
     const char * negative_prompt; /* NULL = ""                                                                  */
@@ -231,10 +270,14 @@ typedef struct kggml_diffusion_generate_params {
     kggml_diffusion_image_view mask_image; /* data NULL = no mask; needs init_image; 1 channel, same size;
                                               byte >= 128 = repaint, <= 127 = keep                            */
     float strength;                        /* (0, 1], default 0.75; only read with init_image                 */
+    /* LoRAs (#411): `lora_count` entries at `loras` (NULL / 0 = none, the default), at most KGGML_DIFFUSION_MAX_LORAS,
+       distinct paths. Applied as the context's lora_apply_mode says; see kggml_diffusion_generate(). */
+    const kggml_diffusion_lora * loras;
+    uint32_t lora_count;
 } kggml_diffusion_generate_params;
 
 /** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
-    strength 0.75). */
+    strength 0.75, no LoRAs). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
@@ -298,6 +341,17 @@ typedef struct kggml_diffusion_image {
  * image, a mask that is not 1 channel or not the init image's size, or a strength outside (0, 1] (NaN included).
  * A non-tiled VAE encode is one graph and cannot be aborted midway, like a non-tiled decode.
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
+ *
+ * LoRAs (#411): every entry of `loras` is checked before any stable-diffusion.cpp work. KGGML_STATUS_INVALID_ARGUMENT
+ * (the message names the file) for more than KGGML_DIFFUSION_MAX_LORAS entries, a NULL / empty path, a path given
+ * twice, a weight that is not finite, and a file that does not exist, is a directory, cannot be read, is empty or is
+ * larger than KGGML_DIFFUSION_MAX_LORA_FILE_BYTES. The first generation that uses a file (identified by path, size and
+ * modification time) also loads it once on the CPU and checks it against the model, still before sampling:
+ * INVALID_ARGUMENT when stable-diffusion.cpp cannot read it as a LoRA, it holds no tensors, none of its tensors applies
+ * to this model (a LoRA for another architecture), one of its deltas does not have the shape of the weight it patches
+ * (e.g. an SDXL LoRA on an SD 1.5 model), or its up / down matrices disagree on the rank. A file that passed is not
+ * checked again on this context while its size and modification time stay the same. Tensors of a LoRA that match no
+ * weight of the model (e.g. text-encoder parts the model does not have) are ignored, as upstream does.
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_context * context,
                                                           const kggml_diffusion_generate_params * params,

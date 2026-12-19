@@ -16,6 +16,7 @@ import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_free
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_view
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_last_error
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_lora
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_phase
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_register_vocab
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_request_abort
@@ -35,8 +36,10 @@ import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.cstr
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
@@ -96,6 +99,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         p.keep_vae_on_cpu = params.keepVaeOnCpu.toInt()
         p.vae_decode_only = params.vaeDecodeOnly.toInt()
         p.weight_type = params.weightType
+        p.lora_apply_mode = params.loraApplyMode
         val out = alloc<CPointerVar<kggml_diffusion_context>>()
         val status = kggml_diffusion_context_create(p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == DiffusionStatus.OK) out.value.toLong() else 0L)
@@ -148,6 +152,16 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.clip_skip = params.clipSkip
             p.vae_tiling = params.vaeTiling.toInt()
             p.strength = params.strength
+            if (params.loras.isNotEmpty()) {
+                // #411: the paths are UTF-8 C strings in this memScoped arena, alive for the whole call.
+                val loras = allocArray<kggml_diffusion_lora>(params.loras.size)
+                params.loras.forEachIndexed { i, lora ->
+                    loras[i].path = lora.path.cstr.ptr
+                    loras[i].weight = lora.weight
+                }
+                p.loras = loras
+                p.lora_count = params.loras.size.toUInt()
+            }
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
             val ref = listener?.let { StableRef.create(ProgressForward(context, it)) }

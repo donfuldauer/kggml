@@ -35,8 +35,8 @@ internal object KggmlLlamaJni {
     /** Index of n_outputs_max in the context parameters. */
     const val CONTEXT_PARAM_N_OUTPUTS_MAX: Int = 11
 
-    /** top_k, repeat_last_n, seed, dry_allowed_length, dry_penalty_last_n, mirostat, n_top_logprobs. */
-    const val SAMPLER_INT_COUNT: Int = 7
+    /** top_k, repeat_last_n, seed, dry_allowed_length, dry_penalty_last_n, mirostat, n_top_logprobs, grammar_lazy. */
+    const val SAMPLER_INT_COUNT: Int = 8
 
     /**
      * temperature, top_p, min_p, repeat_penalty, frequency_penalty, presence_penalty, dry_multiplier, dry_base,
@@ -156,6 +156,9 @@ internal object KggmlLlamaJni {
         biasTokens: IntArray,
         biasValues: FloatArray,
         breakersUtf8: Array<ByteArray>?,
+        triggerPatternsUtf8: Array<ByteArray>,
+        triggerTokens: IntArray,
+        grammarPrefill: IntArray,
         outHandle: LongArray,
     ): Int
 

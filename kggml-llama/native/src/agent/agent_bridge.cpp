@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -115,6 +117,7 @@ const char * role_name(int32_t role) noexcept {
         case KGGML_LLAMA_CHAT_ROLE_SYSTEM: return "system";
         case KGGML_LLAMA_CHAT_ROLE_USER: return "user";
         case KGGML_LLAMA_CHAT_ROLE_ASSISTANT: return "assistant";
+        case KGGML_LLAMA_AGENT_ROLE_TOOL: return "tool";
         default: return nullptr;
     }
 }
@@ -158,8 +161,10 @@ struct kggml_llama_agent_session {
     std::set<llama_token> preserved; // tokens fed as their special text (common_chat_session::apply_sampling)
     kggml::llama_agent::TextSpecials text_specials;
     std::string prompt;
+    std::string constraints;            // KGGML_LLAMA_AGENT_JSON_CONSTRAINTS (#408)
     std::array<std::string, 2> emitted; // bytes of each part handed out as deltas so far
     std::array<std::string, 2> delta;   // the last feed's deltas
+    size_t tool_calls = 0;              // complete tool calls (#408), never decreasing
     bool finished = false;
 };
 
@@ -199,6 +204,7 @@ kggml_status feed_input(kggml_llama_agent_session & s, const common_chat_input &
     s.delta[1].clear();
     *out_reasoning_length = 0;
     *out_content_length = 0;
+    bool complete = false; // the reply parsed as a whole
     if (final) {
         s.finished = true;
         // A reply cut off inside the format's markers (max tokens, a stop sequence) fails the complete parse: keep the
@@ -206,6 +212,7 @@ kggml_status feed_input(kggml_llama_agent_session & s, const common_chat_input &
         try {
             const auto & finished = s.session.finish(chunk);
             static_cast<void>(finished); // the session keeps it as msg()
+            complete = true;
         } catch (const std::bad_alloc &) {
             throw;
         } catch (const std::exception &) { // NOLINT(bugprone-empty-catch): the partial parse is the result
@@ -214,6 +221,11 @@ kggml_status feed_input(kggml_llama_agent_session & s, const common_chat_input &
         const auto & parsed = s.session.feed(chunk);
         static_cast<void>(parsed); // the session keeps it as msg()
     }
+    // #408: a call is complete once the next one starts, or when the whole reply parsed. The last call of a partial
+    // parse may still grow (its arguments are not closed yet).
+    const size_t calls = s.session.msg().tool_calls.size();
+    const size_t done = complete ? calls : (calls > 0 ? calls - 1 : 0);
+    s.tool_calls = std::max(s.tool_calls, std::min(done, calls));
     update_deltas(s, final);
     *out_reasoning_length = s.delta[0].size();
     *out_content_length = s.delta[1].size();
@@ -242,6 +254,117 @@ kggml_status to_chat_messages(const kggml_llama_chat_message * messages, int32_t
         out.push_back(std::move(msg));
     }
     return KGGML_STATUS_OK;
+}
+
+/// A string member of a JSON object, or "" when it is absent; std::invalid_argument when it is not a string.
+std::string string_member(const common_json & object, const char * key, const std::string & where) {
+    if (!object.contains(key)) return {};
+    const auto & value = object.at(key);
+    if (!value.is_string()) throw std::invalid_argument(where + ": \"" + key + "\" must be a string");
+    return value.get<std::string>();
+}
+
+/// Applies `tools_json` (kggml_llama_agent_session_init(), #408) to `inputs`, whose messages are already set.
+void apply_tools(const std::string & tools_json, common_chat_templates_inputs & inputs) {
+    const auto doc = common_json::parse(tools_json);
+    if (!doc.is_object()) throw std::invalid_argument("tools_json must be a JSON object");
+    if (doc.contains("tools")) {
+        inputs.tools = common_chat_tools_parse_oaicompat(doc.at("tools"));
+        std::set<std::string> names;
+        for (const auto & tool : inputs.tools) {
+            if (tool.name.empty()) throw std::invalid_argument("a tool has an empty name");
+            if (!names.insert(tool.name).second)
+                throw std::invalid_argument("tool \"" + tool.name + "\" is defined twice");
+        }
+    }
+    if (doc.contains("tool_choice")) {
+        inputs.tool_choice = common_chat_tool_choice_parse_oaicompat(doc.at("tool_choice"), inputs.tools);
+        for (const auto & name : inputs.tool_choice.allowed) {
+            const bool known = std::any_of(inputs.tools.begin(), inputs.tools.end(),
+                                           [&](const common_chat_tool & t) { return t.name == name; });
+            if (!known) throw std::invalid_argument("tool_choice names an unknown tool \"" + name + "\"");
+        }
+        if (inputs.tool_choice.is_required() && inputs.tools.empty()) {
+            throw std::invalid_argument("tool_choice \"required\" needs at least one tool");
+        }
+    }
+    if (doc.contains("parallel_tool_calls")) {
+        const auto & parallel = doc.at("parallel_tool_calls");
+        if (!parallel.is_boolean()) throw std::invalid_argument("parallel_tool_calls must be a boolean");
+        inputs.parallel_tool_calls = parallel.get<bool>();
+    }
+    if (!doc.contains("messages")) return;
+    const auto & extras = doc.at("messages");
+    if (!extras.is_array() || extras.size() != inputs.messages.size()) {
+        throw std::invalid_argument("tools_json \"messages\" must be an array with one object per message");
+    }
+    for (size_t i = 0; i < extras.size(); ++i) {
+        const auto & extra = extras.at(i);
+        const std::string where = "message " + std::to_string(i);
+        if (!extra.is_object()) throw std::invalid_argument(where + ": tool data must be a JSON object");
+        common_chat_msg & msg = inputs.messages[i];
+        msg.tool_call_id = string_member(extra, "tool_call_id", where);
+        msg.tool_name = string_member(extra, "name", where);
+        if (!extra.contains("tool_calls")) continue;
+        const auto & calls = extra.at("tool_calls");
+        if (!calls.is_array()) throw std::invalid_argument(where + ": \"tool_calls\" must be an array");
+        for (const auto & call : calls) {
+            if (!call.is_object()) throw std::invalid_argument(where + ": a tool call must be a JSON object");
+            common_chat_tool_call tc;
+            tc.id = string_member(call, "id", where);
+            tc.name = string_member(call, "name", where);
+            tc.arguments = string_member(call, "arguments", where);
+            if (tc.name.empty()) throw std::invalid_argument(where + ": a tool call has no name");
+            msg.tool_calls.push_back(std::move(tc));
+        }
+    }
+}
+
+/// The regex of a word or pattern trigger, as common/sampling.cpp builds it: a word escaped, a full pattern anchored.
+std::string trigger_pattern(const common_grammar_trigger & trigger) {
+    if (trigger.type == COMMON_GRAMMAR_TRIGGER_TYPE_WORD) return regex_escape(trigger.value);
+    const std::string & pattern = trigger.value;
+    if (trigger.type != COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL) return pattern;
+    if (pattern.empty()) return "^$";
+    return (pattern.front() != '^' ? "^" : "") + pattern + (pattern.back() != '$' ? "$" : "");
+}
+
+/// KGGML_LLAMA_AGENT_JSON_CONSTRAINTS of a session (#408): its grammar and triggers as the engine's sampler takes them
+/// (the trigger conversion of llama.cpp's common/sampling.cpp:231-268), the generation prompt's tokens a non-lazy
+/// grammar starts with (common/sampling.cpp:290-305) and the template's extra stop strings.
+std::string constraints_json(const common_chat_session & session, const common_params_sampling & sampling,
+                             const llama_vocab * vocab) {
+    common_json patterns = common_json::array();
+    common_json trigger_tokens = common_json::array();
+    common_json prefill = common_json::array();
+    const std::string & grammar = sampling.grammar.grammar;
+    if (!grammar.empty()) {
+        for (const auto & trigger : sampling.grammar_triggers) {
+            if (trigger.type == COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN) {
+                trigger_tokens.push_back(trigger.token);
+            } else {
+                patterns.push_back(trigger_pattern(trigger));
+            }
+        }
+        if (!sampling.grammar_lazy && vocab != nullptr && !sampling.generation_prompt.empty()) {
+            const auto tokens = common_tokenize(vocab, sampling.generation_prompt, false, true);
+            for (size_t i = 0; i < tokens.size(); ++i) {
+                const std::string piece = common_token_to_piece(vocab, tokens[i], true);
+                // Some tokenizers put a space in front of the first special token: not part of the grammar's text.
+                if (i == 0 && !piece.empty() && std::isspace(static_cast<unsigned char>(piece[0])) != 0 &&
+                    std::isspace(static_cast<unsigned char>(sampling.generation_prompt[0])) == 0) {
+                    continue;
+                }
+                prefill.push_back(tokens[i]);
+            }
+        }
+    }
+    common_json out = {
+        {"grammar", grammar},           {"lazy", !grammar.empty() && sampling.grammar_lazy},
+        {"trigger_patterns", patterns}, {"trigger_tokens", trigger_tokens},
+        {"prefill", prefill},           {"stops", session.additional_stops()},
+    };
+    return out.dump_safe();
 }
 
 /// A session of `inputs`, retried as content only (force_pure_content: the prompt as the template renders it, the
@@ -318,7 +441,8 @@ KGGML_LLAMA_AGENT_API void kggml_llama_agent_templates_free(kggml_llama_agent_te
 KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
     const kggml_llama_agent_templates * templates, const kggml_llama_chat_message * messages, int32_t n_messages,
     int32_t generation, int32_t enable_thinking, const char * variables_json, size_t variables_json_len,
-    kggml_llama_agent_session ** out_session, size_t * out_prompt_length) {
+    const char * tools_json, size_t tools_json_len, kggml_llama_agent_session ** out_session,
+    size_t * out_prompt_length) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_session == nullptr || out_prompt_length == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_session / out_prompt_length is NULL");
@@ -337,6 +461,12 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
         if (variables_json == nullptr && variables_json_len > 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "variables_json is NULL but variables_json_len is not 0");
         }
+        if (tools_json == nullptr && tools_json_len > 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "tools_json is NULL but tools_json_len is not 0");
+        }
+        if (tools_json_len > KGGML_LLAMA_AGENT_MAX_TOOLS_JSON) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "tools_json is larger than 1 MiB");
+        }
 
         common_chat_templates_inputs inputs;
         if (const auto s = kggml::llama_agent::to_chat_messages(messages, n_messages, inputs.messages);
@@ -354,7 +484,7 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
         inputs.reasoning_format = COMMON_REASONING_FORMAT_DEEPSEEK;
         if (enable_thinking >= 0) inputs.enable_thinking = enable_thinking != 0;
 
-        size_t input_bytes = variables_json_len;
+        size_t input_bytes = variables_json_len + tools_json_len;
         for (const auto & m : inputs.messages) input_bytes += m.content.size() + m.reasoning_content.size();
 
         auto s = std::make_unique<kggml_llama_agent_session>();
@@ -369,6 +499,9 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
                 }
                 for (const auto & [k, v] : variables.items()) inputs.chat_template_kwargs[k] = v.dump();
             }
+            if (tools_json != nullptr && tools_json_len > 0) {
+                kggml::llama_agent::apply_tools(std::string(tools_json, tools_json_len), inputs);
+            }
             common_chat_session_params params;
             params.echo = false; // a continued message is part of the parsed message, not of the first delta
             if (templates->vocab == nullptr) {
@@ -379,15 +512,14 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
                 kggml::llama::jinja_budget::limits_for_input(input_bytes, inputs.messages.size()));
             s->session = kggml::llama_agent::make_session(*templates, inputs, params);
             budget.check();
+            common_params_sampling sampling;
+            s->session.apply_sampling(sampling);
+            if (templates->vocab != nullptr) s->preserved = sampling.preserved_tokens;
+            s->constraints = kggml::llama_agent::constraints_json(s->session, sampling, templates->vocab);
             return KGGML_STATUS_OK;
         });
         if (made != KGGML_STATUS_OK) return made;
 
-        if (templates->vocab != nullptr) {
-            common_params_sampling sampling;
-            s->session.apply_sampling(sampling);
-            s->preserved = sampling.preserved_tokens;
-        }
         s->prompt = s->session.prompt().str();
         // The starting message (a continued message) is not a delta.
         const common_chat_msg & start = s->session.msg();
@@ -466,6 +598,39 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_message(const kggml
         if (!kggml::llama_agent::valid_part(part)) return fail(KGGML_STATUS_INVALID_ARGUMENT, "invalid part");
         return kggml::llama_agent::copy_out(kggml::llama_agent::part_text(session->session.msg(), part), buffer,
                                             capacity, out_length);
+    });
+}
+
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_tool_call_count(const kggml_llama_agent_session * session,
+                                                                             int32_t * out_count) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (session == nullptr || out_count == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "session / out_count is NULL");
+        }
+        *out_count = static_cast<int32_t>(std::min<size_t>(session->tool_calls, INT32_MAX));
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_json(const kggml_llama_agent_session * session,
+                                                                  int32_t what, char * buffer, size_t capacity,
+                                                                  size_t * out_length) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (session == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "session is NULL");
+        switch (what) {
+            case KGGML_LLAMA_AGENT_JSON_TOOL_CALLS: {
+                common_json calls = common_json::array();
+                const auto & parsed = session->session.msg().tool_calls;
+                for (size_t i = 0; i < session->tool_calls && i < parsed.size(); ++i) {
+                    calls.push_back(
+                        {{"id", parsed[i].id}, {"name", parsed[i].name}, {"arguments", parsed[i].arguments}});
+                }
+                return kggml::llama_agent::copy_out(calls.dump_safe(), buffer, capacity, out_length);
+            }
+            case KGGML_LLAMA_AGENT_JSON_CONSTRAINTS:
+                return kggml::llama_agent::copy_out(session->constraints, buffer, capacity, out_length);
+            default: return fail(KGGML_STATUS_INVALID_ARGUMENT, "invalid document");
+        }
     });
 }
 

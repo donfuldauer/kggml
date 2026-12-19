@@ -19,6 +19,12 @@ namespace kggml::diffusion {
 /// The calling thread's current generation phase (KGGML_DIFFUSION_PHASE_*). Denoising outside any scope.
 inline thread_local int32_t t_sd_phase = KGGML_DIFFUSION_PHASE_DENOISING;
 
+/// Internal phase (never reported): stable-diffusion.cpp is loading / applying a generation's LoRAs (#411,
+/// StableDiffusionGGML::apply_loras()). Its model loader reports its progress through the same hook while its worker
+/// threads are still running, so the progress dispatch ignores these points: they are not denoising steps, and an
+/// abort thrown there would std::terminate on the joinable workers.
+inline constexpr int32_t kSdPhaseLoadingLoras = 100;
+
 } // namespace kggml::diffusion
 
 /// Sets the calling thread's phase for its lifetime and restores the previous one when it ends (also while an

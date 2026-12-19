@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheType
@@ -129,6 +130,8 @@ data class LlmChatState(
     val renderedPromptSnapshot: RenderedPrompt? = null,
     /** Chat turns shift the context instead of stopping when it is full ([ChatOptions.contextShift], #290). */
     val continueWhenFull: Boolean = true,
+    /** The model may call the demo's calculator and clock ([ShowcaseTools], `ChatOptions.tools`, #408). */
+    val toolsEnabled: Boolean = false,
     /** KV cache storage of keys and values (#295); F16 is the engine's default. */
     val kvCache: KvCacheType = KvCacheType.F16,
     val loaded: LoadedChatModel? = null,
@@ -274,7 +277,11 @@ class LlmChatController(
     private val chatSeed: Long? = null,
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** The current date and time the clock tool of the tools demo (#408) reports. */
+    now: () -> String = { kotlin.time.Clock.System.now().toString() },
 ) : AutoCloseable {
+    private val showcaseTools = ShowcaseTools(now)
+
     private val mutableState = MutableStateFlow(
         LlmChatState(backend = initialBackend, modelPath = initialModelPath, micAvailable = audioCapture != null),
     )
@@ -315,6 +322,9 @@ class LlmChatController(
 
     fun setMaxTokens(tokens: Int) = mutableState.update { it.copy(maxTokens = tokens.coerceIn(16, 4096)) }
     fun setContinueWhenFull(enabled: Boolean) = mutableState.update { it.copy(continueWhenFull = enabled) }
+
+    /** Offers the model the demo's calculator and clock from the next turn on (#408). */
+    fun setToolsEnabled(enabled: Boolean) = mutableState.update { it.copy(toolsEnabled = enabled) }
 
     /** Sets the KV cache type of keys and values (#295); takes effect on the next (re)load. */
     @OptIn(ExperimentalKggmlApi::class)
@@ -393,46 +403,68 @@ class LlmChatController(
         }
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
-                val state = mutableState.value
-                // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
-                // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
-                val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
-                val chatOptions = state.chatOptionsFor(model).let {
-                    if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
-                }
-                val reply = StringBuilder()
-                val reasoning = StringBuilder()
-                var parsed: ChatMessage? = null
-                mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "", streamingReasoning = null) }
-                val wholePrompt = promptCacheEmpty
-                promptCacheEmpty = false
-                try {
-                    // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
-                    // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
-                    val promptTokens = if (wholePrompt) model.countTokens(conversation, chatOptions) else null
-                    val result = model.chatEvents(conversation, generationOptions(state), chatOptions)
-                        .streamInto(reply, reasoning, onMessage = { parsed = it }) { text, thinking ->
-                            mutableState.update { it.copy(streaming = text.trim(), streamingReasoning = thinking?.trim()) }
-                        }
-                    val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
-                    val dropped = droppedLabel(model.chatDroppedMessages)
-                    mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
-                } finally {
-                    // Kept as generated (not trimmed): the next turn re-renders it, and the same text keeps the shared
-                    // prefix with the KV cache as long as possible. The end-of-turn token is never emitted. The thinking
-                    // stays on the message: the template decides whether the next turn sees it.
-                    val message = parsed ?: ChatMessage.assistant(reply.toString(), reasoning.toString().ifEmpty { null })
-                    val answered = message.content.isNotBlank() || !message.reasoning.isNullOrBlank()
-                    mutableState.update {
-                        it.copy(
-                            streaming = null,
-                            streamingReasoning = null,
-                            messages = if (answered) it.messages + message else it.messages,
-                        )
-                    }
-                }
+                // Each round streams one reply; a reply with tool calls is answered with the tools' results and the
+                // model goes on (#408), up to ShowcaseTools.MAX_ROUNDS rounds.
+                var round = 0
+                while (respond(model, tools = round < ShowcaseTools.MAX_ROUNDS)) round++
             }
         }
+    }
+
+    /**
+     * Streams one assistant reply to the conversation and appends it; with [tools] (and the switch on) the model may
+     * call the demo's tools, whose results are appended too. Returns `true` when it called tools, so the model answers
+     * again with their results.
+     */
+    @OptIn(ExperimentalKggmlApi::class)
+    private suspend fun respond(model: ChatModel, tools: Boolean): Boolean {
+        val state = mutableState.value
+        // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
+        // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
+        val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
+        val chatOptions = state.chatOptionsFor(model).let {
+            if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
+        }.let {
+            // Tool calls need a Jinja template (the model's or a custom one): builtin formats render no tools.
+            if (tools && state.toolsEnabled && it.template !is ChatTemplate.Builtin) it.copy(tools = showcaseTools.tools) else it
+        }
+        val reply = StringBuilder()
+        val reasoning = StringBuilder()
+        var parsed: ChatMessage? = null
+        mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "", streamingReasoning = null) }
+        val wholePrompt = promptCacheEmpty
+        promptCacheEmpty = false
+        try {
+            // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
+            // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
+            val promptTokens = if (wholePrompt) model.countTokens(conversation, chatOptions) else null
+            val result = model.chatEvents(conversation, generationOptions(state), chatOptions)
+                .streamInto(reply, reasoning, onMessage = { parsed = it }) { text, thinking ->
+                    mutableState.update { it.copy(streaming = text.trim(), streamingReasoning = thinking?.trim()) }
+                }
+            val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
+            val dropped = droppedLabel(model.chatDroppedMessages)
+            mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
+        } finally {
+            // Kept as generated (not trimmed): the next turn re-renders it, and the same text keeps the shared
+            // prefix with the KV cache as long as possible. The end-of-turn token is never emitted. The thinking
+            // stays on the message: the template decides whether the next turn sees it.
+            val message = parsed ?: ChatMessage.assistant(reply.toString(), reasoning.toString().ifEmpty { null })
+            val answered = message.content.isNotBlank() || !message.reasoning.isNullOrBlank() || message.toolCalls.isNotEmpty()
+            mutableState.update {
+                it.copy(
+                    streaming = null,
+                    streamingReasoning = null,
+                    messages = if (answered) it.messages + message else it.messages,
+                )
+            }
+        }
+        val calls = parsed?.toolCalls.orEmpty()
+        if (calls.isEmpty()) return false
+        // The app runs the tools: the SDK only parses the calls. Each result answers its call by id.
+        val results = calls.map { ChatMessage.tool(it.id, showcaseTools.run(it)) }
+        mutableState.update { it.copy(messages = it.messages + results) }
+        return true
     }
 
     /** "Attach audio": starts recording a clip, or stops the running recording. */
@@ -803,6 +835,8 @@ class LlmChatController(
             when (event) {
                 is ChatEvent.ReasoningDelta -> delta(reasoning, event.text)
                 is ChatEvent.ContentDelta -> delta(sink, event.text)
+                // Shown with the message once the reply completes (it carries every call).
+                is ChatEvent.ToolCallParsed -> Unit
                 is ChatEvent.Completed -> {
                     tokens = event.reply.tokenCount
                     reason = event.reply.stopReason
