@@ -57,7 +57,8 @@ class LlmChatToolsTest {
         // Both rounds offer the tools; the second sees the calls and their results.
         val calls = h.model.calls
         assertEquals(2, calls.size)
-        assertTrue(calls.all { call -> call.chatOptions.tools.map { it.name } == listOf(ShowcaseTools.CALCULATOR, ShowcaseTools.CURRENT_TIME) })
+        val names = listOf(ShowcaseTools.CALCULATOR, ShowcaseTools.CURRENT_TIME)
+        assertTrue(calls.all { call -> call.chatOptions.tools.map { it.name } == names })
         assertEquals(messages.dropLast(1), calls.last().messages.filter { it.role != ChatRole.SYSTEM })
         assertTrue(messages.last().content.isNotBlank())
     }
