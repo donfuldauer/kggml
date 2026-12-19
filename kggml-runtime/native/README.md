@@ -257,11 +257,13 @@ kleidiai_mode() {
 ./kggml-whisper/native/scripts/build-host.sh --no-tests
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
-cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON && cmake --build build/native
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON
+cmake --build build/native
 found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
 [[ ${found} == ON ]]
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
-cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF
+cmake --build build/native
 found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
 [[ ${found} == OFF ]]
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
