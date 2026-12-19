@@ -5,13 +5,13 @@ import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
-import com.donfuldauer.kggml.whisper.streaming.OverflowPolicy
-import com.donfuldauer.kggml.whisper.streaming.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.OverflowPolicy
+import com.donfuldauer.kggml.core.speech.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.SpeechTurn
 import com.donfuldauer.kggml.whisper.streaming.SileroFrameClassifier
-import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
-import com.donfuldauer.kggml.whisper.streaming.VadTurnDetector
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
+import com.donfuldauer.kggml.whisper.streaming.vadTurnDetector
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
@@ -39,7 +39,7 @@ internal sealed interface StreamSource {
  * independent pipeline with its own native state):
  *
  * ```
- * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ VadTurnDetector (energy, or the
+ * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ SpeechTurnDetector (energy, or the
  *     stream's own Silero VAD on the engine thread, #302)
  *     ├─ turn in progress, every partialStep of new audio ─▶ decode (single segment, no timestamps) ─▶ Partial
  *     └─ finished turn ─▶ decode with carried prompt tokens ─▶ CommittedSegment… ─▶ prompt history
@@ -75,14 +75,14 @@ internal class WhisperStream(
         /** The probabilities of the stream's Silero VAD while [engine]'s classifyStream runs a drain (#302). */
         private var sileroProbabilities: ((FloatArray, Int) -> FloatArray)? = null
         private val vad = if (silero == null) {
-            VadTurnDetector(options.vad) { pendingTurns.addLast(it) }
+            vadTurnDetector(options.vad) { pendingTurns.addLast(it) }
         } else {
             val classifier = SileroFrameClassifier(
                 frameSamples = VadDetector.Silero.WINDOW_SAMPLES,
                 threshold = silero.threshold,
                 negativeThreshold = silero.negativeThreshold,
             ) { frames, samples -> checkNotNull(sileroProbabilities) { "Silero VAD used outside a drain" }(frames, samples) }
-            VadTurnDetector(options.vad, classifier) { pendingTurns.addLast(it) }
+            vadTurnDetector(options.vad, classifier) { pendingTurns.addLast(it) }
         }
         private val partialStepSamples = WindowFloor.samplesForMs(options.partialStepMs)
         private val partialOptions = options.transcription.copy(
