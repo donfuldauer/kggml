@@ -28,6 +28,10 @@
   - changed-files:
       - any-glob-to-any-file: ['kggml-diffusion/**', 'kggml-diffusion-tokenizer-*/**', 'kggml-upscaler/**']
 
+'mod:transcribe':
+  - changed-files:
+      - any-glob-to-any-file: ['kggml-transcribe/**', 'kggml-transcribe-*/**']
+
 'mod:model-manager':
   - changed-files:
       - any-glob-to-any-file: 'kggml-model-manager/**'
