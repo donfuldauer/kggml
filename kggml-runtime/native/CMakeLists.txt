@@ -90,11 +90,7 @@ if(
     AND (
         CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a"
         OR CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"
-        OR (
-            NOT CMAKE_OSX_ARCHITECTURES
-            AND NOT ANDROID
-            AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"
-        )
+        OR (NOT CMAKE_OSX_ARCHITECTURES AND NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
     )
 )
     set(_kggml_kleidiai_default ON)
