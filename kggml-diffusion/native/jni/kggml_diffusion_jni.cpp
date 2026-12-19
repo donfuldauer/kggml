@@ -491,8 +491,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
 
         kggml_diffusion_context * context = from_handle(handle);
         return generate_with_listener(env, context, listener, out_dims, out_pixels,
-                                      [&](kggml_diffusion_progress_callback cb, kggml_diffusion_preview_callback preview,
-                                          void * user_data, kggml_diffusion_image * out) {
+                                      [&](kggml_diffusion_progress_callback cb,
+                                          kggml_diffusion_preview_callback preview, void * user_data,
+                                          kggml_diffusion_image * out) {
                                           p.preview_cb = preview;
                                           return kggml_diffusion_generate(context, &p, cb, nullptr, user_data, out);
                                       });

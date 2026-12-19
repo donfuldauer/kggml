@@ -271,7 +271,14 @@ function(_kggml_sd_patch_model_loader content_var)
 endfunction()
 
 # Replaces each of the `expected` occurrences of `old` in `content_var` with `new`; fails on any other count.
-function(_kggml_sd_replace_n content_var old new expected label)
+function(
+    _kggml_sd_replace_n
+    content_var
+    old
+    new
+    expected
+    label
+)
     string(LENGTH "${${content_var}}" _before)
     string(REPLACE "${old}" "" _without "${${content_var}}")
     string(LENGTH "${_without}" _after)

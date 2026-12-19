@@ -154,7 +154,6 @@ foreach(
     endif()
 endforeach()
 
-
 # #411: the patched lora.hpp throws instead of asserting on a delta of the wrong size, and pmid.hpp is copied next to it.
 file(READ "${KGGML_SD_WORK_DIR}/ok/lora.hpp" _patched_lora)
 foreach(_needle "sd_lora.hpp" "throw kggml::diffusion::LoraMismatch(")

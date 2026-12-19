@@ -106,8 +106,8 @@ struct Generation {
     int32_t preview_mode = KGGML_DIFFUSION_PREVIEW_NONE;
     int32_t preview_interval = 1;
     bool preview_noisy = false;
-    int32_t width = 0;  // request size: previews are scaled up to it
-    int32_t height = 0; //
+    int32_t width = 0;             // request size: previews are scaled up to it
+    int32_t height = 0;            //
     int32_t denoise_total = 0;     // total of the last denoising progress point
     int32_t last_preview_step = 0; // step of the last preview handed out (at most one per step)
     /// The preview callback threw: the generation stops at its next progress point.
@@ -825,7 +825,8 @@ kggml_status validate_image_to_image(const kggml_diffusion_context & context,
 /// Rejects live-preview settings (#410) that are not well-formed for `context`.
 kggml_status validate_preview(const kggml_diffusion_context & context, const kggml_diffusion_generate_params & p) {
     if (p.preview_mode < KGGML_DIFFUSION_PREVIEW_NONE || p.preview_mode > KGGML_DIFFUSION_PREVIEW_VAE) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("preview_mode " + std::to_string(p.preview_mode) + " out of range").c_str());
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("preview_mode " + std::to_string(p.preview_mode) + " out of range").c_str());
     }
     if (p.preview_mode == KGGML_DIFFUSION_PREVIEW_NONE) {
         return KGGML_STATUS_OK;

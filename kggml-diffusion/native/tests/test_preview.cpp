@@ -238,9 +238,9 @@ TEST(DiffusionPreview, ConcurrentContextsEachReceiveOnlyTheirOwnPreviews) {
                 cv.wait(lock, [&] { return ready == kThreads; });
             }
             Image img;
-            pt.status = simulate(contexts[i].get(),
-                                 preview_params(pt.steps, pt.width, 8, KGGML_DIFFUSION_PREVIEW_PROJ, pt.interval),
-                                 pt.rec, img);
+            pt.status =
+                simulate(contexts[i].get(),
+                         preview_params(pt.steps, pt.width, 8, KGGML_DIFFUSION_PREVIEW_PROJ, pt.interval), pt.rec, img);
         });
     }
     for (auto & t : threads) t.join();
