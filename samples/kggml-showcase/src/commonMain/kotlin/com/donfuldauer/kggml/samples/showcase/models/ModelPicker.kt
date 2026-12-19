@@ -28,7 +28,8 @@ enum class ModelSlot(
     /** What the slot holds, for the "nothing downloaded" hint. */
     val noun: String,
 ) {
-    WHISPER(setOf(ModelKind.WHISPER), setOf("bin"), "speech"),
+    // Whisper's ggml .bin files, and Moonshine streaming GGUF files (by name: any other .gguf is an LLM's).
+    WHISPER(setOf(ModelKind.WHISPER, ModelKind.MOONSHINE), setOf("bin", "gguf"), "speech"),
     LLM(setOf(ModelKind.LLM, ModelKind.VISION_LLM), setOf("gguf"), "LLM"),
     VISION_PROJECTOR(setOf(ModelKind.VISION_PROJECTOR), setOf("gguf"), "vision projector"),
 
@@ -45,13 +46,22 @@ enum class ModelSlot(
         val name = fileName.lowercase()
         if (name.substringAfterLast('.', "") !in extensions) return false
         val projector = "mmproj" in name
+        val moonshine = isMoonshineFile(name)
         return when (this) {
-            LLM -> !projector
+            WHISPER -> name.endsWith(".bin") || moonshine
+            LLM -> !projector && !moonshine
             VISION_PROJECTOR -> projector
             else -> true
         }
     }
 }
+
+/**
+ * Whether [fileName] is a Moonshine streaming GGUF for `kggml-transcribe` (#402): a `.gguf` whose name says
+ * `moonshine`, as the catalog's and transcribe.cpp's published files are named. The Whisper Studio opens it with
+ * `TranscribeEngine`; the LLM screens never offer it.
+ */
+fun isMoonshineFile(fileName: String): Boolean = fileName.lowercase().let { it.endsWith(".gguf") && "moonshine" in it }
 
 /**
  * A downloaded model a screen can use.

@@ -35,6 +35,18 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * `TranscribeEngine` (Moonshine streaming, #402) on [audioPath], language `en`: `transcribe` of the whole clip, or
+     * with [stream] `transcribeStream` of it in [WhisperStream.CHUNK_MS] chunks as one native stream (no voice-activity
+     * gate, no partial hypotheses). The text is scored against [WhisperStream.REFERENCE].
+     */
+    data class TranscribeRun(
+        override val id: String,
+        val modelPath: String,
+        val audioPath: String,
+        val stream: Boolean,
+    ) : BenchmarkScenario
+
     /** `LlamaEngine.generate` of the [PromptBuilder] prompt, greedy, [MAX_TOKENS] tokens, full prefill each time. */
     data class LlamaGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -97,6 +109,12 @@ internal sealed interface BenchmarkScenario {
                     )
                 }
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
+                BenchmarkEngine.TRANSCRIBE -> TranscribeRun(
+                    id,
+                    model(),
+                    resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" }),
+                    stream = options.workload == WhisperWorkload.STREAM,
+                )
             }
         }
     }

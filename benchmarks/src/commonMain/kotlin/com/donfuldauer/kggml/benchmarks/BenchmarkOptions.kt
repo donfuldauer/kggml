@@ -9,14 +9,23 @@ internal enum class BenchmarkEngine(val id: String) {
     WHISPER("whisper"),
     LLAMA("llama"),
     DIFFUSION("diffusion"),
+
+    /** `TranscribeEngine` (transcribe.cpp, Moonshine streaming, #402). */
+    TRANSCRIBE("transcribe"),
 }
 
-/** What a [BenchmarkEngine.WHISPER] scenario runs (#399). */
+/**
+ * What a speech scenario runs: [BenchmarkEngine.WHISPER] (#399) or [BenchmarkEngine.TRANSCRIBE] (#402, which has no
+ * encoder window and takes [TRANSCRIBE] and [STREAM] only).
+ */
 internal enum class WhisperWorkload(val id: String) {
-    /** `WhisperEngine.transcribe` of the whole clip. */
+    /** `transcribe` of the whole clip. */
     TRANSCRIBE("transcribe"),
 
-    /** `WhisperEngine.transcribeStream` of the clip, encoding the full 30 s window per turn. */
+    /**
+     * `transcribeStream` of the clip: Whisper encodes the full 30 s window per turn; the transcribe engine feeds one
+     * native stream.
+     */
     STREAM("stream"),
 
     /** As [STREAM], with `WhisperEncoderWindow.FitAudio`: each turn encodes a window fitted to its audio. */
@@ -42,8 +51,9 @@ internal enum class LlamaWorkload(val id: String) {
  * @property scenarioId free-form id echoed into the report (`whisper-tiny-en-q8`, ...); it also names the model.
  * @property engine the engine to drive.
  * @property model the model file (not for [BenchmarkEngine.NOOP]).
- * @property audio the 16 kHz mono 16-bit WAV file ([BenchmarkEngine.WHISPER] only).
- * @property workload what a [BenchmarkEngine.WHISPER] scenario runs ([WhisperWorkload.TRANSCRIBE] by default).
+ * @property audio the 16 kHz mono 16-bit WAV file ([BenchmarkEngine.WHISPER] and [BenchmarkEngine.TRANSCRIBE] only).
+ * @property workload what a [BenchmarkEngine.WHISPER] or [BenchmarkEngine.TRANSCRIBE] scenario runs
+ *   ([WhisperWorkload.TRANSCRIBE] by default).
  * @property llamaWorkload what a [BenchmarkEngine.LLAMA] scenario runs ([LlamaWorkload.GENERATE] by default).
  * @property draft the draft model file of [LlamaWorkload.SPECULATIVE] (required there, rejected elsewhere).
  * @property backend the requested compute backend.
@@ -102,10 +112,11 @@ internal data class BenchmarkOptions(
         val USAGE: String = """
             |Options (all --name value):
             |  --scenario <id>            scenario id echoed into the report (required)
-            |  --engine <e>               noop | whisper | llama | diffusion (required)
-            |  --model <path>             model file (whisper, llama, diffusion)
-            |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper)
+            |  --engine <e>               noop | whisper | llama | diffusion | transcribe (required)
+            |  --model <path>             model file (whisper, llama, diffusion, transcribe)
+            |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper, transcribe)
             |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
+            |                             transcribe: transcribe | stream (default transcribe);
             |                             llama: generate | speculative (default generate)
             |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
@@ -150,16 +161,13 @@ internal data class BenchmarkOptions(
             val model = values[MODEL]
             require(engine == BenchmarkEngine.NOOP || !model.isNullOrBlank()) { "--$MODEL is required for $engineName" }
             val audio = values[AUDIO]
-            require(engine != BenchmarkEngine.WHISPER || !audio.isNullOrBlank()) { "--$AUDIO is required for whisper" }
+            val speech = engine == BenchmarkEngine.WHISPER || engine == BenchmarkEngine.TRANSCRIBE
+            require(!speech || !audio.isNullOrBlank()) { "--$AUDIO is required for $engineName" }
             val workloadName = values[WORKLOAD]
-            require(workloadName == null || engine == BenchmarkEngine.WHISPER || engine == BenchmarkEngine.LLAMA) {
-                "--$WORKLOAD is only for whisper and llama"
+            require(workloadName == null || speech || engine == BenchmarkEngine.LLAMA) {
+                "--$WORKLOAD is only for whisper, transcribe and llama"
             }
-            val workload = workloadName?.takeIf { engine == BenchmarkEngine.WHISPER }?.let { name ->
-                requireNotNull(WhisperWorkload.entries.firstOrNull { it.id == name }) {
-                    "unknown workload '$name' (${WhisperWorkload.entries.joinToString { it.id }})"
-                }
-            } ?: WhisperWorkload.TRANSCRIBE
+            val workload = workloadName?.takeIf { speech }?.let { speechWorkload(engine, it) } ?: WhisperWorkload.TRANSCRIBE
             val llamaWorkload = workloadName?.takeIf { engine == BenchmarkEngine.LLAMA }?.let { name ->
                 requireNotNull(LlamaWorkload.entries.firstOrNull { it.id == name }) {
                     "unknown workload '$name' (${LlamaWorkload.entries.joinToString { it.id }})"
@@ -188,6 +196,18 @@ internal data class BenchmarkOptions(
                 loadRepetitions = values.int(LOAD_REPETITIONS, DEFAULT_LOAD_REPETITIONS, 1..Int.MAX_VALUE),
                 out = values[OUT],
             )
+        }
+
+        /** The speech [WhisperWorkload] named [name] that [engine] runs (transcribe.cpp: no fitted encoder window). */
+        private fun speechWorkload(engine: BenchmarkEngine, name: String): WhisperWorkload {
+            val workloads = if (engine == BenchmarkEngine.TRANSCRIBE) {
+                listOf(WhisperWorkload.TRANSCRIBE, WhisperWorkload.STREAM)
+            } else {
+                WhisperWorkload.entries
+            }
+            return requireNotNull(workloads.firstOrNull { it.id == name }) {
+                "unknown ${engine.id} workload '$name' (${workloads.joinToString { it.id }})"
+            }
         }
 
         private fun Map<String, String>.int(name: String, default: Int, range: IntRange): Int {

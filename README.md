@@ -25,6 +25,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Text generation, structured output, embeddings, image and audio understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images and audio) | `kggml-llama` (+ `kggml-llama-multimodal` for images and audio) |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
+| Streaming speech-to-text with Moonshine | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) | `kggml-transcribe` |
 
 Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper on iOS, the Neural Engine through
 Core ML. Model files are not bundled: your app downloads them (the optional `kggml-model-manager` module does
@@ -48,7 +49,7 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 - [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
   [Diffusion](#image-generation-kggml-diffusion), [Upscaler](#image-upscaling-kggml-upscaler), [Model manager](#downloads-and-memory-kggml-model-manager),
-  [Microphone](#microphone-capture-kggml-audio)
+  [Microphone](#microphone-capture-kggml-audio), [Moonshine](#streaming-speech-to-text-kggml-transcribe)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
 - [macOS (Kotlin/Native)](#macos-kotlinnative)
@@ -65,9 +66,10 @@ Kggml is split into small Gradle modules so an app includes only the native code
 
 ```mermaid
 flowchart TD
-    app["your app"] --> W & L & LM & LA & D & DT & UP & MM & AU
+    app["your app"] --> W & T & L & LM & LA & D & DT & UP & MM & AU
 
     W["kggml-whisper<br/>whisper.cpp"]
+    T["kggml-transcribe<br/>transcribe.cpp: Moonshine streaming<br/>optional"]
     L["kggml-llama<br/>llama.cpp"]
     LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
     LA["kggml-llama-agent<br/>chat parser: reasoning, tool calls<br/>optional add-on"]
@@ -82,7 +84,7 @@ flowchart TD
     CL["kggml-runtime-opencl"]
     API["kggml-core-api<br/>pure Kotlin API types"]
 
-    W & L & D & UP --> R
+    W & T & L & D & UP --> R
     LM -.->|"LlamaMultimodal.install()"| L
     LA -.->|"LlamaAgent.install()"| L
     DT -.->|"T5Tokenizer.install() ..."| D
@@ -103,6 +105,7 @@ flowchart TD
 | `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
+| `kggml-transcribe` | Optional, experimental. `TranscribeEngine`: transcribe.cpp streaming speech-to-text with Moonshine models (MIT, English), committed and partial text as the audio arrives, the same `SpeechToTextEngine` API as `WhisperEngine` (from 0.6.0 on). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
 | `kggml-audio` | Optional, experimental. `MicrophoneCapture`: the platform microphone (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream`. Pure Kotlin. |
@@ -117,9 +120,9 @@ How the pieces fit together:
 - **Native bridges.** Android and the JVM call native code through JNI; iOS and macOS use Kotlin/Native cinterop.
   Every native entry point catches C++ exceptions and returns an error code that Kotlin turns into an
   `InferenceException`.
-- **Pinned upstreams.** ggml, whisper.cpp, llama.cpp and stable-diffusion.cpp are git submodules under each module's
-  `native/third_party/`, pinned to the commits listed in [`NOTICE`](NOTICE). CI checks that each submodule matches
-  its pin.
+- **Pinned upstreams.** ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp and transcribe.cpp are git submodules
+  under each module's `native/third_party/`, pinned to the commits listed in [`NOTICE`](NOTICE). CI checks that each
+  submodule matches its pin.
 
 The rest of the repository:
 
@@ -165,6 +168,7 @@ sourceSets {
 
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
+        implementation("com.donfuldauer:kggml-transcribe") // optional: Moonshine streaming speech-to-text (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
         implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)
@@ -549,6 +553,41 @@ suspend fun dictate() {
         println("Microphone stopped: ${e.reason}") // PERMISSION_DENIED, INTERRUPTED, DEVICE_LOST, …
     }
 }
+```
+
+### Streaming speech-to-text (`kggml-transcribe`)
+
+The optional `kggml-transcribe` module runs Moonshine streaming models (Useful Sensors, MIT, English) with
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) on the shared ggml (from 0.6.0 on). Unlike
+Whisper's fixed 30 s windows, a streaming model decodes live audio as it arrives and commits text as soon as it is
+stable, which suits dictation and captions. `TranscribeEngine` and `WhisperEngine.asSpeechToTextEngine()` both
+implement `SpeechToTextEngine` of `kggml-core-api`, so the same code runs on either engine: `CommittedSegment` events
+carry final text, `PartialHypothesis` events the part that may still change, and `SpeechStreamOptions.vad` splits the
+audio into speech turns so silence is never decoded. Models such as
+[moonshine-streaming-tiny-Q8_0.gguf](https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf) (50 MB) are
+published by transcribe.cpp. Experimental; backends, models and limits:
+[`kggml-transcribe/README.md`](kggml-transcribe/README.md).
+
+<!-- snippet: transcribe-stream -->
+```kotlin
+// kggml-transcribe is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun dictate(engine: SpeechToTextEngine) {
+    // The VAD splits the audio into speech turns; silence is never decoded.
+    engine.transcribeStream(microphone, sampleRate = 16_000, options = SpeechStreamOptions(vad = SpeechVadConfig()))
+        .collect { event ->
+            when (event) {
+                is TranscriptionEvent.CommittedSegment -> print(event.text) // final, never revised
+                is TranscriptionEvent.PartialHypothesis -> println("… ${event.text}") // may still change
+                else -> Unit
+            }
+        }
+}
+
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun dictateWithMoonshine() =
+    TranscribeEngine("/models/moonshine-streaming-tiny-Q8_0.gguf").use { moonshine -> dictate(moonshine) }
+// The same dictate() runs on Whisper too: dictate(whisperEngine.asSpeechToTextEngine())
 ```
 
 ### Text generation (`kggml-llama`)
@@ -1104,6 +1143,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | --- | ---: | ---: |
 | `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
 | `kggml-whisper` | 0.63 | 0.67 |
+| `kggml-transcribe` (optional, Moonshine) | 0.34 | 0.35 |
 | `kggml-llama` | 4.86 | 5.26 |
 | `kggml-llama-multimodal` (optional, images and audio) | 2.46 | 2.75 |
 | `kggml-llama-agent` (optional, reasoning separation) | 2.34 | 2.50 |

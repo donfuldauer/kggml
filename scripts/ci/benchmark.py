@@ -87,9 +87,13 @@ CHILD_TIMEOUT_SECONDS = 30 * 60
 DEFAULT_ANDROID_TIMEOUT_MINUTES = 60
 
 NOOP = "noop"
-ENGINES = ("whisper", "llama", "diffusion")
+ENGINES = ("whisper", "llama", "diffusion", "transcribe")
 # The scenarios of a whisper model: scenario id suffix -> the harness's --workload (benchmarks/README.md, #399).
 WHISPER_WORKLOADS = {"": "transcribe", "-stream": "stream", "-stream-fit-audio": "stream-fit-audio"}
+# The scenarios of a transcribe (Moonshine streaming, #402) model: the same, without an encoder window to fit.
+TRANSCRIBE_WORKLOADS = {"": "transcribe", "-stream": "stream"}
+# Engines whose scenarios read the manifest's audio clip.
+AUDIO_ENGINES = frozenset({"whisper", "transcribe"})
 # A llama entry with a `draft` (another llama entry's id) adds `<id>-speculative`: the harness's --workload speculative
 # with that model as --draft (#299). Report-only: `compare` lists its metrics and never judges them.
 SPECULATIVE_SUFFIX = "-speculative"
@@ -114,12 +118,14 @@ NATIVE_BUILDS = {
     "whisper": ("native-whisper", "kggml.whisper.native.path", "kggml_whisper_jni", "kggml-whisper"),
     "llama": ("native-llama", "kggml.llama.native.path", "kggml_llama_jni", "kggml-llama"),
     "diffusion": ("native-diffusion", "kggml.diffusion.native.path", "kggml_diffusion_jni", "kggml-diffusion"),
+    "transcribe": ("native-transcribe", "kggml.transcribe.native.path", "kggml_transcribe_jni", "kggml-transcribe"),
 }
 SUBMODULES = {
     "ggmlCommit": "kggml-runtime/native/third_party/ggml",
     "whisperCommit": "kggml-whisper/native/third_party/whisper.cpp",
     "llamaCommit": "kggml-llama/native/third_party/llama.cpp",
     "diffusionCommit": "kggml-diffusion/native/third_party/stable-diffusion.cpp",
+    "transcribeCommit": "kggml-transcribe/native/third_party/transcribe.cpp",
 }
 
 URL_RE = re.compile(r"^https://huggingface\.co/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/resolve/([0-9a-f]{40})/([^/?#]+)$")
@@ -256,10 +262,11 @@ def draft_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) -> lis
 
 
 def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
-    """The (scenario id, workload) pairs of `model`: one per workload for whisper; its id for llama, plus
-    `<id>-speculative` when it has a draft; its id otherwise."""
-    if model["engine"] == "whisper":
-        return [(f"{model['id']}{suffix}", workload) for suffix, workload in WHISPER_WORKLOADS.items()]
+    """The (scenario id, workload) pairs of `model`: one per workload for whisper and transcribe; its id for llama,
+    plus `<id>-speculative` when it has a draft; its id otherwise."""
+    if model["engine"] in AUDIO_ENGINES:
+        workloads = WHISPER_WORKLOADS if model["engine"] == "whisper" else TRANSCRIBE_WORKLOADS
+        return [(f"{model['id']}{suffix}", workload) for suffix, workload in workloads.items()]
     scenarios: list[tuple[str, str | None]] = [(str(model["id"]), None)]
     if model["engine"] == "llama" and model.get("draft"):
         scenarios.append((f"{model['id']}{SPECULATIVE_SUFFIX}", SPECULATIVE_WORKLOAD))
@@ -720,8 +727,7 @@ def native_dirs(engines: Iterable[str], system: str) -> dict[str, Path]:
             missing.append(f"build/{build_dir}/{sub}")
     if missing:
         commands = "\n".join(
-            f"  ./{NATIVE_BUILDS[n][3]}/native/scripts/build-host.sh --no-tests"
-            for n in ("runtime", "whisper", "llama", "diffusion")
+            f"  ./{NATIVE_BUILDS[n][3]}/native/scripts/build-host.sh --no-tests" for n in ("runtime", *ENGINES)
         )
         raise BenchmarkError(
             f"the host native libraries are missing ({', '.join(missing)}). Build them (Release presets "
@@ -894,7 +900,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         raise BenchmarkError(f"{DIST_LIB.relative_to(REPO_ROOT)} has no jars: run {DIST_TASK}")
     check_label(args.runner, "the runner name")
     paths = verified_inputs(models, cache)
-    audio = audio_path(manifest) if any(m["engine"] == "whisper" for m in models) else None
+    audio = audio_path(manifest) if any(m["engine"] in AUDIO_ENGINES for m in models) else None
 
     env = dict(os.environ)
     if args.cpu_variant:
@@ -924,7 +930,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 BACKENDS[cli_backend],
                 child_out,
                 paths[model["id"]] if model else None,
-                audio if engine == "whisper" else None,
+                audio if engine in AUDIO_ENGINES else None,
                 args.repetitions,
                 workload,
                 paths[draft] if draft else None,
@@ -1147,7 +1153,7 @@ def cmd_android(args: argparse.Namespace) -> int:
         raise BenchmarkError(f"no instrumentation of {ANDROID_PACKAGE} is installed")
 
     inputs = verified_inputs(models, cache)
-    audio = audio_path(manifest) if any(m["engine"] == "whisper" for m in models) else None
+    audio = audio_path(manifest) if any(m["engine"] in AUDIO_ENGINES for m in models) else None
     timeout = args.timeout_minutes * 60.0
     replacements = path_replacements(cache)
     try:
@@ -1173,7 +1179,7 @@ def cmd_android(args: argparse.Namespace) -> int:
                 "kggml.bench.scenario": scenario_id,
                 "kggml.bench.engine": engine,
                 "kggml.bench.model": device_models[model["id"]] if model else None,
-                "kggml.bench.audio": device_audio if engine == "whisper" else None,
+                "kggml.bench.audio": device_audio if engine in AUDIO_ENGINES else None,
                 "kggml.bench.workload": workload,
                 "kggml.bench.draft": device_models[draft] if draft else None,
                 "kggml.bench.backend": BACKENDS[cli_backend],
@@ -1644,7 +1650,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--scenarios",
             help="comma-separated scenario ids: manifest ids, <id>-stream / <id>-stream-fit-audio of whisper "
-            "models and <id>-speculative of llama models with a draft (overrides --set; noop always runs)",
+            "models, <id>-stream of transcribe models and <id>-speculative of llama models with a draft (overrides "
+            "--set; noop always runs)",
         )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 

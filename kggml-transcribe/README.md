@@ -93,6 +93,7 @@ simulator, macOS and Android devices.
 ## Manual verification
 
 Before a release (`docs/MANUAL_VERIFICATION.md`): on a real Android phone and an iPhone, transcribe live speech with
-`moonshine-streaming-tiny-Q8_0.gguf` through `kggml-audio`'s `MicrophoneCapture` (the snippet above with
-`MicrophoneCapture.frames()` and its `format()`; the showcase's Moonshine engine is pending, the last part of #402): committed text appears while speaking, partial text follows the speech, a
+`moonshine-streaming-tiny-Q8_0.gguf` through `kggml-audio`'s `MicrophoneCapture` (the showcase's Whisper screen with
+the Moonshine model, [procedure](../samples/kggml-showcase/README.md#live-dictation-with-moonshine-streaming), or the
+snippet above with `MicrophoneCapture.frames()` and its `format()`): committed text appears while speaking, partial text follows the speech, a
 pause commits the turn, and stopping the collection ends the stream at once.

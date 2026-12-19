@@ -32,6 +32,16 @@
       "set": "extended"
     },
     {
+      "id": "moonshine-streaming-tiny-q8",
+      "engine": "transcribe",
+      "url": "https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/4125c28c22a76494162094ab3566387cd92fb2f5/moonshine-streaming-tiny-Q8_0.gguf",
+      "sha256": "930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e",
+      "sizeBytes": 50462816,
+      "license": "MIT",
+      "licenseUrl": "https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/blob/4125c28c22a76494162094ab3566387cd92fb2f5/LICENSE",
+      "set": "ci"
+    },
+    {
       "id": "llama-qwen05-q4km",
       "engine": "llama",
       "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",

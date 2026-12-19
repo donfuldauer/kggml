@@ -39,6 +39,7 @@ kotlin {
 
             // Pick only the engines you ship; unused engines add no native code to your app.
             implementation("com.donfuldauer:kggml-whisper") // speech-to-text
+            implementation("com.donfuldauer:kggml-transcribe") // optional: Moonshine streaming speech-to-text (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
             implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)

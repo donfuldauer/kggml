@@ -60,10 +60,10 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.models.choicesFor
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.SpeechTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioController
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioScreen
-import com.donfuldauer.kggml.samples.showcase.whisper.WhisperTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.defaultWhisperModelPath
 import com.donfuldauer.kggml.samples.showcase.whisper.platformAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.readAudioFile
@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
 
 /** Platform services used by the Whisper Studio; replaced by deterministic fakes in UI tests. */
 data class WhisperStudioEnvironment(
-    val transcriberFactory: TranscriberFactory = WhisperTranscriberFactory,
+    val transcriberFactory: TranscriberFactory = SpeechTranscriberFactory(),
     val audioCapture: AudioCapture? = platformAudioCapture(),
     val readFile: (String) -> ByteArray = ::readAudioFile,
     val initialModelPath: String = defaultWhisperModelPath(),
@@ -206,7 +206,7 @@ fun ShowcaseApp(
             catalog = modelEnvironment.catalog,
             onUseModel = { model, path ->
                 when (model.kind) {
-                    ModelKind.WHISPER -> {
+                    ModelKind.WHISPER, ModelKind.MOONSHINE -> {
                         whisperStudio.setModelPath(path)
                         selectedName = ShowcaseDestination.WHISPER_STUDIO.name
                     }

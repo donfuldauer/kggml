@@ -285,6 +285,29 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    fun transcribeWorkloads() {
+        fun scenario(workload: String?) = BenchmarkScenario.from(
+            BenchmarkOptions.from(
+                buildMap {
+                    put("scenario", "s")
+                    put("engine", "transcribe")
+                    put("model", "moonshine.gguf")
+                    put("audio", "jfk.wav")
+                    workload?.let { put("workload", it) }
+                },
+            ),
+        ) { "/d/$it" }
+        assertEquals(BenchmarkScenario.TranscribeRun("s", "/d/moonshine.gguf", "/d/jfk.wav", stream = false), scenario(null))
+        assertEquals(
+            BenchmarkScenario.TranscribeRun("s", "/d/moonshine.gguf", "/d/jfk.wav", stream = false),
+            scenario("transcribe"),
+        )
+        assertEquals(BenchmarkScenario.TranscribeRun("s", "/d/moonshine.gguf", "/d/jfk.wav", stream = true), scenario("stream"))
+        // No encoder window to fit (#402).
+        assertFailsWith<IllegalArgumentException> { scenario("stream-fit-audio") }
+    }
+
+    @Test
     fun llamaWorkloads() {
         fun options(workload: String?, draft: String?) = BenchmarkOptions.from(
             buildMap {
@@ -343,6 +366,8 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "draft" to "d"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "generate", "draft" to "d"),
             mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "draft" to "d"),
+            mapOf("scenario" to "x", "engine" to "transcribe", "model" to "m"),
+            mapOf("scenario" to "x", "engine" to "transcribe", "model" to "m", "audio" to "a", "workload" to "speculative"),
         )
         invalid.forEach { values -> assertFailsWith<IllegalArgumentException>(values.toString()) { BenchmarkOptions.from(values) } }
     }
