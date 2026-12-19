@@ -248,14 +248,22 @@ is cached in `build/native`, so each configure names it), then run the same scen
 
 ```bash
 set -euo pipefail   # stop at the first failed build or mode check, before anything is measured
+# ON / OFF: whether a built CPU backend lists the KLEIDIAI feature; fails on a grep error (exit >= 2)
+kleidiai_mode() {
+  local rc=0
+  grep -aq KLEIDIAI "$1" || rc=$?
+  case ${rc} in 0) echo ON ;; 1) echo OFF ;; *) return "${rc}" ;; esac
+}
 ./kggml-whisper/native/scripts/build-host.sh --no-tests
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON && cmake --build build/native
-grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib   # the CPU backend lists the KLEIDIAI feature
+found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
+[[ ${found} == ON ]]
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
-if grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib; then exit 1; fi   # and now does not
+found=$(kleidiai_mode build/native/lib/libggml-cpu.dylib)
+[[ ${found} == OFF ]]
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
 python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
   --current build/bench-kleidiai/report.json
@@ -273,13 +281,18 @@ directory (`build-android.sh` keeps it) and rebuild both APKs before each run, o
 
 ```bash
 set -euo pipefail   # stop at the first failed build or mode check, before anything is installed or measured
+# ON / OFF: whether a built CPU backend lists the KLEIDIAI feature; fails on a grep error (exit >= 2)
+kleidiai_mode() {
+  local rc=0
+  grep -aq KLEIDIAI "$1" || rc=$?
+  case ${rc} in 0) echo ON ;; 1) echo OFF ;; *) return "${rc}" ;; esac
+}
 export ANDROID_NDK_HOME=/path/to/ndk   # the preset's toolchain file reads it
 cpu_module=build/native-android-arm64-v8a/lib/libggml-cpu-android_armv8.2_1.so
 for mode in OFF ON; do
   cmake -S kggml-runtime/native --preset android-arm64-v8a -DKGGML_CPU_KLEIDIAI=${mode}
   ./gradlew -Pkggml.bundleNative=true :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
-  found=OFF
-  if grep -aq KLEIDIAI "${cpu_module}"; then found=ON; fi
+  found=$(kleidiai_mode "${cpu_module}")
   [[ ${found} == "${mode}" ]]   # the module was built in the intended mode
   scripts/bench/run-android-apks.sh --suite standard --out "build/bench-kleidiai-${mode}-android"
 done
