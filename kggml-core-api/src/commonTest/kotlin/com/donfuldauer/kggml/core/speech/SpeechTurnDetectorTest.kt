@@ -118,6 +118,10 @@ class SpeechTurnDetectorTest {
         assertFailsWith<IllegalArgumentException> { detector(turns, minSpeechMs = 268_435_460, maxTurnMs = 300_000) }
         assertFailsWith<IllegalArgumentException> { detector(turns, maxTurnMs = Int.MAX_VALUE) }
         assertFailsWith<IllegalArgumentException> { detector(turns, maxTurnMs = 300_001) }
+        // A huge frame is rejected by the limit checks before any buffer is allocated.
+        assertFailsWith<IllegalArgumentException> {
+            SpeechTurnDetector(EnergyFrameClassifier(Int.MAX_VALUE, 0.1f), TurnLimits(0, 0, 0, 300_000)) {}
+        }
         assertFailsWith<IllegalStateException> { SpeechTurn(FloatArray(4), 0, 0, TurnEndReason.PAUSE) }
     }
 }

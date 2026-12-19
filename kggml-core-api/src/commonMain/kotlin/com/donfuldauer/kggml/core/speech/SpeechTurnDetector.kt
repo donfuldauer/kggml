@@ -171,13 +171,8 @@ public class SpeechTurnDetector(
     private val onsetFrames = framesForMs(limits.minSpeechMs, frameSamples)
     private val pauseFrames = framesForMs(limits.trailingSilenceMs, frameSamples)
 
-    // Up to ~1 s of frames, classified together (one native call per batch for Silero).
-    private val batchFrames = maxOf(1, SpeechToTextEngine.SAMPLE_RATE / frameSamples)
-    private val batch = FloatArray(batchFrames * frameSamples)
-    private val voiced = BooleanArray(batchFrames)
-    private var batchFill = 0
-
-    // Sizes in Long first: limits near Int.MAX_VALUE ms must be rejected, never wrap into small buffers.
+    // Sizes in Long first, checked before any buffer is allocated: limits near Int.MAX_VALUE ms (or a huge frame)
+    // must be rejected, never wrap into small buffers or fail an allocation.
     private val historySamples = samplesForMs(limits.preRollMs) + onsetFrames.toLong() * frameSamples
     private val turnSamples = samplesForMs(limits.maxTurnMs)
 
@@ -189,6 +184,12 @@ public class SpeechTurnDetector(
             "preRollMs + minSpeechMs rounded up to whole frames + one frame must fit in maxTurnMs (${limits.maxTurnMs} ms)"
         }
     }
+
+    // Up to ~1 s of frames, classified together (one native call per batch for Silero).
+    private val batchFrames = maxOf(1, SpeechToTextEngine.SAMPLE_RATE / frameSamples)
+    private val batch = FloatArray(batchFrames * frameSamples)
+    private val voiced = BooleanArray(batchFrames)
+    private var batchFill = 0
 
     // Pre-roll + onset history while in SILENCE (circular); fits in Int, checked above.
     private val historyCapacity = historySamples.toInt()
