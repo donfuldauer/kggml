@@ -99,7 +99,7 @@ internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: S
     println(summarize(pcm))
 }
 
-internal suspend fun inferenceTimings(llama: LlamaEngine, whisper: WhisperEngine, pcm: FloatArray) {
+internal suspend fun inferenceTimings(llamaEngine: LlamaEngine, whisperEngine: WhisperEngine, audio: FloatArray) {
     // snippet:start inference-timings
     // Timing statistics are experimental API (README, "Versioning and API stability").
     @OptIn(ExperimentalKggmlApi::class)
@@ -111,7 +111,7 @@ internal suspend fun inferenceTimings(llama: LlamaEngine, whisper: WhisperEngine
         println("real-time factor ${transcription.realTimeFactor}, encoder ${transcription.encodeMs} ms")
     }
     // snippet:end inference-timings
-    logSpeed(llama, whisper, pcm)
+    logSpeed(llamaEngine, whisperEngine, audio)
 }
 
 internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: ByteArray) {
