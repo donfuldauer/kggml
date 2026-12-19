@@ -18,23 +18,25 @@
 #   1  a check failed or was cancelled (with fail-fast, as soon as the first one does); a cancelled copy of a job
 #      that also passed in another run on the same head (a duplicate) does not count. Also: the PR has a merge
 #      conflict while a workflow it should start has no run (GitHub starts no pull_request run until it is resolved)
-#   2  deadline hit: a check stayed queued, a workflow the push starts had no run, or the PR head did not become the
-#      pushed commit, past --queued-deadline after this script started (run it right after the push), or a check ran
-#      past --running-deadline since it started = infrastructure failure
+#   2  deadline hit: a check stayed queued, or a workflow the push starts had no run, past --queued-deadline after
+#      this script started (run it right after the push), or a check ran past --running-deadline since it started =
+#      infrastructure failure
 #   3  cannot query checks (no `gh`, not authenticated, PR not found): poll the check runs another way
 #      (e.g. GitHub MCP `pull_request_read` method `get_check_runs`) on a short tracked timer instead
 #   4  with --once: checks are still pending, a workflow the push starts has no run yet, or the PR head is not yet
 #      the pushed commit
+#   5  the PR head did not become the pushed commit (below) within --queued-deadline: not a runner failure, and no
+#      check was read; the PR's checks describe another commit. Check what the branch holds and push again
 #
 # --once evaluates the checks a single time instead of polling (.github/workflows/auto-approve.yml runs it each time
 # a check finishes). --require-ci does not take a head whose commit message skips CI for green: exit 1 instead.
 # --head SHA waits for the PR head to be SHA (a full or abbreviated commit id) before reading any check.
 #
 # GitHub updates a PR's head a few seconds after a push, so right after `git push` the PR can still name the previous
-# head, whose checks may all be green (#490). Without --head, when this checkout is on the PR's branch, the commit it
-# last pushed there (`@{push}`, else `origin/<branch>`) is waited for, as long as the PR head is a commit this
-# checkout knows that does not contain it (a newer push from elsewhere, which contains it or is unknown here, is not
-# waited for).
+# head, whose checks may all be green (#490). Without --head, when this checkout is on the PR's branch and pushes it
+# to the PR's head repository, the commit it last pushed there (`@{push}`, else `<remote>/<branch>`) is waited for
+# while the PR head is a commit that ref held before (its reflog), or a commit this checkout knows that does not
+# contain the pushed one. A newer push from elsewhere (containing it, or unknown here) is taken as it is.
 #
 # GitHub creates a push's workflow runs one by one, seconds apart, so the checks listed at first can all be green
 # while others do not exist yet. The script therefore works out which workflows the push starts, from their
@@ -48,7 +50,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
   exit 3
 }
 
@@ -207,14 +209,26 @@ def awaited_head():
     if want:
         return None if sha.lower().startswith(want) else want
     branch = git("symbolic-ref", "--short", "-q", "HEAD")
-    if not branch or branch != (pull.get("head") or {}).get("ref"):
+    head = pull.get("head") or {}
+    if not branch or branch != head.get("ref"):
         return None
-    pushed = git("rev-parse", "--verify", "-q", "@{push}^{commit}") or \
-        git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}")
+    # The remote-tracking ref of the branch's push destination, and only when that remote is the PR's head repository
+    # (a fork PR's branch can share its name with one of the base repository).
+    remote = git("for-each-ref", "--format=%(push:remotename)", f"refs/heads/{branch}") or "origin"
+    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", git("remote", "get-url", remote) or "")
+    if not m or f"{m.group(1)}/{m.group(2)}".lower() != ((head.get("repo") or {}).get("full_name") or "").lower():
+        return None
+    tracking = git("rev-parse", "--symbolic-full-name", "@{push}") or f"refs/remotes/{remote}/{branch}"
+    pushed = git("rev-parse", "--verify", "-q", f"{tracking}^{{commit}}")
     if not pushed or pushed == sha:
         return None
-    # Wait only when the PR head is a commit this checkout knows that does not contain the pushed one (the previous
-    # head). A head that contains it, or one unknown here (someone else's newer push), is taken as it is.
+    # The PR still names a head this checkout's ref held before the push (an ordinary push, a rebase, or a
+    # force-push back to an ancestor): wait. Without that record, wait when the PR head is a commit this checkout
+    # knows that does not contain the pushed one. A head that contains it, or one unknown here (someone else's
+    # newer push), is taken as it is.
+    earlier = (git("reflog", "show", "--format=%H", tracking, "--") or "").split()[1:]
+    if sha in earlier:
+        return pushed
     if git("cat-file", "-e", f"{sha}^{{commit}}") is None:
         return None
     if subprocess.run(["git", "merge-base", "--is-ancestor", pushed, sha], capture_output=True).returncode == 0:
@@ -255,14 +269,20 @@ for run in runs:
     if status != "completed" and not any(e["bucket"] == "pending" for e in entries):
         # Every job listed so far is done, but the run is not: it creates further jobs once earlier ones finish
         # (ci.yml's OS jobs after `classify`, a report job after them), and the jobs API can list them late. The run
-        # itself stays pending until it completes (#490).
-        entries.append({
+        # itself stays pending until it completes (#490). Its running deadline counts from its last finished job (from
+        # the run's start when it has none): a long run whose final job just ended is not overdue. While one of its
+        # jobs is pending, that job's own deadline applies, as for every check (a run with sequential jobs can take
+        # longer than one job's deadline: ci.yml's ran 61 min on PR #481).
+        done = [j.get("completed_at") for j in jobs if j.get("completed_at")]
+        since = max(done) if done else (run.get("run_started_at") or "")
+        # Keyed by run, apart from the job-name grouping of duplicate runs: one run's record never hides another's.
+        copies[("\0run", str(run.get("id")))] = [{
             "name": f"{run['name']} (workflow run {status}, more jobs to come)",
             "bucket": "pending",
             "state": status.upper(),
-            "startedAt": (run.get("run_started_at") or "") if status == "in_progress" else "",
+            "startedAt": since if status == "in_progress" else "",
             "link": run.get("html_url") or "",
-        })
+        }]
     elif status == "completed" and not jobs and run.get("conclusion") not in (None, "success", "neutral", "skipped",
                                                                               "cancelled", "stale"):
         # A run that failed before creating any job (an invalid workflow file: startup_failure) is a failure.
@@ -386,8 +406,8 @@ if stale_head:
     print(f"[{stamp}] PR head {stale_head['pr'][:12]} is not yet the pushed commit {stale_head['pushed'][:12]}",
           file=sys.stderr)
     if waited_min >= queued_deadline:
-        print(f"DEADLINE\nthe PR head is still {stale_head['pr']} {queued_deadline:.0f} min after start, "
-              f"not the pushed commit {stale_head['pushed']}"); sys.exit(2)
+        print(f"HEAD MISMATCH\nthe PR head is still {stale_head['pr']} {queued_deadline:.0f} min after start, "
+              f"not the pushed commit {stale_head['pushed']}"); sys.exit(5)
     sys.exit(10)  # keep waiting
 not_started = f", {len(missing)} workflow(s) not started" if missing else ""
 print(f"[{stamp}] {len(checks)} checks: {len(pending)} pending, {len(failed)} failed{not_started}", file=sys.stderr)

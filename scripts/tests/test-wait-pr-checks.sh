@@ -8,7 +8,7 @@
 # Optional fixture keys for the workflows a push starts: "workflows" {file name: workflow text} (absent: the
 # repository has no .github/workflows, HTTP 404), "files" [changed file], "base" (default main), "message" (head
 # commit message), "mergeable" (default true). A run "<Name>" is the workflow .github/workflows/<name>.yml.
-# "head" (default abc123) and "ref" (default feat/x) are the PR's head commit and branch; "run_status" /
+# "head" (default abc123), "ref" (default feat/x) and "head_repo" (default o/r) are the PR's head commit, branch and repository; "run_status" /
 # "run_conclusion" {run name: value} and "run_started_at" set the runs' own status, conclusion and start time.
 # With NO_GRAPHQL=1 the fake refuses `gh pr view` / `gh pr checks` like a Claude Code cloud session (HTTP 403) and
 # answers the REST fallback instead: pulls/<n>, the head's check runs ("check_runs" in the fixture, plus one
@@ -44,7 +44,7 @@ head = data.get("head", "abc123")
 if args[0] == "api":
     path = args[1].replace(head, "abc123")
     if path == "repos/o/r/pulls/1":
-        print(json.dumps({"head": {"sha": head, "ref": data.get("ref", "feat/x")}, "base": {"ref": data.get("base", "main")},
+        print(json.dumps({"head": {"sha": head, "ref": data.get("ref", "feat/x"), "repo": {"full_name": data.get("head_repo", "o/r")}}, "base": {"ref": data.get("base", "main")},
                           "mergeable": data.get("mergeable", True)}))
         sys.exit(0)
     if path.startswith("repos/o/r/pulls/1/files?"):
@@ -266,11 +266,23 @@ echo "{\"run_conclusion\": {\"CI\": \"startup_failure\"}, \"runs\": {\"CI\": [],
 expect startupfail 1
 echo "{\"run_conclusion\": {\"CI\": \"cancelled\"}, \"runs\": {\"CI\": [], \"Hygiene\": [$(pass audit)]}}" >"$T/emptycancel/resp.last"
 expect emptycancel 0
+# An incomplete run's running deadline counts from its last finished job: a long run whose final job just ended is
+# not overdue, one whose jobs all ended long ago is. Each run keeps its own record (a recent run of the same workflow
+# never hides an overdue one).
+done_job() { printf '{"name":"%s","status":"completed","conclusion":"success","started_at":"%s","completed_at":"%s","html_url":"https://github.com/o/r/actions/runs/1/job/2"}' "$1" "$2" "$2"; }
+mkdir -p "$T/runrecent" "$T/runoverdue" "$T/runtwo"
+echo "{\"run_status\": {\"CI\": \"in_progress\"}, \"run_started_at\": \"$OLD\", \"runs\": {\"CI\": [$(done_job macos "$NOW")]}}" >"$T/runrecent/resp.last"
+expect runrecent 4 --once
+echo "{\"run_status\": {\"CI\": \"in_progress\"}, \"run_started_at\": \"$NOW\", \"runs\": {\"CI\": [$(done_job macos "$OLD")]}}" >"$T/runoverdue/resp.last"
+expect runoverdue 2
+echo "{\"run_status\": {\"CI\": \"in_progress\", \"CI \": \"in_progress\"}, \"runs\": {\"CI\": [$(done_job macos "$NOW")], \"CI \": [$(done_job macos "$OLD")]}}" >"$T/runtwo/resp.last"
+expect runtwo 2
 
 # #490: right after `git push` the PR can still name the previous head, whose checks are all green. From a checkout on
 # the PR's branch (feat/x), the commit last pushed there (origin/feat/x here) is waited for until the PR head is it.
 g() { git -C "$T/pushed" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null "$@"; }
 git init -q "$T/pushed"
+g remote add origin https://github.com/o/r.git
 g checkout -q -b feat/x
 g commit -q --allow-empty -m a
 A="$(g rev-parse HEAD)"
@@ -284,7 +296,7 @@ echo "{\"head\": \"$A\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/stalehead2/resp.
 pushd "$T/pushed" >/dev/null
 expect stalehead 0
 expect stalehead2 4 --once
-expect stalehead2 2 --queued-deadline 0
+expect stalehead2 5 --queued-deadline 0
 popd >/dev/null
 # The same head read from another checkout, or with the PR on another branch, is taken as it is; --head waits anywhere.
 expect stalehead2 0 --once
@@ -294,12 +306,26 @@ expect newerhead 0 --once
 popd >/dev/null
 expect stalehead2 4 --once --head "${B:0:12}"
 expect stalehead2 0 --once --head "${A:0:12}"
+# A fork PR whose branch shares the name: origin/feat/x is not its head, so nothing is waited for.
+mkdir -p "$T/forkhead"
+echo "{\"head\": \"$A\", \"head_repo\": \"fork/r\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/forkhead/resp.last"
+pushd "$T/pushed" >/dev/null
+expect forkhead 0 --once
+popd >/dev/null
 # A newer PR head that contains the pushed commit (someone else pushed on top) is not waited for.
 g commit -q --allow-empty -m c
 C="$(g rev-parse HEAD)"
 echo "{\"head\": \"$C\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/newerhead/resp.last"
 pushd "$T/pushed" >/dev/null
 expect newerhead 0 --once
+popd >/dev/null
+# A force-push back to an ancestor: origin/feat/x moves from B to A while the PR still names B, which contains A.
+# B is an earlier value of the ref (its reflog): wait for A, never take B's green checks.
+mkdir -p "$T/rewind"
+g update-ref refs/remotes/origin/feat/x "$A"
+echo "{\"head\": \"$B\", \"runs\": {\"CI\": [$(pass a)]}}" >"$T/rewind/resp.last"
+pushd "$T/pushed" >/dev/null
+expect rewind 4 --once
 popd >/dev/null
 
 # REST fallback (GraphQL refused, as in Claude Code cloud sessions): the same verdicts from the REST API, with the
@@ -349,6 +375,7 @@ popd >/dev/null
 mk wrongrepo last "\"CI\": [$(pass a)]"
 rest wrongrepo 3 GH_REPO=x/y
 # The previous PR head right after a push (#490) is waited for over REST too.
+g update-ref refs/remotes/origin/feat/x "$B"
 pushd "$T/pushed" >/dev/null
 set +e
 NO_GRAPHQL=1 GH_REPO=o/r STATE_DIR="$T/stalehead2" PATH="$T/bin:$PATH" "$WAIT" 1 --poll 0 --once >/dev/null 2>&1
