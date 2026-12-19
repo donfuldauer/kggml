@@ -268,7 +268,8 @@ and the buffer size.
 minutes for a podcast or a meeting on a phone. `transcribeEvents` decodes the same way and emits `Progress` (the share
 decoded so far) and each `CommittedSegment` as soon as whisper.cpp finalizes it; its segments equal `transcribe`'s.
 Cancelling the collection stops the native decode within one graph computation and keeps the segments already emitted.
-`transcribe` with an `onEvent` callback reports the same events and still returns the full `TranscriptionResult`.
+`transcribe` with an `onEvent` callback reports the same events and still returns the full `TranscriptionResult`. Both are
+extension functions in `com.donfuldauer.kggml.whisper` (import `transcribeEvents` / `transcribe`).
 
 <!-- snippet: whisper-transcribe-events -->
 ```kotlin

@@ -16,6 +16,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
+import com.donfuldauer.kggml.whisper.transcribe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 

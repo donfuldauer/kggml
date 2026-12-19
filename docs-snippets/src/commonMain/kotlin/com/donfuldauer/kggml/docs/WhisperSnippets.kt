@@ -15,6 +15,8 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
+import com.donfuldauer.kggml.whisper.transcribe
+import com.donfuldauer.kggml.whisper.transcribeEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -110,7 +112,7 @@ internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<Sh
     // snippet:end whisper-stream
 }
 
-internal suspend fun whisperTranscribeEvents(engine: WhisperEngine, pcm: FloatArray) {
+internal suspend fun whisperTranscribeEvents(whisper: WhisperEngine, pcm: FloatArray) {
     // snippet:start whisper-transcribe-events
     // Progress reporting is experimental API (README, "Versioning and API stability").
     @OptIn(ExperimentalKggmlApi::class)
@@ -131,7 +133,7 @@ internal suspend fun whisperTranscribeEvents(engine: WhisperEngine, pcm: FloatAr
         println("[${result.language}] ${result.text}")
     }
     // snippet:end whisper-transcribe-events
-    transcribeLongFile(engine, pcm)
+    transcribeLongFile(whisper, pcm)
 }
 
 internal suspend fun whisperDetectLanguage(modelPath: String, pcm: FloatArray) {

@@ -317,8 +317,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return executor.execute { transcribeF32(samples, sampleRate, channels, input, sink = null) }
+        return transcribeChecked(checkedInput(PcmSamples.F32(samples), sampleRate, channels, options), sink = null)
     }
 
     /**
@@ -331,122 +330,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return executor.execute { transcribeS16(samples, sampleRate, channels, input, sink = null) }
-    }
-
-    /**
-     * [transcribe] that also reports its progress and every segment as soon as it is final (#409), e.g. to fill a
-     * progress bar and the transcript of a long file while keeping the full [TranscriptionResult] (with its
-     * [TranscriptionResult.language] and [TranscriptionResult.speechRegions]) at the end.
-     *
-     * [onEvent] runs on the calling coroutine, in order, with the [TranscriptionEvent.Progress] and
-     * [TranscriptionEvent.CommittedSegment] events [transcribeEvents] emits (never `Completed` or `Error`: the call
-     * returns the result or throws); the last is `Progress(100)`. The decoder only queues the events, so a slow
-     * [onEvent] never blocks it. Throwing from [onEvent] aborts the native decode and is rethrown. Cancelling the
-     * caller aborts it too; the events delivered before stay valid. See the [transcribe] overload without [onEvent] for
-     * the input, the exceptions and the result.
-     *
-     * Experimental (#409): progress reporting may change.
-     */
-    @ExperimentalKggmlApi
-    public suspend fun transcribe(
-        samples: FloatArray,
-        sampleRate: Int = SAMPLE_RATE,
-        channels: Int = 1,
-        options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
-        onEvent: suspend (TranscriptionEvent) -> Unit,
-    ): TranscriptionResult {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return transcribeReporting(input.audioDurationMs, onEvent) { sink ->
-            executor.execute { transcribeF32(samples, sampleRate, channels, input, sink) }
-        }
-    }
-
-    /**
-     * [transcribe] of interleaved signed 16-bit PCM that reports its progress and segments to [onEvent]; see the
-     * `FloatArray` overload with [onEvent].
-     *
-     * Experimental (#409): progress reporting may change.
-     */
-    @ExperimentalKggmlApi
-    public suspend fun transcribe(
-        samples: ShortArray,
-        sampleRate: Int = SAMPLE_RATE,
-        channels: Int = 1,
-        options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
-        onEvent: suspend (TranscriptionEvent) -> Unit,
-    ): TranscriptionResult {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return transcribeReporting(input.audioDurationMs, onEvent) { sink ->
-            executor.execute { transcribeS16(samples, sampleRate, channels, input, sink) }
-        }
-    }
-
-    /**
-     * Transcribes interleaved float PCM in `[-1, 1]` like [transcribe], reporting progress and segments as they are
-     * decoded (#409): for long audio such as a podcast, a meeting or a voice memo, an app can show a progress bar and
-     * the transcript so far, and stop early keeping what was already transcribed.
-     *
-     * Each collection runs one transcription on the engine's thread, serialized with every other call; the flow is
-     * cold, so [samples] is read when it is collected and must not change until the collection ends. Events, in order:
-     * - [TranscriptionEvent.Progress] — the share of the input decoded so far, strictly increasing (whisper.cpp reports
-     *   it once per 30 s decoder window), and `100` once the decode finished.
-     * - [TranscriptionEvent.CommittedSegment] — each segment as soon as whisper.cpp finalizes it, indices from 0, times
-     *   in milliseconds from the start of [samples], with its words when [TranscriptionOptions.timestamps] asks for
-     *   them. They equal the segments [transcribe] returns for the same input and options.
-     * - [TranscriptionEvent.Completed] — the segment count and the input's duration; the last event.
-     * - [TranscriptionEvent.Error] — a typed [com.donfuldauer.kggml.core.InferenceException] (malformed audio, options
-     *   the native layer rejects, a native failure, or [abortActiveTranscription] / [close] of the engine, reported as
-     *   [InferenceCancelledException]). It is terminal: no event follows it and the flow then completes normally.
-     *
-     * Cancelling the collector (e.g. `take`, `first`, or cancelling its scope) aborts the native decode through
-     * whisper.cpp's abort callback, which stops it within one graph computation; the segments emitted before stay
-     * valid. Events are buffered without bound (one per segment and at most one per percent), so a slow collector
-     * never blocks the decoder.
-     *
-     * Experimental (#409): progress reporting and this function's events may change.
-     *
-     * @param samples interleaved samples; `samples.size` must be a multiple of [channels].
-     * @param sampleRate input sample rate in Hz, `1000..384000`.
-     * @param channels interleaved channel count, `1..8`.
-     * @throws IllegalArgumentException immediately if [TranscriptionOptions.vad] is set on an engine without
-     *   [WhisperEngineOptions.vadModelPath] ([hasVadModel] `false`).
-     * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels], a sample count that is
-     *   not a multiple of [channels], a language the model does not support ([TranscriptionOptions.language]) or
-     *   [TranscriptionOptions.translate] on an English-only model.
-     * @throws IllegalStateException immediately if the engine is closed.
-     */
-    @ExperimentalKggmlApi
-    public fun transcribeEvents(
-        samples: FloatArray,
-        sampleRate: Int = SAMPLE_RATE,
-        channels: Int = 1,
-        options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
-    ): Flow<TranscriptionEvent> {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return transcriptionEvents(this, input.audioDurationMs) { sink ->
-            executor.execute { transcribeF32(samples, sampleRate, channels, input, sink) }
-        }
-    }
-
-    /**
-     * [transcribeEvents] for interleaved signed 16-bit PCM (normalized as `sample / 32768`), read in place by the native
-     * converter. See the `FloatArray` overload for the event contract.
-     *
-     * Experimental (#409): progress reporting and this function's events may change.
-     */
-    @ExperimentalKggmlApi
-    public fun transcribeEvents(
-        samples: ShortArray,
-        sampleRate: Int = SAMPLE_RATE,
-        channels: Int = 1,
-        options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
-    ): Flow<TranscriptionEvent> {
-        val input = checkedInput(samples.size, sampleRate, channels, options)
-        return transcriptionEvents(this, input.audioDurationMs) { sink ->
-            executor.execute { transcribeS16(samples, sampleRate, channels, input, sink) }
-        }
+        return transcribeChecked(checkedInput(PcmSamples.S16(samples), sampleRate, channels, options), sink = null)
     }
 
     /**
@@ -885,44 +769,30 @@ public class WhisperEngine internal constructor(
         )
     }
 
-    /** A transcription's input checked before anything is queued: its frame count, options and duration. */
-    private class CheckedInput(val frames: Int, val options: TranscriptionOptions, val audioDurationMs: Long)
-
-    private fun checkedInput(size: Int, sampleRate: Int, channels: Int, options: TranscriptionOptions): CheckedInput {
+    /**
+     * [samples] of [sampleRate] Hz and [channels] channels with [options], checked before anything is queued.
+     *
+     * @throws IllegalStateException if the engine is closed.
+     */
+    internal fun checkedInput(samples: PcmSamples, sampleRate: Int, channels: Int, options: TranscriptionOptions): CheckedInput {
         check(!isClosed) { "WhisperEngine is closed" }
         checkVadAvailable(options)
-        val frames = validateShape(size, sampleRate, channels)
-        return CheckedInput(frames, withCheckedLanguage(options), frames.toLong() * MS_PER_SECOND / sampleRate)
+        val frames = validateShape(samples.size, sampleRate, channels)
+        return CheckedInput(samples, sampleRate, channels, frames, withCheckedLanguage(options))
     }
 
-    /** Transcribes float [samples] on the engine thread: 16 kHz mono in place, anything else converted first. */
-    private suspend fun transcribeF32(
-        samples: FloatArray,
-        sampleRate: Int,
-        channels: Int,
-        input: CheckedInput,
-        sink: TranscriptionSink?,
-    ): TranscriptionResult = if (sampleRate == SAMPLE_RATE && channels == 1) {
-        runTranscription(samples, samples.size, input.audioDurationMs, input.options, sink)
-    } else {
-        val (pcm, count) = convert(bridges.get(), input.frames, sampleRate) { bridge, out ->
-            bridge.convertF32(samples, input.frames, channels, sampleRate, out)
+    /**
+     * Transcribes [input] on the engine thread (16 kHz mono float in place, anything else converted natively first),
+     * reporting to [sink] when given (#409).
+     */
+    internal suspend fun transcribeChecked(input: CheckedInput, sink: TranscriptionSink?): TranscriptionResult = executor.execute {
+        val samples = input.samples
+        if (samples is PcmSamples.F32 && input.sampleRate == SAMPLE_RATE && input.channels == 1) {
+            runTranscription(samples.samples, samples.size, input.audioDurationMs, input.options, sink)
+        } else {
+            val (pcm, count) = convert(bridges.get(), input.frames, input.sampleRate) { bridge, out -> input.convert(bridge, out) }
+            runTranscription(pcm, count, input.audioDurationMs, input.options, sink)
         }
-        runTranscription(pcm, count, input.audioDurationMs, input.options, sink)
-    }
-
-    /** Transcribes 16-bit [samples] on the engine thread, converted natively first. */
-    private suspend fun transcribeS16(
-        samples: ShortArray,
-        sampleRate: Int,
-        channels: Int,
-        input: CheckedInput,
-        sink: TranscriptionSink?,
-    ): TranscriptionResult {
-        val (pcm, count) = convert(bridges.get(), input.frames, sampleRate) { bridge, out ->
-            bridge.convertS16(samples, input.frames, channels, sampleRate, out)
-        }
-        return runTranscription(pcm, count, input.audioDurationMs, input.options, sink)
     }
 
     private suspend fun runSpeechDetection(

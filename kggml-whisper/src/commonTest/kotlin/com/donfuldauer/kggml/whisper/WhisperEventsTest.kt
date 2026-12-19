@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.TranscriptionEvent
@@ -41,7 +42,7 @@ class WhisperEventsTest {
             ),
             events,
         )
-        assertEquals(1, bridge.callbackTranscribes.items.size, "one native call through the callback entry point")
+        assertEquals(1, bridge.callbacks.calls.items.size, "one native call through the callback entry point")
         assertFalse(engine.isTranscribing)
         engine.close()
     }
@@ -61,7 +62,7 @@ class WhisperEventsTest {
 
     @Test
     fun progressStrictlyIncreasesAndEndsAtOneHundredOnce() = runTest {
-        val bridge = FakeWhisperBridge().apply { callbackProgress = listOf(0, 0, 30, 20, 100, 100) }
+        val bridge = FakeWhisperBridge().apply { callbacks.progress = listOf(0, 0, 30, 20, 100, 100) }
         val engine = openTestEngine(bridge)
         val progress = engine.transcribeEvents(twoSeconds).toList().filterIsInstance<TranscriptionEvent.Progress>()
         assertEquals(listOf(0, 30, 100), progress.map { it.percent })
@@ -72,8 +73,8 @@ class WhisperEventsTest {
     @Test
     fun segmentsWhisperDidNotAnnounceArriveBeforeCompletion() = runTest {
         val bridge = FakeWhisperBridge().apply {
-            announceSegments = false
-            callbackProgress = listOf(0)
+            callbacks.announceSegments = false
+            callbacks.progress = listOf(0)
         }
         val engine = openTestEngine(bridge)
         val events = engine.transcribeEvents(twoSeconds).toList()
@@ -92,7 +93,7 @@ class WhisperEventsTest {
 
     @Test
     fun cancellingAfterTheFirstSegmentAbortsTheDecodeAndKeepsIt() = runTest {
-        val bridge = FakeWhisperBridge().apply { blockAfterAnnounced = 1 }
+        val bridge = FakeWhisperBridge().apply { callbacks.blockAfterAnnounced = 1 }
         val engine = openTestEngine(bridge)
         val collected = withContext(Dispatchers.Default) {
             engine.transcribeEvents(twoSeconds)
@@ -106,14 +107,14 @@ class WhisperEventsTest {
         awaitCondition { !engine.isTranscribing }
 
         // The engine stays usable.
-        bridge.blockAfterAnnounced = -1
+        bridge.callbacks.blockAfterAnnounced = -1
         assertIs<TranscriptionEvent.Completed>(engine.transcribeEvents(twoSeconds).toList().last())
         engine.close()
     }
 
     @Test
     fun abortActiveTranscriptionEndsWithACancelledError() = runTest {
-        val bridge = FakeWhisperBridge().apply { blockAfterAnnounced = 1 }
+        val bridge = FakeWhisperBridge().apply { callbacks.blockAfterAnnounced = 1 }
         val engine = openTestEngine(bridge)
         val events = ConcurrentLog<TranscriptionEvent>()
         val job = launch(Dispatchers.Default) { engine.transcribeEvents(twoSeconds).collect { events.add(it) } }
@@ -139,13 +140,18 @@ class WhisperEventsTest {
 
     @Test
     fun aFailingSegmentReadStopsTheDecodeWithItsError() = runTest {
-        val bridge = FakeWhisperBridge().apply { segmentStatus = WhisperStatus.NATIVE_FAILURE }
+        // The first announcement claims segment 5: segments 0 and 1 read fine, reading segment 2 fails.
+        val bridge = FakeWhisperBridge().apply { callbacks.announcedIndexOffset = 5 }
         val engine = openTestEngine(bridge)
         val events = engine.transcribeEvents(twoSeconds).toList()
-        assertEquals(listOf<TranscriptionEvent>(TranscriptionEvent.Progress(0, 0)), events.dropLast(1))
+        assertEquals(
+            listOf(TranscriptionEvent.Progress(0, 0), " hello", " world"),
+            events.dropLast(1).map { if (it is TranscriptionEvent.CommittedSegment) it.text else it },
+            "no event after the failed read but the error",
+        )
         val error = assertIs<TranscriptionEvent.Error>(events.last())
-        assertIs<NativeFailureException>(error.exception)
-        assertTrue(error.exception.message!!.contains("fake segment read failure"), error.exception.message)
+        assertIs<InferenceException>(error.exception)
+        assertEquals(1, bridge.callbacks.calls.items.size, "the decode stopped at the failed read")
         engine.close()
     }
 
@@ -169,7 +175,7 @@ class WhisperEventsTest {
         }
         engine.close()
         assertFailsWith<IllegalStateException> { engine.transcribeEvents(twoSeconds) }
-        assertTrue(bridge.callbackTranscribes.items.isEmpty())
+        assertTrue(bridge.callbacks.calls.items.isEmpty())
     }
 
     @Test
@@ -209,7 +215,7 @@ class WhisperEventsTest {
 
     @Test
     fun throwingFromOnEventAbortsTheDecode() = runTest {
-        val bridge = FakeWhisperBridge().apply { blockAfterAnnounced = 1 }
+        val bridge = FakeWhisperBridge().apply { callbacks.blockAfterAnnounced = 1 }
         val engine = openTestEngine(bridge)
         val e = assertFailsWith<IllegalStateException> {
             withContext(Dispatchers.Default) {
@@ -224,7 +230,7 @@ class WhisperEventsTest {
 
     @Test
     fun eventsQueuedBeforeAFailureAreDeliveredFirst() = runTest {
-        val bridge = FakeWhisperBridge().apply { blockAfterAnnounced = 1 }
+        val bridge = FakeWhisperBridge().apply { callbacks.blockAfterAnnounced = 1 }
         val engine = openTestEngine(bridge)
         val events = ConcurrentLog<TranscriptionEvent>()
         val job = launch(Dispatchers.Default) {
