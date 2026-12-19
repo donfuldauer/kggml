@@ -5,13 +5,13 @@ import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
-import com.donfuldauer.kggml.whisper.streaming.OverflowPolicy
-import com.donfuldauer.kggml.whisper.streaming.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.OverflowPolicy
+import com.donfuldauer.kggml.core.speech.PcmRingBuffer
+import com.donfuldauer.kggml.core.speech.SpeechTurn
 import com.donfuldauer.kggml.whisper.streaming.SileroFrameClassifier
-import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
-import com.donfuldauer.kggml.whisper.streaming.VadTurnDetector
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
+import com.donfuldauer.kggml.whisper.streaming.vadTurnDetector
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
@@ -39,7 +39,7 @@ internal sealed interface StreamSource {
  * independent pipeline with its own native state):
  *
  * ```
- * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ VadTurnDetector (energy, or the
+ * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ SpeechTurnDetector (energy, or the
  *     stream's own Silero VAD on the engine thread, #302)
  *     ├─ turn in progress, every partialStep of new audio ─▶ decode (single segment, no timestamps) ─▶ Partial
  *     └─ finished turn ─▶ decode with carried prompt tokens ─▶ CommittedSegment… ─▶ prompt history
@@ -75,14 +75,14 @@ internal class WhisperStream(
         /** The probabilities of the stream's Silero VAD while [engine]'s classifyStream runs a drain (#302). */
         private var sileroProbabilities: ((FloatArray, Int) -> FloatArray)? = null
         private val vad = if (silero == null) {
-            VadTurnDetector(options.vad) { pendingTurns.addLast(it) }
+            vadTurnDetector(options.vad) { pendingTurns.addLast(it) }
         } else {
             val classifier = SileroFrameClassifier(
                 frameSamples = VadDetector.Silero.WINDOW_SAMPLES,
                 threshold = silero.threshold,
                 negativeThreshold = silero.negativeThreshold,
             ) { frames, samples -> checkNotNull(sileroProbabilities) { "Silero VAD used outside a drain" }(frames, samples) }
-            VadTurnDetector(options.vad, classifier) { pendingTurns.addLast(it) }
+            vadTurnDetector(options.vad, classifier) { pendingTurns.addLast(it) }
         }
         private val partialStepSamples = WindowFloor.samplesForMs(options.partialStepMs)
         private val partialOptions = options.transcription.copy(
@@ -97,6 +97,9 @@ internal class WhisperStream(
         private var partialTurnStart = -1L
         private var partialTurnSamples = 0
         private var committed = 0
+
+        /** The sums over every decode of the stream, partials included (#413). */
+        private var timings: StreamTimings? = StreamTimings()
 
         /** With automatic language: the language of the last committed turn, reused by partial decodes. */
         private val autoLanguage = options.transcription.language.let { it == null || it == WhisperLanguages.AUTO }
@@ -146,7 +149,8 @@ internal class WhisperStream(
                 if (done && ring.available == 0) {
                     vad.flush()
                     commitPending(slot, prompt)
-                    out.send(TranscriptionEvent.Completed(committed, inputFrames.load() * 1_000L / sampleRate))
+                    val durationMs = inputFrames.load() * 1_000L / sampleRate
+                    out.send(TranscriptionEvent.Completed(committed, durationMs, timings?.toInferenceTimings(durationMs)))
                     return
                 }
                 maybeDecodePartial(slot, prompt)
@@ -184,6 +188,7 @@ internal class WhisperStream(
                     prompt.tokens,
                     prompt.size,
                 )
+                timings += decode.timings
                 if (autoLanguage) lastLanguage = decode.language
                 val segments = decode.segments
                 val turnStartMs = samplesToMs(turn.startSample)
@@ -216,7 +221,9 @@ internal class WhisperStream(
             // Partials skip the detection once a turn has told the stream which language is spoken.
             val language = lastLanguage
             val options = if (language != null) partialOptions.copy(language = language) else partialOptions
-            val segments = engine.decodeStream(slot, partialBuffer, n, options, prompt.tokens, prompt.size).segments
+            val decode = engine.decodeStream(slot, partialBuffer, n, options, prompt.tokens, prompt.size)
+            timings += decode.timings
+            val segments = decode.segments
             val text = segments.joinToString(separator = "") { it.text }
             if (text.isBlank()) return
             val startMs = samplesToMs(start)

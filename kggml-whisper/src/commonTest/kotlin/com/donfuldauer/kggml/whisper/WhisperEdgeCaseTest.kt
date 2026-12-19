@@ -9,11 +9,12 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.speech.SpeechTurn
+import com.donfuldauer.kggml.core.speech.TurnEndReason
 import com.donfuldauer.kggml.testing.awaitCondition
-import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
-import com.donfuldauer.kggml.whisper.streaming.TurnEndReason
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
+import com.donfuldauer.kggml.whisper.streaming.vadTurnDetector
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -195,7 +196,13 @@ class WhisperEdgeCaseTest {
     @Test
     fun speechTurnsEnforceTheOneSecondFloorAndAudioRange() {
         val floor = WindowFloor.MIN_WINDOW_SAMPLES
-        assertFailsWith<IllegalStateException> { SpeechTurn(FloatArray(floor - 1), 1, 0, TurnEndReason.PAUSE) }
+        // Whisper's detector pads every turn to the floor (the shared core detector pads to what it is given).
+        val turns = mutableListOf<SpeechTurn>()
+        val vad = vadTurnDetector(VadConfig(minSpeechMs = 0, preRollMs = 0)) { turns += it }
+        vad.accept(FloatArray(4_800) { 0.5f })
+        assertTrue(vad.flush())
+        assertEquals(floor, turns.single().samples.size)
+        assertEquals(4_800, turns.single().audioSamples)
         assertFailsWith<IllegalStateException> { SpeechTurn(FloatArray(floor), 0, 0, TurnEndReason.PAUSE) }
         assertFailsWith<IllegalStateException> { SpeechTurn(FloatArray(floor), floor + 1, 0, TurnEndReason.PAUSE) }
         val padded = SpeechTurn(FloatArray(floor), 8_000, 160, TurnEndReason.FLUSH)

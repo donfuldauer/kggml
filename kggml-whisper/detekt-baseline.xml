@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>LoopWithTooManyJumpStatements:PcmRingBuffer.kt:PcmRingBuffer$while</ID>
     <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$3</ID>
     <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$4</ID>
     <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$5</ID>
@@ -14,12 +13,6 @@
     <ID>MagicNumber:WindowFloor.kt:WindowFloor$1_000</ID>
     <ID>ReturnCount:AppleWhisperBridge.kt:AppleWhisperBridge$override fun resamplerProcessS16: RawIntResult</ID>
     <ID>ReturnCount:JvmWhisperLibraryLoader.kt:JvmWhisperLibraryLoader$private fun loadOnce: String</ID>
-    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peek: Int</ID>
-    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peekLatest: Int</ID>
-    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun read: Int</ID>
-    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun skip: Int</ID>
-    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun write: Int</ID>
-    <ID>ReturnCount:VadTurnDetector.kt:VadTurnDetector$private fun processFrame</ID>
     <ID>ReturnCount:WhisperBackgroundFallback.kt:WhisperBackgroundFallback$private suspend fun apply</ID>
     <ID>ReturnCount:WhisperStream.kt:WhisperStream.Collection$private suspend fun maybeDecodePartial</ID>
     <ID>ThrowsCount:WhisperStream.kt:WhisperStream.Collection$suspend fun run</ID>
@@ -32,7 +25,6 @@
     <ID>TooManyFunctions:JniWhisperBridge.kt:JniWhisperBridge : NativeWhisperBridge</ID>
     <ID>TooManyFunctions:KggmlWhisperJni.kt:KggmlWhisperJni</ID>
     <ID>TooManyFunctions:NativeWhisperBridge.kt:NativeWhisperBridge</ID>
-    <ID>TooManyFunctions:VadTurnDetector.kt:VadTurnDetector</ID>
     <ID>TooManyFunctions:WhisperEngine.kt:WhisperEngine : InferenceEngine</ID>
   </CurrentIssues>
 </SmellBaseline>

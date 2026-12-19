@@ -25,3 +25,6 @@
 [submodule "kggml-runtime/native/third_party/kleidiai"]
 	path = kggml-runtime/native/third_party/kleidiai
 	url = https://github.com/ARM-software/kleidiai
+[submodule "kggml-transcribe/native/third_party/transcribe.cpp"]
+	path = kggml-transcribe/native/third_party/transcribe.cpp
+	url = https://github.com/handy-computer/transcribe.cpp

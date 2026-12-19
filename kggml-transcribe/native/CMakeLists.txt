@@ -1,0 +1,333 @@
+# Kggml transcribe.cpp speech-to-text engine (:kggml-transcribe native layer, #402).
+#
+# Builds ONE shared library, kggml_transcribe (for Apple Kotlin/Native a prelinked static libkggml_transcribe.a, issue
+# #285), from the pinned transcribe.cpp (git submodule third_party/transcribe.cpp): its model-independent scaffolding
+# (loader, frontends, tokenizer, streaming commit policy), the model families listed in KGGML_TRANSCRIBE_FAMILIES and
+# the Kggml C ABI wrapper (include/kggml_transcribe.h). Families not listed are never compiled.
+#
+# ggml is NOT built here: transcribe.cpp's vendored ggml (third_party/transcribe.cpp/ggml) is never compiled. The
+# library links the shared ggml of :kggml-runtime dynamically, found through the runtime's CMake package:
+#
+#   cmake -S kggml-transcribe/native -B build/native-transcribe -Dkggml-runtime_DIR=<repo>/build/native
+#
+# The few transcribe.cpp sites that need API of transcribe.cpp's patched ggml are patched in build-tree copies
+# (cmake/kggml-transcribe-patch.cmake). Exports: only the kggml_transcribe_* C ABI; transcribe.cpp's own API
+# (transcribe_*) is localized at link time.
+
+cmake_minimum_required(VERSION 3.24)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-version.cmake") # KGGML_VERSION
+
+project(kggml_transcribe VERSION ${KGGML_VERSION} DESCRIPTION "Kggml transcribe.cpp speech-to-text" LANGUAGES C CXX)
+
+# Shared build settings of every Kggml native project (issue #137).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake")
+
+# Pinned upstream (keep in sync with the submodule gitlink and NOTICE).
+set(KGGML_TRANSCRIBE_UPSTREAM_COMMIT "fcdf11ce393741db1bf7a84c9d3b6d74c6684866")
+set(KGGML_TRANSCRIBE_UPSTREAM_VERSION "0.6.0")
+set(KGGML_TRANSCRIBE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/transcribe.cpp")
+
+if(
+    NOT EXISTS "${KGGML_TRANSCRIBE_SOURCE_DIR}/src/transcribe.cpp"
+    OR NOT EXISTS "${KGGML_TRANSCRIBE_SOURCE_DIR}/include/transcribe.h"
+)
+    message(
+        FATAL_ERROR
+        "transcribe.cpp sources not found at ${KGGML_TRANSCRIBE_SOURCE_DIR}.\n"
+        "Run: git submodule update --init kggml-transcribe/native/third_party/transcribe.cpp"
+    )
+endif()
+
+# ---------------------------------------------------------------------------------------------------------
+# Options
+# ---------------------------------------------------------------------------------------------------------
+
+include(CMakeDependentOption)
+
+option(KGGML_TRANSCRIBE_BUILD_TESTS "kggml-transcribe: build the GoogleTest/CTest suite" OFF)
+cmake_dependent_option(
+    KGGML_TRANSCRIBE_TEST_HOOKS
+    "kggml-transcribe: compile test hooks into kggml_transcribe (never ship)"
+    ON
+    "KGGML_TRANSCRIBE_BUILD_TESTS"
+    OFF
+)
+# The model families compiled in (transcribe.cpp src/arch/<family>, GGUF general.architecture). moonshine_streaming is
+# the engine's base family, so it stays in this library rather than an add-on module (docs/MODULES.md, #450): without a
+# family the engine transcribes nothing, and it is ~115 KB of the ~670 KB stripped x86_64 library (the rest is the
+# shared scaffolding every family needs). A further family would ship as its own add-on.
+set(KGGML_TRANSCRIBE_FAMILIES
+    "moonshine_streaming"
+    CACHE STRING
+    "kggml-transcribe: transcribe.cpp model families to compile (;-separated)"
+)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# ---------------------------------------------------------------------------------------------------------
+# :kggml-runtime (shared ggml) - consumed, never built here
+# ---------------------------------------------------------------------------------------------------------
+
+find_package(Threads REQUIRED)
+find_package(kggml-runtime ${KGGML_VERSION} CONFIG REQUIRED)
+
+if(NOT TARGET kggml::runtime OR NOT TARGET kggml::ggml)
+    message(FATAL_ERROR "kggml-runtime package does not provide kggml::runtime / kggml::ggml")
+endif()
+foreach(_t ggml ggml-base ggml-cpu transcribe)
+    if(TARGET ${_t})
+        message(
+            FATAL_ERROR
+            "A local '${_t}' target exists: kggml-transcribe must link the runtime's shared ggml only "
+            "and compile transcribe.cpp into kggml_transcribe itself"
+        )
+    endif()
+endforeach()
+
+if(NOT DEFINED KGGML_RUNTIME_MONOLITHIC)
+    set(KGGML_RUNTIME_MONOLITHIC OFF)
+endif()
+message(
+    STATUS
+    "kggml-transcribe: using kggml-runtime from ${kggml-runtime_DIR} (monolithic=${KGGML_RUNTIME_MONOLITHIC}, "
+    "ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT})"
+)
+
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${KGGML_TRANSCRIBE_SOURCE_DIR}/.git")
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+        WORKING_DIRECTORY "${KGGML_TRANSCRIBE_SOURCE_DIR}"
+        OUTPUT_VARIABLE _kggml_transcribe_head
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(_kggml_transcribe_head AND NOT _kggml_transcribe_head STREQUAL KGGML_TRANSCRIBE_UPSTREAM_COMMIT)
+        message(
+            WARNING
+            "kggml-transcribe/native/third_party/transcribe.cpp is at ${_kggml_transcribe_head}, expected pinned "
+            "${KGGML_TRANSCRIBE_UPSTREAM_COMMIT}. Run: git submodule update --init "
+            "kggml-transcribe/native/third_party/transcribe.cpp"
+        )
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------------------------------------
+# kggml_transcribe shared library = transcribe.cpp scaffolding + the listed families + Kggml C ABI
+# ---------------------------------------------------------------------------------------------------------
+
+set(_kggml_tc_src_dir "${KGGML_TRANSCRIBE_SOURCE_DIR}/src")
+# transcribe.cpp's model-independent translation units (upstream src/CMakeLists.txt, minus the patched
+# transcribe.cpp / transcribe-arch.cpp below, the shared blocks only other families use (sanm/, causal_lm/,
+# granite_conformer/) and miniz, which only the whisper family's .bin loader needs). conformer/ holds the graph helpers
+# (layer norm, conv1d) the moonshine families build on.
+set(_kggml_tc_src)
+foreach(
+    _name
+    asr
+    diarize
+    langid
+    vad
+    turn
+    loader
+    meta
+    kaldi-fbank
+    mel
+    model
+    tokenizer
+    prompting
+    phrase-boost
+    unicode
+    unicode-data
+    debug
+    env
+    flash-policy
+    backend
+    load-common
+    mmap
+    weights-util
+    bin-loader
+    batch-util
+)
+    list(APPEND _kggml_tc_src "${_kggml_tc_src_dir}/transcribe-${_name}.cpp")
+endforeach()
+list(APPEND _kggml_tc_src "${_kggml_tc_src_dir}/conformer/conformer.cpp")
+foreach(_family IN LISTS KGGML_TRANSCRIBE_FAMILIES)
+    file(GLOB _family_src CONFIGURE_DEPENDS "${_kggml_tc_src_dir}/arch/${_family}/*.cpp")
+    if(NOT _family_src)
+        message(FATAL_ERROR "kggml-transcribe: transcribe.cpp has no model family '${_family}' (src/arch/${_family})")
+    endif()
+    list(APPEND _kggml_tc_src ${_family_src})
+endforeach()
+foreach(_source ${_kggml_tc_src})
+    if(NOT EXISTS "${_source}")
+        message(FATAL_ERROR "transcribe.cpp source ${_source} not found: the pin changed, update the list")
+    endif()
+endforeach()
+
+# Patched copies (the submodule stays pristine): see cmake/kggml-transcribe-patch.cmake.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-transcribe-patch.cmake")
+set(_kggml_tc_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/transcribe.cpp")
+kggml_patch_transcribe("${_kggml_tc_src_dir}" "${_kggml_tc_patched_dir}" ${KGGML_TRANSCRIBE_FAMILIES})
+list(APPEND _kggml_tc_src "${_kggml_tc_patched_dir}/transcribe.cpp" "${_kggml_tc_patched_dir}/transcribe-arch.cpp")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-transcribe-patch.cmake"
+            "${_kggml_tc_src_dir}/transcribe.cpp"
+            "${_kggml_tc_src_dir}/transcribe-arch.cpp"
+)
+
+set(_kggml_own_sources src/kggml_transcribe.cpp src/errors.cpp)
+
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_transcribe_library_type STATIC)
+else()
+    set(_kggml_transcribe_library_type SHARED)
+endif()
+add_library(kggml_transcribe ${_kggml_transcribe_library_type} ${_kggml_own_sources} ${_kggml_tc_src})
+add_library(kggml::transcribe ALIAS kggml_transcribe)
+
+target_include_directories(
+    kggml_transcribe
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
+)
+# Upstream headers are third-party: SYSTEM keeps KGGML_WARNING_FLAGS / KGGML_WERROR on Kggml's own code (issue #204).
+# transcribe.h is a private header here: the installed API is kggml_transcribe.h only.
+target_include_directories(kggml_transcribe SYSTEM PRIVATE ${KGGML_TRANSCRIBE_SOURCE_DIR}/include ${_kggml_tc_src_dir})
+
+# TRANSCRIBE_STATIC: transcribe.h's TRANSCRIBE_API stays empty on Windows (nothing upstream is dllexported); elsewhere
+# it is default visibility, localized by the export list below.
+target_compile_definitions(
+    kggml_transcribe
+    PRIVATE
+        KGGML_TRANSCRIBE_BUILD
+        TRANSCRIBE_BUILD
+        TRANSCRIBE_STATIC
+        TRANSCRIBE_COMMIT="${KGGML_TRANSCRIBE_UPSTREAM_COMMIT}"
+        KGGML_TRANSCRIBE_VERSION_STRING="${PROJECT_VERSION}"
+        KGGML_TRANSCRIBE_UPSTREAM_VERSION="${KGGML_TRANSCRIBE_UPSTREAM_VERSION}"
+        KGGML_TRANSCRIBE_UPSTREAM_COMMIT="${KGGML_TRANSCRIBE_UPSTREAM_COMMIT}"
+        $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
+        $<$<BOOL:${WIN32}>:_USE_MATH_DEFINES>
+        $<$<BOOL:${WIN32}>:NOMINMAX>
+        $<$<BOOL:${KGGML_TRANSCRIBE_TEST_HOOKS}>:KGGML_TRANSCRIBE_TEST_HOOKS=1>
+    PUBLIC KGGML_TRANSCRIBE_SHARED
+)
+string(REPLACE ";" "," _kggml_tc_families_csv "${KGGML_TRANSCRIBE_FAMILIES}")
+set_property(
+    SOURCE src/kggml_transcribe.cpp
+    APPEND
+    PROPERTY COMPILE_DEFINITIONS KGGML_TRANSCRIBE_FAMILIES_STRING="${_kggml_tc_families_csv}"
+)
+if(APPLE)
+    # Accelerate (vDSP FFT, cblas) for the log-mel frontends, as upstream. TRANSCRIBE_HAS_METAL: :kggml-runtime always
+    # links ggml-metal on Apple; transcribe.cpp then asks it whether the GPU has simdgroup matrix multiply (Apple7+)
+    # and warns on an explicit Metal request on an older GPU, whose results ggml's fallback kernels get wrong.
+    target_compile_definitions(kggml_transcribe PRIVATE TRANSCRIBE_HAS_BLAS=1 TRANSCRIBE_HAS_METAL=1)
+    target_link_libraries(kggml_transcribe PRIVATE "-framework Accelerate")
+endif()
+
+set_target_properties(
+    kggml_transcribe
+    PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME transcribe
+)
+if(NOT ANDROID)
+    set_target_properties(kggml_transcribe PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
+
+# Export only the kggml_transcribe_* C ABI (see the header of this file).
+if(APPLE)
+    if(NOT KGGML_RUNTIME_MONOLITHIC)
+        target_link_options(kggml_transcribe PRIVATE "LINKER:-exported_symbol,_kggml_transcribe_*")
+    endif()
+elseif(NOT WIN32)
+    set(_kggml_transcribe_map "${CMAKE_CURRENT_SOURCE_DIR}/src/kggml_transcribe.map")
+    target_link_options(kggml_transcribe PRIVATE "LINKER:--version-script=${_kggml_transcribe_map}")
+    set_property(TARGET kggml_transcribe APPEND PROPERTY LINK_DEPENDS "${_kggml_transcribe_map}")
+endif()
+
+if(MSVC)
+    # As upstream: /EHs so exceptions thrown through ggml's extern "C" frames unwind to transcribe.cpp's handlers.
+    target_compile_options(kggml_transcribe PRIVATE /EHs /EHc- /utf-8 /bigobj)
+endif()
+set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
+
+target_link_libraries(kggml_transcribe PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
+
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    # Only _kggml_transcribe_* stays global in the prelinked archive (the upstream symbols become local).
+    kggml_apple_static_prelink(kggml_transcribe kggml_transcribe EXPORTED_SYMBOLS "_kggml_transcribe_*")
+endif()
+
+# ---------------------------------------------------------------------------------------------------------
+# Install + exported CMake package (kggml-transcribe-config.cmake -> kggml::transcribe)
+# ---------------------------------------------------------------------------------------------------------
+
+include(CMakePackageConfigHelpers)
+set(KGGML_TRANSCRIBE_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/kggml-transcribe")
+
+install(
+    TARGETS kggml_transcribe
+    EXPORT kggmlTranscribeTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    FRAMEWORK DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(FILES include/kggml_transcribe.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(
+    EXPORT kggmlTranscribeTargets
+    NAMESPACE kggml::
+    FILE kggml-transcribe-targets.cmake
+    DESTINATION ${KGGML_TRANSCRIBE_CMAKE_DIR}
+)
+configure_package_config_file(
+    cmake/kggml-transcribe-config.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/kggml-transcribe-config.cmake"
+    INSTALL_DESTINATION ${KGGML_TRANSCRIBE_CMAKE_DIR}
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/kggml-transcribe-config-version.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+install(
+    FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-transcribe-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-transcribe-config-version.cmake"
+    DESTINATION ${KGGML_TRANSCRIBE_CMAKE_DIR}
+)
+export(
+    EXPORT kggmlTranscribeTargets
+    NAMESPACE kggml::
+    FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-transcribe-targets.cmake"
+)
+
+# ---------------------------------------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------------------------------------
+
+if(KGGML_TRANSCRIBE_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+message(
+    STATUS
+    "kggml-transcribe: ${PROJECT_VERSION}, transcribe.cpp ${KGGML_TRANSCRIBE_UPSTREAM_VERSION} @ "
+    "${KGGML_TRANSCRIBE_UPSTREAM_COMMIT}, families: ${KGGML_TRANSCRIBE_FAMILIES}"
+)
+message(STATUS "kggml-transcribe: tests=${KGGML_TRANSCRIBE_BUILD_TESTS} hooks=${KGGML_TRANSCRIBE_TEST_HOOKS}")

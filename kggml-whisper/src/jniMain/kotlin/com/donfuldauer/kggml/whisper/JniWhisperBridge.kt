@@ -158,6 +158,18 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
 
     override fun stateResultLanguage(state: Long): RawLanguageResult = languageResult(0L, state)
 
+    override fun timings(handle: Long): RawTimings = timings(handle, 0L)
+
+    override fun stateTimings(state: Long): RawTimings = timings(0L, state)
+
+    private fun timings(handle: Long, state: Long): RawTimings {
+        val ms = DoubleArray(TIMING_VALUES)
+        val counts = IntArray(TIMING_COUNTS)
+        val status = KggmlWhisperJni.nativeTimings(handle, state, ms, counts)
+        if (status != WhisperStatus.OK) return RawTimings(status)
+        return RawTimings(status, ms[0], ms[1], ms[2], ms[3], counts[0], counts[1])
+    }
+
     private fun languageResult(handle: Long, state: Long): RawLanguageResult {
         val id = IntArray(1)
         val probability = FloatArray(1)
@@ -359,5 +371,9 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
     private companion object {
         /** `KGGML_RESAMPLE_SINC`. */
         const val RESAMPLE_SINC: Int = 1
+
+        /** `kggml_whisper_timings`' millisecond values and counts (#413). */
+        const val TIMING_VALUES: Int = 4
+        const val TIMING_COUNTS: Int = 2
     }
 }

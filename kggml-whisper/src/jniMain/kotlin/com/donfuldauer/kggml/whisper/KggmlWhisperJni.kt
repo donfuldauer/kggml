@@ -127,6 +127,8 @@ internal object KggmlWhisperJni {
     /** Language of the last transcription on [handle] ([state] = 0) or on [state]: `outId[0]`, `outProb[0]`. */
     @JvmStatic external fun nativeResultLanguage(handle: Long, state: Long, outId: IntArray, outProb: FloatArray): Int
 
+    @JvmStatic external fun nativeTimings(handle: Long, state: Long, outMs: DoubleArray, outCounts: IntArray): Int
+
     @JvmStatic external fun nativeStateCreate(handle: Long, outHandle: LongArray): Int
 
     @JvmStatic external fun nativeStateFree(state: Long)

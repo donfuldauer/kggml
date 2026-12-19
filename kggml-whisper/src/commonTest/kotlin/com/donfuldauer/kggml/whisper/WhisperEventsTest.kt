@@ -40,7 +40,7 @@ class WhisperEventsTest {
                 TranscriptionEvent.Progress(100, 2000),
                 TranscriptionEvent.Completed(2, 2000),
             ),
-            events,
+            events.untimed(),
         )
         assertEquals(1, bridge.callbacks.calls.items.size, "one native call through the callback entry point")
         assertFalse(engine.isTranscribing)
@@ -86,7 +86,7 @@ class WhisperEventsTest {
                 TranscriptionEvent.Progress(100, 2000),
                 TranscriptionEvent.Completed(2, 2000),
             ),
-            events,
+            events.untimed(),
         )
         engine.close()
     }
@@ -183,7 +183,7 @@ class WhisperEventsTest {
         val bridge = FakeWhisperBridge()
         val engine = openTestEngine(bridge)
         val events = engine.transcribeEvents(ShortArray(96_000), sampleRate = 48_000, channels = 2).toList()
-        assertEquals(TranscriptionEvent.Completed(2, 1000), events.last())
+        assertEquals(TranscriptionEvent.Completed(2, 1000), events.last().untimed())
         assertEquals(1, bridge.conversions.items.size)
         engine.close()
     }
@@ -205,7 +205,7 @@ class WhisperEventsTest {
                 TranscriptionEvent.CommittedSegment(1, " world", 1000, 2000),
                 TranscriptionEvent.Progress(100, 2000),
             ),
-            events,
+            events.untimed(),
         )
         val pcm16 = mutableListOf<TranscriptionEvent>()
         assertEquals(1000L, engine.transcribe(ShortArray(16_000)) { pcm16 += it }.audioDurationMs)

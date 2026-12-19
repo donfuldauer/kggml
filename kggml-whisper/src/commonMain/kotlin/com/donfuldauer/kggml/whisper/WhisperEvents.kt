@@ -249,7 +249,7 @@ internal fun transcriptionEvents(
         send(TranscriptionEvent.Error(InferenceCancelledException("WhisperEngine was closed during transcribeEvents", e)))
         return@channelFlow
     }
-    send(TranscriptionEvent.Completed(result.segments.size, result.audioDurationMs))
+    send(TranscriptionEvent.Completed(result.segments.size, result.audioDurationMs, result.timings))
 }
 
 /** Turns [TranscriptionSink] callbacks into events of [out]; progress only when it increases. */

@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
@@ -27,6 +28,7 @@ internal suspend fun openTestEngine(
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
     // No device profile by default, so the tests behave the same on profiled devices.
     deviceProfile: (BackendConfig) -> BackendConfig = { it },
+    timeSource: TimeSource = TimeSource.Monotonic,
 ): WhisperEngine = WhisperEngine.open(
     path,
     config,
@@ -37,7 +39,18 @@ internal suspend fun openTestEngine(
     autoPolicy,
     diagnostics,
     deviceProfile,
+    timeSource,
 )
+
+/** This event without its timings (#413), to compare with an expected [TranscriptionEvent.Completed]. */
+internal fun TranscriptionEvent.untimed(): TranscriptionEvent =
+    if (this is TranscriptionEvent.Completed) copy(timings = null) else this
+
+/** These events without their timings (#413). */
+internal fun List<TranscriptionEvent>.untimed(): List<TranscriptionEvent> = map { it.untimed() }
+
+/** The fake's native timings (#413): encode 20 ms, decode 30 ms. */
+internal val FAKE_TIMINGS = RawTimings(WhisperStatus.OK, 1.0, 20.0, 30.0, 2.0, encodes = 1, decodedTokens = 5)
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(
@@ -153,6 +166,9 @@ internal class FakeWhisperBridge(
             }
         }
     }
+
+    /** What `kggml_whisper_get_timings` / `kggml_whisper_state_get_timings` report (#413), read once per decode. */
+    var timings: () -> RawTimings = { FAKE_TIMINGS }
 
     /** Status of every detection (after the gate); OK by default. */
     var detectStatus: Int = WhisperStatus.OK
@@ -400,6 +416,10 @@ internal class FakeWhisperBridge(
         val (id, probability) = lastLanguages.load()[handle] ?: (-1 to -1f)
         return RawLanguageResult(WhisperStatus.OK, id, probability)
     }
+
+    override fun timings(handle: Long): RawTimings = timings().also { checkAlive(handle) }
+
+    override fun stateTimings(state: Long): RawTimings = timings().also { checkStateAlive(state) }
 
     override fun stateResultLanguage(state: Long): RawLanguageResult {
         checkStateAlive(state)

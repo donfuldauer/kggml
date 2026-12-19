@@ -15,15 +15,22 @@ import kotlinx.coroutines.isActive
  * is free and the engine may be closed.
  */
 internal fun interface TokenSink {
-    /** Delivers [event]. */
-    suspend fun send(event: TokenEvent)
+    /**
+     * Delivers [event] of the generation timed by [clock] (#413): the sink suspends on its collector only inside
+     * [GenerationClock.waiting], and completes a [TokenEvent.Completed] with [GenerationClock.complete] once its own
+     * work for it is done.
+     */
+    suspend fun send(event: TokenEvent, clock: GenerationClock)
 
     /** Releases what the sink holds natively, on the engine thread once the generation ended. */
     fun release() {}
 }
 
 /** The [TokenSink] of a plain generation ([LlamaEngine.generate], [LlamaEngine.chat]): every event as it is, into [out]. */
-internal fun tokenEvents(out: SendChannel<TokenEvent>): TokenSink = TokenSink { out.send(it) }
+internal fun tokenEvents(out: SendChannel<TokenEvent>): TokenSink = TokenSink { event, clock ->
+    val timed = clock.complete(event)
+    clock.waiting { out.send(timed) }
+}
 
 /** What a [TokenLoop] reads and changes of its [LlamaEngine]; engine thread only. */
 internal interface TokenLoopHost {
@@ -61,6 +68,9 @@ internal class TokenLoop(
     private val shift: GenerationShift?,
     speculate: Boolean,
 ) {
+    /** The timing of the generation (#413), from [run]. */
+    private lateinit var clock: GenerationClock
+
     private val decoder = Utf8StreamDecoder()
     private val text = StringBuilder()
     private val maxStop = options.stopSequences.maxOfOrNull { it.length } ?: 0
@@ -94,9 +104,11 @@ internal class TokenLoop(
     /**
      * Runs the loop; the last event it sends is [TokenEvent.Completed]. Throws [InferenceException]s, after sending the
      * [held] token (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every token emitted
-     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed.
+     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed. [clock] has the
+     * prompt's timing and records the tokens' (#413).
      */
-    suspend fun run(out: TokenSink) {
+    suspend fun run(out: TokenSink, clock: GenerationClock) {
+        this.clock = clock
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -104,7 +116,7 @@ internal class TokenLoop(
                 val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
                 if (reason != null) {
                     sendHeld(out)
-                    return out.send(TokenEvent.Completed(produced, reason))
+                    return out.send(TokenEvent.Completed(produced, reason), clock)
                 }
             }
         } catch (e: InferenceException) {
@@ -143,6 +155,7 @@ internal class TokenLoop(
             pieceText,
             host.logprobs.readIfRequested(bridge, host.model, sampler, options, record),
         )
+        clock.tokenEmitted()
         produced++
         held?.let { send(out, it) }
         if (decoder.pendingBytes > 0) held = event else send(out, event)
@@ -152,7 +165,7 @@ internal class TokenLoop(
     /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
     private suspend fun send(out: TokenSink, event: TokenEvent.Token) {
         held = null
-        out.send(event)
+        out.send(event, clock)
         // While `send` was suspended the engine thread was free: close() may have released every native handle.
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
     }

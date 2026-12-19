@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -187,6 +188,8 @@ class LlamaChatEventsTest {
         openTestEngine(bridge).use { engine ->
             val reply = engine.chatReply(listOf(ChatMessage.user("q")), GenerationOptions.GREEDY)
             assertEquals(ChatMessage.assistant("plain"), reply.message)
+            // The generation's timings (#413) come with the reply.
+            assertEquals(reply.tokenCount, assertNotNull(reply.timings).generatedTokens)
         }
     }
 

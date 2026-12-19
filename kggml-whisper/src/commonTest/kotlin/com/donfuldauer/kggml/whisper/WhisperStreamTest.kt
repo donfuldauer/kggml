@@ -82,7 +82,7 @@ class WhisperStreamTest {
         assertEquals(3, events.size, "$events")
         val first = assertIs<CommittedSegment>(events[0])
         val second = assertIs<CommittedSegment>(events[1])
-        assertEquals(Completed(segmentCount = 2, audioDurationMs = audio.size / 16L), events[2])
+        assertEquals(Completed(segmentCount = 2, audioDurationMs = audio.size / 16L), events[2].untimed())
         assertEquals(listOf(0, 1), listOf(first.index, second.index))
         assertEquals(" seg0", first.text)
         assertEquals(turnStartMs(480), first.startMs)
@@ -104,7 +104,7 @@ class WhisperStreamTest {
         val bridge = FakeWhisperBridge()
         val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(chunked(silence(3_000))).toList() }
-        assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events)
+        assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events.untimed())
         assertTrue(bridge.stateTranscribes.items.isEmpty())
         engine.close()
     }
@@ -117,7 +117,7 @@ class WhisperStreamTest {
         val events = real { engine.transcribeStream(chunked(concat(silence(300), speech(450))), options = noPartials).toList() }
         assertEquals(2, events.size, "$events")
         assertIs<CommittedSegment>(events[0])
-        assertEquals(Completed(1, 750), events[1])
+        assertEquals(Completed(1, 750), events[1].untimed())
         val decoded = bridge.stateTranscribes.items.single()
         assertTrue(decoded.count >= 16_000, "flushed turn must be padded to the 1,000 ms floor")
         engine.close()
@@ -128,7 +128,7 @@ class WhisperStreamTest {
         val bridge = FakeWhisperBridge().apply { streamSegments = { listOf(FakeSegment(0, 500, "   ", listOf(7))) } }
         val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = noPartials).toList() }
-        assertEquals(listOf<TranscriptionEvent>(Completed(0, 1_800)), events)
+        assertEquals(listOf<TranscriptionEvent>(Completed(0, 1_800)), events.untimed())
         engine.close()
     }
 
@@ -341,7 +341,7 @@ class WhisperStreamTest {
                 2,
             ).toList()
         }
-        assertEquals(Completed(1, 1_800), events.last())
+        assertEquals(Completed(1, 1_800), events.last().untimed())
         assertEquals(
             listOf("stream-f32:4800:2:48000", "stream-f32:${stereo48k.size / 2 - 4_800}:2:48000", "stream-flush"),
             bridge.conversions.items,
@@ -352,7 +352,7 @@ class WhisperStreamTest {
         // 16 kHz mono int16 still needs normalization: S16 resampler at 16 kHz.
         val pcm16 = ShortArray(mono.size) { (mono[it] * 32767).toInt().toShort() }
         val events16 = real { engine.transcribeStream(flowOf(pcm16), options = noPartials).toList() }
-        assertEquals(Completed(1, 1_800), events16.last())
+        assertEquals(Completed(1, 1_800), events16.last().untimed())
         assertTrue(bridge.conversions.items.contains("stream-s16:${pcm16.size}:1:16000"))
         awaitCondition { bridge.freedResamplers.items.size == 2 }
         engine.close()
@@ -603,7 +603,7 @@ class WhisperStreamTest {
         assertNotEquals(calls[0].handle, calls[1].handle, "second turn runs on the reloaded context")
         assertNotEquals(calls[0].state, calls[1].state)
         assertEquals(listOf(1000), calls[1].prompt, "prompt history survives the reload")
-        assertEquals(Completed(2, 3_600), events.items.last())
+        assertEquals(Completed(2, 3_600), events.items.last().untimed())
         assertEquals(0, bridge.liveStateCount)
         engine.close()
     }
@@ -654,7 +654,7 @@ class WhisperStreamTest {
                     options = StreamingOptions(bufferMs = 1_000, partialStepMs = 0),
                 ).toList()
             }
-        assertEquals(Completed(2, 8_000), events.last())
+        assertEquals(Completed(2, 8_000), events.last().untimed())
         val decoded = bridge.stateTranscribes.items.sumOf { it.count }
         assertTrue(decoded >= 6_000 * 16, "all speech reached the decoder ($decoded samples)")
         engine.close()

@@ -71,8 +71,15 @@ public sealed interface TranscriptionEvent {
      *
      * @property segmentCount number of [CommittedSegment]s emitted.
      * @property audioDurationMs total duration of the audio processed.
+     * @property timings how long the transcription took (encoder and decoder time, real-time factor) when the engine
+     *   measured it (#413), otherwise `null`. Experimental: reading it requires `@OptIn(ExperimentalKggmlApi::class)`;
+     *   passing it to the constructor or to `copy` uses experimental API.
      */
-    public data class Completed(val segmentCount: Int, val audioDurationMs: Long) : TranscriptionEvent {
+    public data class Completed(
+        val segmentCount: Int,
+        val audioDurationMs: Long,
+        @IntroducedAt("0.6.0") @property:ExperimentalKggmlApi val timings: InferenceTimings? = null,
+    ) : TranscriptionEvent {
         init {
             require(segmentCount >= 0) { "segmentCount must be >= 0, was $segmentCount" }
             require(audioDurationMs >= 0) { "audioDurationMs must be >= 0, was $audioDurationMs" }
@@ -141,8 +148,15 @@ public sealed interface TokenEvent {
      *
      * @property tokenCount number of [Token]s emitted.
      * @property stopReason why generation stopped.
+     * @property timings how long the generation took (prompt and generation speed, time to first token) when the
+     *   engine measured it (#413), otherwise `null`. Experimental: reading it requires
+     *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses experimental API.
      */
-    public data class Completed(val tokenCount: Int, val stopReason: StopReason) : TokenEvent {
+    public data class Completed(
+        val tokenCount: Int,
+        val stopReason: StopReason,
+        @IntroducedAt("0.6.0") @property:ExperimentalKggmlApi val timings: InferenceTimings? = null,
+    ) : TokenEvent {
         init {
             require(tokenCount >= 0) { "tokenCount must be >= 0, was $tokenCount" }
         }

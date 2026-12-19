@@ -1,0 +1,12 @@
+/*
+ * ELF export list of libkggml_transcribe (Linux, Android, #402). Only the kggml_transcribe_* C ABI is global.
+ * Everything else stays local, in particular transcribe.cpp's own default-visibility API (TRANSCRIBE_API: transcribe_*),
+ * so no other copy of transcribe.cpp in the process can interpose it. Audited by scripts/ci/audit-transcribe-linkage.sh.
+ * Only patterns here: exact names of symbols that do not exist are an error under LLD >= 16.
+ */
+{
+  global:
+    kggml_transcribe_*;
+  local:
+    *;
+};

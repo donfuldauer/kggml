@@ -28,6 +28,7 @@ import com.donfuldauer.kggml.models.LlmRamEstimateOptions
 import com.donfuldauer.kggml.models.ModelHeaderInfo
 import com.donfuldauer.kggml.models.ModelInspector
 import com.donfuldauer.kggml.models.estimateLlmPeakRam
+import com.donfuldauer.kggml.whisper.WhisperEngine
 
 // README.md snippets for :kggml-llama. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -97,6 +98,21 @@ internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: S
     }
     // snippet:end llama-audio
     println(summarize(pcm))
+}
+
+internal suspend fun inferenceTimings(llamaEngine: LlamaEngine, whisperEngine: WhisperEngine, audio: FloatArray) {
+    // snippet:start inference-timings
+    // Timing statistics are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun logSpeed(llama: LlamaEngine, whisper: WhisperEngine, pcm: FloatArray) {
+        val generation = llama.generateText("Write a haiku about the sea.").timings ?: return
+        println("prompt ${generation.promptTokensPerSecond} tok/s, generation ${generation.generationTokensPerSecond} tok/s")
+        println("first token after ${generation.timeToFirstTokenMs} ms; model loaded in ${llama.loadMs} ms")
+        val transcription = whisper.transcribe(pcm).timings ?: return
+        println("real-time factor ${transcription.realTimeFactor}, encoder ${transcription.encodeMs} ms")
+    }
+    // snippet:end inference-timings
+    logSpeed(llamaEngine, whisperEngine, audio)
 }
 
 internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: ByteArray) {

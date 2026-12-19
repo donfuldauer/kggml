@@ -105,9 +105,10 @@ interface ChatModel : ReleasableEngine {
                     text.append(event.text)
                     emit(ChatEvent.ContentDelta(event.text))
                 }
-                is TokenEvent.Completed -> emit(
-                    ChatEvent.Completed(ChatReply(ChatMessage.assistant(text.toString()), event.stopReason, tokens)),
-                )
+                is TokenEvent.Completed -> {
+                    val reply = ChatReply(ChatMessage.assistant(text.toString()), event.stopReason, tokens, event.timings)
+                    emit(ChatEvent.Completed(reply))
+                }
                 is TokenEvent.Error -> emit(ChatEvent.Error(event.exception))
             }
         }

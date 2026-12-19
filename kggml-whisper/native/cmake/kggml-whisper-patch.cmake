@@ -25,6 +25,10 @@
 # more hidden accessors read the state: kggml_upstream_state_audio_ctx() (the encoder window of the last call) and
 # kggml_upstream_state_uses_coreml() (the state runs the Core ML encoder, whose input is fixed at 30 s).
 #
+# #413: whisper_get_timings() / whisper_reset_timings() read and reset only ctx->state, which kggml never uses (every
+# transcription runs on an explicit whisper_state). Two more hidden accessors read and reset a state's time counters:
+# kggml_upstream_state_timings() and kggml_upstream_state_reset_timings().
+#
 # #302: kggml runs the Silero VAD itself (block-wise, abortable; src/kggml_whisper.cpp) and appends two hidden helpers:
 # kggml_upstream_vad_segments_from_probs() (upstream's whisper_vad_segments_from_probs() over probabilities kggml
 # accumulated) and kggml_upstream_vad_n_window(). whisper_vad_init_with_params() is patched to value-initialize its
@@ -300,6 +304,33 @@ extern \"C\" int kggml_upstream_state_audio_ctx(const struct whisper_state * sta
     return state->exp_n_audio_ctx;
 }
 
+// kggml #413: the time counters of `state` (whisper_get_timings() reads only ctx->state, which kggml never uses). Fills
+// out_us[4] (mel, encode, decode incl. batched and prompt decodes, sample; microseconds) and out_n[2] (encoder passes,
+// tokens run through the decoder; upstream never counts n_sample). Hidden like the wrappers above.
+extern \"C\" void kggml_upstream_state_timings(const struct whisper_state * state, int64_t * out_us, int32_t * out_n) {
+    out_us[0] = state->t_mel_us;
+    out_us[1] = state->t_encode_us;
+    out_us[2] = state->t_decode_us + state->t_batchd_us + state->t_prompt_us;
+    out_us[3] = state->t_sample_us;
+    out_n[0] = state->n_encode;
+    out_n[1] = state->n_decode + state->n_batchd + state->n_prompt;
+}
+
+// kggml #413: whisper_reset_timings() for `state` (upstream's resets only ctx->state); every transcription calls it first.
+extern \"C\" void kggml_upstream_state_reset_timings(struct whisper_state * state) {
+    state->t_mel_us = 0;
+    state->t_sample_us = 0;
+    state->t_encode_us = 0;
+    state->t_decode_us = 0;
+    state->t_batchd_us = 0;
+    state->t_prompt_us = 0;
+    state->n_sample = 0;
+    state->n_encode = 0;
+    state->n_decode = 0;
+    state->n_batchd = 0;
+    state->n_prompt = 0;
+}
+
 // kggml #399: 1 if `state` encodes with the Core ML model, whose input is fixed at the full 30 s window.
 extern \"C\" int kggml_upstream_state_uses_coreml(const struct whisper_state * state) {
 #ifdef WHISPER_USE_COREML
@@ -358,7 +389,7 @@ int kggml_upstream_vad_n_window(const struct whisper_vad_context * vctx) {
 
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274, #300, #301, #302, #399: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301, #302, #399, #413: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,

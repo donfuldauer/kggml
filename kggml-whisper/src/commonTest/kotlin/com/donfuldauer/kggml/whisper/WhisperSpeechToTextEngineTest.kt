@@ -163,7 +163,7 @@ class WhisperSpeechToTextEngineTest {
             }
         }
         assertIs<TranscriptionEvent.CommittedSegment>(events.first())
-        assertEquals(TranscriptionEvent.Completed(segmentCount = 1, audioDurationMs = 1_800), events.last())
+        assertEquals(TranscriptionEvent.Completed(segmentCount = 1, audioDurationMs = 1_800), events.last().untimed())
         view.close()
     }
 

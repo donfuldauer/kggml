@@ -1,4 +1,4 @@
-package com.donfuldauer.kggml.whisper.streaming
+package com.donfuldauer.kggml.core.speech
 
 import kotlin.random.Random
 import kotlin.test.Test

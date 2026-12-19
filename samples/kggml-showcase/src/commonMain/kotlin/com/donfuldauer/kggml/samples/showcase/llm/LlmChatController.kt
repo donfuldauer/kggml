@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.llm
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
@@ -26,6 +27,7 @@ import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import kotlin.math.sqrt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -442,7 +444,7 @@ class LlmChatController(
                 .streamInto(reply, reasoning, onMessage = { parsed = it }) { text, thinking ->
                     mutableState.update { it.copy(streaming = text.trim(), streamingReasoning = thinking?.trim()) }
                 }
-            val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
+            val timing = result.timingLabel(promptTokens)
             val dropped = droppedLabel(model.chatDroppedMessages)
             mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
         } finally {
@@ -800,11 +802,22 @@ class LlmChatController(
     /**
      * @property firstTokenAt time from the start of the generation to the first [TokenEvent.Token], `null` without one.
      * @property lastTokenAt time from the start of the generation to the last [TokenEvent.Token].
+     * @property engineTimings the timings [TokenEvent.Completed] reported (#413), `null` when it reported none.
      */
-    private class StreamResult(val tokens: Int, val reason: StopReason?, val firstTokenAt: Duration?, val lastTokenAt: Duration?) {
+    private class StreamResult(
+        val tokens: Int,
+        val reason: StopReason?,
+        val firstTokenAt: Duration?,
+        val lastTokenAt: Duration?,
+        val engineTimings: InferenceTimings?,
+    ) {
         fun timing(promptTokens: Int?): GenerationTiming? = firstTokenAt?.let { first ->
             GenerationTiming(promptTokens, tokens, first, (lastTokenAt ?: first) - first)
         }
+
+        /** ` · <timing>` for the status line: the engine's own timings (#413), else the wall clock, else empty. */
+        fun timingLabel(promptTokens: Int?): String =
+            (engineTimings?.generationLabel() ?: timing(promptTokens)?.label)?.let { " · $it" }.orEmpty()
     }
 
     /**
@@ -820,6 +833,7 @@ class LlmChatController(
     ): StreamResult {
         var tokens = 0
         var reason: StopReason? = null
+        var engineTimings: InferenceTimings? = null
         val start = timeSource.markNow()
         var firstTokenAt: Duration? = null
         var lastTokenAt: Duration? = null
@@ -840,12 +854,13 @@ class LlmChatController(
                 is ChatEvent.Completed -> {
                     tokens = event.reply.tokenCount
                     reason = event.reply.stopReason
+                    engineTimings = event.reply.timings
                     onMessage(event.reply.message)
                 }
                 is ChatEvent.Error -> throw event.exception
             }
         }
-        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt)
+        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt, engineTimings)
     }
 
     /**
@@ -858,6 +873,7 @@ class LlmChatController(
     ): StreamResult {
         var tokens = 0
         var reason: StopReason? = null
+        var engineTimings: InferenceTimings? = null
         val start = timeSource.markNow()
         var firstTokenAt: Duration? = null
         var lastTokenAt: Duration? = null
@@ -871,11 +887,14 @@ class LlmChatController(
                     sink.append(event.text)
                     onText(sink.toString())
                 }
-                is TokenEvent.Completed -> reason = event.stopReason
+                is TokenEvent.Completed -> {
+                    reason = event.stopReason
+                    engineTimings = event.timings
+                }
                 is TokenEvent.Error -> throw event.exception
             }
         }
-        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt)
+        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt, engineTimings)
     }
 
     private fun launchWork(initial: ChatActivity, block: suspend () -> Unit) {
@@ -1029,6 +1048,26 @@ data class GenerationTiming(
         fun formatSeconds(time: Duration): String = "${formatDecimal(time.toDouble(DurationUnit.SECONDS), 1)} s"
     }
 }
+
+/**
+ * The engine-measured timings of one generation (#413) as the status line shows them:
+ * `prompt 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`. The prompt part counts only the tokens the
+ * engine evaluated (a later chat turn reuses the cached prefix); parts without a value are left out.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+fun InferenceTimings.generationLabel(): String = buildList {
+    if (promptTokens > 0) {
+        add(
+            "prompt $promptTokens tok in ${formatMs(promptMs)}" +
+                promptTokensPerSecond?.let { " (${formatDecimal(it, 1)} tok/s)" }.orEmpty(),
+        )
+    }
+    generationTokensPerSecond?.let { add("decode ${formatDecimal(it, 1)} tok/s") }
+    timeToFirstTokenMs?.let { add("TTFT ${formatMs(it)}") }
+}.joinToString(" · ")
+
+/** [ms] milliseconds as seconds with one decimal, e.g. `0.9 s`. */
+private fun formatMs(ms: Double): String = "${formatDecimal(ms.milliseconds.toDouble(DurationUnit.SECONDS), 1)} s"
 
 /** Cosine similarity of two embeddings (`0` when either is all zeros). */
 fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {

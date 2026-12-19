@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
@@ -25,6 +26,8 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.jvm.JvmName
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -172,6 +175,8 @@ public class WhisperEngine internal constructor(
     private val diagnostics: BackendDiagnostics,
     /** Fills a config's automatic settings from this device's profile (see [reinitialize]). */
     private val deviceProfile: (BackendConfig) -> BackendConfig,
+    /** The clock of [loadMs] and of every call's [InferenceTimings] (#413). */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : InferenceEngine {
 
     /** Configuration and outcome of the most recent successful model load. */
@@ -196,6 +201,9 @@ public class WhisperEngine internal constructor(
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
     private val languages = AtomicReference(ModelLanguages(count = 1, multilingual = false))
+
+    /** [loadMs]: written on the engine thread by every successful model load. */
+    private val loadTime = AtomicReference(0.0)
 
     /** Native context handle. Only read or written on [executor]'s thread; `0` when no model is loaded. */
     private var handle: Long = 0L
@@ -246,6 +254,15 @@ public class WhisperEngine internal constructor(
     /** The GPU whisper.cpp runs on, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
     override val activeDeviceName: String?
         get() = state.load().deviceName
+
+    /**
+     * How long the last successful model load took, in milliseconds (the factory's, or the last [reinitialize]'s, with
+     * any backend fallback), measured on the engine thread. Readable from any thread.
+     *
+     * Experimental (#413): timing statistics may change.
+     */
+    @ExperimentalKggmlApi
+    public val loadMs: Double get() = loadTime.load()
 
     /**
      * `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY], and while no
@@ -475,7 +492,9 @@ public class WhisperEngine internal constructor(
      *   the input). Indices increase monotonically from 0 and timestamps are milliseconds from the start of the
      *   stream. The text tokens of committed segments are carried forward as `prompt_tokens` of later decodes
      *   ([StreamingOptions.carryPromptTokens]) across pauses and 30 s windows.
-     * - [TranscriptionEvent.Completed] — after [audioFlow] completed and the last turn was committed; the last event.
+     * - [TranscriptionEvent.Completed] — after [audioFlow] completed and the last turn was committed; the last event. Its
+     *   experimental `timings` (#413) sum the encoder, decoder and engine time of every decode of the stream, partials
+     *   included.
      * - [TranscriptionEvent.Error] — a typed [com.donfuldauer.kggml.core.InferenceException] (native failure,
      *   malformed chunk, [abortActiveTranscription], or [close] of the engine, reported as
      *   [InferenceCancelledException]). It is terminal: no event follows it and the flow then **completes
@@ -649,6 +668,7 @@ public class WhisperEngine internal constructor(
 
     private fun loadModel(requested: BackendConfig) {
         check(handle == 0L) { "a model is already loaded" }
+        val started = timeSource.markNow()
         // DTW needs flash attention off (#303): a device profile's `true` gives way, the caller's was rejected before.
         val dtw = options.alignmentHeads != WhisperAlignmentHeads.NONE
         val config = if (dtw && requested.useFlashAttention == true) requested.copy(useFlashAttention = false) else requested
@@ -668,6 +688,7 @@ public class WhisperEngine internal constructor(
             )
             if (result.status == WhisperStatus.OK) {
                 adopt(bridge, result.handle, config, backend, fallback)
+                loadTime.store(started.elapsedMs())
                 return
             }
             val next = backend.fallback
@@ -742,10 +763,12 @@ public class WhisperEngine internal constructor(
     private suspend fun runTranscription(
         pcm: FloatArray,
         count: Int,
-        audioDurationMs: Long,
-        options: TranscriptionOptions,
-        sink: TranscriptionSink? = null,
+        input: CheckedInput,
+        sink: TranscriptionSink?,
+        started: TimeMark,
     ): TranscriptionResult {
+        val audioDurationMs = input.audioDurationMs
+        val options = input.options
         val current = loadedHandle()
         val bridge = bridges.get()
         val config = state.load().config
@@ -784,6 +807,7 @@ public class WhisperEngine internal constructor(
             language = WhisperLanguages.CODES.getOrNull(language.id),
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
             speechRegions = speechRegions,
+            timings = speechTimings(bridge.timingsOrNull(current), started.elapsedMs(), audioDurationMs),
         )
     }
 
@@ -804,12 +828,13 @@ public class WhisperEngine internal constructor(
      * reporting to [sink] when given (#409).
      */
     internal suspend fun transcribeChecked(input: CheckedInput, sink: TranscriptionSink?): TranscriptionResult = executor.execute {
+        val started = timeSource.markNow()
         val samples = input.samples
         if (samples is PcmSamples.F32 && input.sampleRate == SAMPLE_RATE && input.channels == 1) {
-            runTranscription(samples.samples, samples.size, input.audioDurationMs, input.options, sink)
+            runTranscription(samples.samples, samples.size, input, sink, started)
         } else {
             val (pcm, count) = convert(bridges.get(), input.frames, input.sampleRate) { bridge, out -> input.convert(bridge, out) }
-            runTranscription(pcm, count, input.audioDurationMs, input.options, sink)
+            runTranscription(pcm, count, input, sink, started)
         }
     }
 
@@ -852,11 +877,8 @@ public class WhisperEngine internal constructor(
         return frames
     }
 
-    private fun loadedHandle(): Long {
-        val current = handle
-        check(current != 0L) { "WhisperEngine has no model loaded (a previous reinitialize failed)" }
-        return current
-    }
+    private fun loadedHandle(): Long =
+        handle.also { check(it != 0L) { "WhisperEngine has no model loaded (a previous reinitialize failed)" } }
 
     /**
      * Runs the blocking native [call] on [current] with the native abort wired to the calling coroutine's job:
@@ -869,27 +891,9 @@ public class WhisperEngine internal constructor(
         noinline abort: (NativeWhisperBridge, Long) -> Unit = CONTEXT_ABORT,
         call: () -> T,
     ): T {
-        val job = currentCoroutineContext().job
-        // Drop a stale request before arming: one that fires after this point stays latched through native entry.
-        if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
         // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
         abortAction.store(abort)
-        abortGate.arm(current)
-        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
-        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
-        if (isClosed) abort(bridge, current)
-        // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
-        // completion handler would only run after the job completes, i.e. after whisper finished).
-        @OptIn(InternalCoroutinesApi::class)
-        val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-            if (cause != null) abortActiveTranscription()
-        }
-        try {
-            return call()
-        } finally {
-            registration.dispose()
-            abortGate.disarm()
-        }
+        return abortGate.armedFor(bridge, current, abort, this, call)
     }
 
     // ------------------------------------------------------------------------------------------------------
@@ -946,6 +950,7 @@ public class WhisperEngine internal constructor(
         prompt: IntArray,
         promptCount: Int,
     ): StreamedDecode = executor.execute {
+        val started = timeSource.markNow()
         val current = loadedHandle()
         val bridge = bridges.get()
         val stateHandle = slot.ensureState(bridge, current)
@@ -974,7 +979,8 @@ public class WhisperEngine internal constructor(
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
         val language = bridge.stateResultLanguage(stateHandle)
         bridge.check(language.status, "kggml_whisper_state_result_language")
-        StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id))
+        val timings = bridge.stateTimingsOrNull(stateHandle)?.streamTimings(started.elapsedMs())
+        StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id), timings)
     }
 
     /**
@@ -1075,6 +1081,7 @@ public class WhisperEngine internal constructor(
             autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
             deviceProfile: (BackendConfig) -> BackendConfig = ::applyDeviceProfile,
+            timeSource: TimeSource = TimeSource.Monotonic,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             // A C string ends at the first NUL: native code would load the prefix. The JNI bridge already rejected it
@@ -1090,6 +1097,7 @@ public class WhisperEngine internal constructor(
                 autoPolicy,
                 diagnostics,
                 deviceProfile,
+                timeSource,
             )
             engine.start()
             return engine
@@ -1187,8 +1195,40 @@ internal class StreamSlot(
     fun onEngineClosed() = engineClosed()
 }
 
+/**
+ * The body of `WhisperEngine.abortable`: runs [call] on [current] with this gate (of [engine], whose abort action is
+ * [abort]) armed for it and the calling coroutine's job wired to [WhisperEngine.abortActiveTranscription].
+ */
+private suspend inline fun <T> AbortGate.armedFor(
+    bridge: NativeWhisperBridge,
+    current: Long,
+    noinline abort: (NativeWhisperBridge, Long) -> Unit,
+    engine: WhisperEngine,
+    call: () -> T,
+): T {
+    val job = currentCoroutineContext().job
+    // Drop a stale request before arming: one that fires after this point stays latched through native entry.
+    if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
+    arm(current)
+    // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+    // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+    if (engine.isClosed) abort(bridge, current)
+    // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
+    // completion handler would only run after the job completes, i.e. after whisper finished).
+    @OptIn(InternalCoroutinesApi::class)
+    val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+        if (cause != null) engine.abortActiveTranscription()
+    }
+    try {
+        return call()
+    } finally {
+        registration.dispose()
+        disarm()
+    }
+}
+
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
-internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?)
+internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings?)
 
 /**
  * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):
