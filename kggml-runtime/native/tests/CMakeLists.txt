@@ -46,6 +46,9 @@ add_executable(
     test_cpu_variant.cpp
     test_cpu_backend.cpp
     test_device_policy.cpp
+    test_pcm.cpp
+    test_pcm_resampler.cpp
+    ${PROJECT_SOURCE_DIR}/src/resampler.cpp
 )
 
 # Metal library loading (#243) is observed through ggml's own log and API, linked directly in the split layout only.

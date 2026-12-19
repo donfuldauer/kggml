@@ -4,7 +4,7 @@
 
 #include "coreml_gate.hpp"
 #include "guard.hpp"
-#include "resampler.hpp"
+#include "pad.hpp"
 #include "upstream_vad.hpp"
 #include "vad_splice.hpp"
 #include "weight_alloc.hpp"

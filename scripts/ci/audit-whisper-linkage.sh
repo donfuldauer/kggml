@@ -7,8 +7,8 @@
 #
 # Checks: NEEDED / LC_LOAD_DYLIB entries on libggml, libggml-base and libkggml_runtime; no symbol that ggml
 # exports is *defined* in libkggml_whisper (any binding, so a static copy hidden by visibility is caught too);
-# the whisper.cpp + kggml C ABI is exported; Android sonames are unversioned and test hooks are absent from
-# release (Android) builds. Shared by CI and ./scripts/ci-local.sh.
+# the whisper.cpp + kggml C ABI is exported, the runtime's PCM converter (kggml_pcm_*) is not; Android sonames are
+# unversioned and test hooks are absent from release (Android) builds. Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -55,6 +55,8 @@ elf_audit() {
     kggml_whisper_request_abort kggml_whisper_pcm_to_whisper; do
     contains "${exports}" "^${sym}$" || fail "${label}: ${sym} is not exported"
   done
+  # The PCM converter lives once, in libkggml_runtime (kggml_pcm.h, #402); whisper's kggml_whisper_pcm_* forward to it.
+  if contains "${exports}" '^kggml_pcm_'; then fail "${label}: libkggml_whisper exports its own copy of kggml_pcm_*"; fi
   if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_whisper_test_'; then
     fail "${label}: release build exports test hooks"
   fi
@@ -100,6 +102,7 @@ macho_audit() {
   for sym in _whisper_full_with_state _kggml_whisper_transcribe _kggml_whisper_request_abort; do
     contains "${exports}" "^${sym}$" || fail "${label}: ${sym} is not exported"
   done
+  if contains "${exports}" '^_kggml_pcm_'; then fail "${label}: libkggml_whisper exports its own copy of kggml_pcm_*"; fi
   echo "${label}: OK"
 }
 
