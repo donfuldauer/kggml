@@ -317,6 +317,66 @@ export(
 )
 
 # ---------------------------------------------------------------------------------------------------------
+# kggml_transcribe_jni: JNI bridge for the Kotlin TranscribeEngine on Android + JVM Desktop (not used in the Apple
+# static slices, which call the C ABI directly through cinterop). Links kggml_transcribe and the runtime (its PCM
+# converter, kggml_pcm.h) dynamically.
+# ---------------------------------------------------------------------------------------------------------
+
+set(KGGML_TRANSCRIBE_JNI_INCLUDE_DIRS "")
+if(ANDROID)
+    set(_kggml_transcribe_jni_default ON) # jni.h ships in the NDK sysroot
+elseif((APPLE AND KGGML_RUNTIME_MONOLITHIC) OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(_kggml_transcribe_jni_default OFF)
+else()
+    find_package(JNI QUIET)
+    if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
+        set(_kggml_transcribe_jni_default ON)
+        set(KGGML_TRANSCRIBE_JNI_INCLUDE_DIRS "${JAVA_INCLUDE_PATH}" "${JAVA_INCLUDE_PATH2}")
+    else()
+        set(_kggml_transcribe_jni_default OFF)
+    endif()
+endif()
+option(
+    KGGML_TRANSCRIBE_BUILD_JNI
+    "kggml-transcribe: build the kggml_transcribe_jni JNI bridge (Android / JVM Desktop)"
+    ${_kggml_transcribe_jni_default}
+)
+
+if(KGGML_TRANSCRIBE_BUILD_JNI)
+    if(NOT ANDROID AND NOT KGGML_TRANSCRIBE_JNI_INCLUDE_DIRS)
+        message(FATAL_ERROR "KGGML_TRANSCRIBE_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
+    endif()
+    add_library(kggml_transcribe_jni SHARED jni/kggml_transcribe_jni.cpp)
+    target_include_directories(
+        kggml_transcribe_jni
+        PRIVATE ${KGGML_TRANSCRIBE_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR}
+    )
+    target_link_libraries(kggml_transcribe_jni PRIVATE kggml_transcribe kggml::runtime)
+    target_compile_definitions(
+        kggml_transcribe_jni
+        PRIVATE $<$<BOOL:${KGGML_TRANSCRIBE_TEST_HOOKS}>:KGGML_TRANSCRIBE_TEST_HOOKS=1>
+    )
+    set_target_properties(
+        kggml_transcribe_jni
+        PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(NOT APPLE AND NOT WIN32)
+        set(_kggml_jni_map "${CMAKE_CURRENT_SOURCE_DIR}/jni/kggml_transcribe_jni.map")
+        target_link_options(kggml_transcribe_jni PRIVATE "LINKER:--version-script=${_kggml_jni_map}")
+        set_property(TARGET kggml_transcribe_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_jni_map}")
+    endif()
+    if(MSVC)
+        target_compile_options(kggml_transcribe_jni PRIVATE /EHsc)
+    endif()
+    kggml_target_warnings(kggml_transcribe_jni)
+    install(
+        TARGETS kggml_transcribe_jni
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+endif()
+
+# ---------------------------------------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------------------------------------
 
@@ -330,4 +390,7 @@ message(
     "kggml-transcribe: ${PROJECT_VERSION}, transcribe.cpp ${KGGML_TRANSCRIBE_UPSTREAM_VERSION} @ "
     "${KGGML_TRANSCRIBE_UPSTREAM_COMMIT}, families: ${KGGML_TRANSCRIBE_FAMILIES}"
 )
-message(STATUS "kggml-transcribe: tests=${KGGML_TRANSCRIBE_BUILD_TESTS} hooks=${KGGML_TRANSCRIBE_TEST_HOOKS}")
+message(
+    STATUS
+    "kggml-transcribe: jni=${KGGML_TRANSCRIBE_BUILD_JNI} tests=${KGGML_TRANSCRIBE_BUILD_TESTS} hooks=${KGGML_TRANSCRIBE_TEST_HOOKS}"
+)

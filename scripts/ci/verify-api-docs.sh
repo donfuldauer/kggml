@@ -16,7 +16,7 @@ MODULES=(
   kggml-core-api kggml-runtime kggml-runtime-vulkan kggml-runtime-opencl
   kggml-whisper kggml-llama kggml-llama-multimodal kggml-llama-agent kggml-diffusion
   kggml-diffusion-tokenizer-t5 kggml-diffusion-tokenizer-umt5 kggml-diffusion-tokenizer-qwen
-  kggml-diffusion-tokenizer-mistral kggml-upscaler kggml-model-manager kggml-audio
+  kggml-diffusion-tokenizer-mistral kggml-upscaler kggml-transcribe kggml-model-manager kggml-audio
 )
 
 console_args=(--console=plain)

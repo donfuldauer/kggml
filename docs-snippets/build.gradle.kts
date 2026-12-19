@@ -54,7 +54,7 @@ kotlin {
     // snippet:end gradle-dependencies
 }
 
-// The fifteen libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
+// The libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
 val kggmlProjects = listOf(
     ":kggml-core-api",
     ":kggml-runtime",
@@ -70,6 +70,7 @@ val kggmlProjects = listOf(
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
     ":kggml-upscaler",
+    ":kggml-transcribe",
     ":kggml-model-manager",
     ":kggml-audio",
 )

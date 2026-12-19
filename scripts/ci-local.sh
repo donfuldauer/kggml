@@ -166,7 +166,7 @@ classify() {
           jvm_modules=all
           break
           ;;
-        kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/* | kggml-upscaler/src/*)
+        kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/* | kggml-upscaler/src/* | kggml-transcribe/src/*)
           path="${path#kggml-}"
           path="${path%%/*}"
           [[ " ${jvm_modules} " == *" ${path} "* ]] || jvm_modules+=" ${path}"
@@ -482,7 +482,6 @@ for step in "${all_steps[@]}"; do
       # The runtime and the changed engines (native_modules). The engines link the runtime, so it is always built,
       # but tested and audited only when it is in scope; a GPU add-on alone has no host build here.
       host_engines=()
-      # :kggml-transcribe (#402) has a native layer only so far: host build, CTest and audits, no JVM tests yet.
       for engine in whisper llama diffusion upscaler transcribe; do
         if jvm_in "${engine}"; then host_engines+=("${engine}"); fi
       done
@@ -520,10 +519,10 @@ for step in "${all_steps[@]}"; do
       if [[ "${jvm_modules}" == "all" ]]; then
         jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-llama-multimodal:jvmTest :kggml-llama-agent:jvmTest :kggml-diffusion:jvmTest :kggml-diffusion-tokenizer-t5:jvmTest :kggml-diffusion-tokenizer-umt5:jvmTest
           :kggml-diffusion-tokenizer-qwen:jvmTest :kggml-diffusion-tokenizer-mistral:jvmTest :kggml-upscaler:jvmTest
-          :integration-tests:jvmTest)
+          :kggml-transcribe:jvmTest :integration-tests:jvmTest)
       else
         jvm_tasks=()
-        for engine in whisper llama diffusion upscaler; do
+        for engine in whisper llama diffusion upscaler transcribe; do
           if jvm_in "${engine}"; then jvm_tasks+=(":kggml-${engine}:jvmTest"); fi
         done
         # llama's add-ons (issues #450, #407) are built by llama's native project.

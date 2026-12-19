@@ -80,7 +80,7 @@ targets=(
   "kggml-llama native-llama kggml_llama kggml_llama_jni kggml_llama_mtmd kggml_llama_mtmd_jni kggml_llama_agent kggml_llama_agent_jni"
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni kggml_diffusion_vocab_t5 kggml_diffusion_vocab_t5_jni kggml_diffusion_vocab_umt5 kggml_diffusion_vocab_umt5_jni kggml_diffusion_vocab_qwen kggml_diffusion_vocab_qwen_jni kggml_diffusion_vocab_mistral kggml_diffusion_vocab_mistral_jni"
   "kggml-upscaler native-upscaler kggml_upscaler kggml_upscaler_jni"
-  "kggml-transcribe native-transcribe kggml_transcribe"
+  "kggml-transcribe native-transcribe kggml_transcribe kggml_transcribe_jni"
 )
 
 # Every --modules name must be a target: a typo (or a Gradle path) would otherwise check nothing and pass.

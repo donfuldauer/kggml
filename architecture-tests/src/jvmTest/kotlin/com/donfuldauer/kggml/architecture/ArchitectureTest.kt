@@ -29,6 +29,7 @@ class ArchitectureTest {
         "kggml-diffusion-tokenizer-qwen" to "com.donfuldauer.kggml.diffusion.tokenizer.qwen",
         "kggml-diffusion-tokenizer-mistral" to "com.donfuldauer.kggml.diffusion.tokenizer.mistral",
         "kggml-upscaler" to "com.donfuldauer.kggml.upscaler",
+        "kggml-transcribe" to "com.donfuldauer.kggml.transcribe",
         "kggml-model-manager" to "com.donfuldauer.kggml.models",
         "kggml-audio" to "com.donfuldauer.kggml.audio",
         "kggml-test-support" to "com.donfuldauer.kggml.testing",
@@ -77,7 +78,7 @@ class ArchitectureTest {
 
     @Test
     fun enginesAreAutoCloseableClassesNotSingletons() {
-        val engines = listOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler")
+        val engines = listOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler", "TranscribeEngine")
         val scope = Konsist.scopeFromProduction()
         val classes = scope.classes().filter { it.name in engines }
         assertEquals(engines.toSet(), classes.map { it.name }.toSet(), "every engine is a class")

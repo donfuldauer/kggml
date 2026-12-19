@@ -30,6 +30,7 @@ dependencies {
     implementation("com.donfuldauer:kggml-diffusion")      // text-to-image (stable-diffusion.cpp)
     implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: T5 vocabulary (SD3, FLUX.1, Chroma)
     implementation("com.donfuldauer:kggml-upscaler")       // optional: ESRGAN image upscaling, no diffusion model needed
+    implementation("com.donfuldauer:kggml-transcribe")     // optional: Moonshine streaming speech-to-text (transcribe.cpp)
     implementation("com.donfuldauer:kggml-model-manager")  // optional: resumable SHA-256 downloads, RAM estimator, cache
     implementation("com.donfuldauer:kggml-audio")          // optional: microphone capture for Whisper streaming
     implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android API 28+, desktop Linux & Windows x86_64)
@@ -58,6 +59,7 @@ dependencies {
 | `com.donfuldauer:kggml-diffusion-tokenizer-qwen` | Optional, experimental: the Qwen2 tokenizer vocabulary of Qwen-Image, Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 and Anima (`QwenTokenizer.install()`) |
 | `com.donfuldauer:kggml-diffusion-tokenizer-mistral` | Optional, experimental: the Mistral tokenizer vocabulary of FLUX.2 and ERNIE-Image (`MistralTokenizer.install()`) |
 | `com.donfuldauer:kggml-upscaler` | Experimental: `ImageUpscaler` (ESRGAN / Real-ESRGAN 2x / 4x upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation) |
+| `com.donfuldauer:kggml-transcribe` | Experimental: `TranscribeEngine` (transcribe.cpp Moonshine streaming speech-to-text: committed and partial text as audio arrives, per-turn streams with the energy VAD; a `SpeechToTextEngine`) |
 | `com.donfuldauer:kggml-model-manager` | Pure Kotlin: resumable HTTP Range downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, memory-pressure cache eviction |
 | `com.donfuldauer:kggml-audio` | Pure Kotlin, experimental: microphone capture (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream` |
 

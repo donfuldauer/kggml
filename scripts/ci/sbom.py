@@ -40,6 +40,7 @@ MODULES = (
     "kggml-diffusion-tokenizer-qwen",
     "kggml-diffusion-tokenizer-mistral",
     "kggml-upscaler",
+    "kggml-transcribe",
     "kggml-model-manager",
     "kggml-audio",
 )

@@ -65,12 +65,14 @@ so() {
 
 GGML_SRC='int ggml_init(void){return 1;} int gguf_init_empty(void){return 2;} int ggml_cpu_has_llamafile(void){return 0;}'
 WHISPER_SRC='extern int ggml_init(void); int whisper_full_with_state(void){return ggml_init();}'
+# whisper's own transcribe entry points must never trip the transcribe.cpp rules (#402).
+WHISPER_ELF_SRC="${WHISPER_SRC} int kggml_whisper_transcribe_stream(void){return whisper_full_with_state();}"
 
 # A clean whisper-only set: ggml runtime + whisper engine (dynamic) + JNI bridge.
 clean_set() {
   local dir="$1"
   so "${dir}" libggml.so "${GGML_SRC}"
-  so "${dir}" libkggml_whisper.so "${WHISPER_SRC}" -L"${dir}" -lggml
+  so "${dir}" libkggml_whisper.so "${WHISPER_ELF_SRC}" -L"${dir}" -lggml
   so "${dir}" libkggml_whisper_jni.so 'int Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe(void){return 0;}'
 }
 
@@ -96,6 +98,14 @@ expect fail "hidden (non-exported) llama symbol fails" 'llama_model_load' elf "$
 cp -r "${WORK}/elf-clean" "${WORK}/elf-sd"
 so "${WORK}/elf-sd" libextra.so 'int new_sd_ctx(void){return 0;} int txt2img(void){return 0;}'
 expect fail "stable-diffusion symbols fail" 'new_sd_ctx' elf "${WORK}/elf-sd"
+
+# #402: transcribe.cpp and its C ABI, but never whisper's own kggml_whisper_transcribe* (in the clean set).
+cp -r "${WORK}/elf-clean" "${WORK}/elf-transcribe"
+so "${WORK}/elf-transcribe" libextra.so 'int kggml_transcribe_run(void){return 0;}'
+expect fail "transcribe C ABI symbols fail" 'kggml_transcribe_run' elf "${WORK}/elf-transcribe"
+cp -r "${WORK}/elf-clean" "${WORK}/elf-transcribe-cpp"
+so "${WORK}/elf-transcribe-cpp" libextra.so 'int transcribe_init_from_file(void){return 0;}'
+expect fail "transcribe.cpp symbols fail" 'transcribe_init_from_file' elf "${WORK}/elf-transcribe-cpp"
 
 cp -r "${WORK}/elf-clean" "${WORK}/elf-mtmd"
 so "${WORK}/elf-mtmd" libextra.so 'int mtmd_init_from_file(void){return 0;}'

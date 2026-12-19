@@ -116,7 +116,7 @@ def android_module(dir_name: str) -> str | None:
 def module_of(file_name: str) -> str:
     """The Kggml module a desktop / Apple library belongs to, from its name (for the report only)."""
     stem = normalize_name(file_name)
-    for module in ("whisper", "llama", "diffusion", "upscaler", "vulkan", "opencl"):
+    for module in ("whisper", "llama", "diffusion", "upscaler", "transcribe", "vulkan", "opencl"):
         if module in stem:
             return module
     return "runtime"

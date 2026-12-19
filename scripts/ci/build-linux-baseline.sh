@@ -17,7 +17,8 @@
 #
 # Usage: scripts/ci/build-linux-baseline.sh <linux-x86_64|linux-aarch64> [--vulkan] [--engines]
 #   Needs Docker on an x86_64 Linux host (hosted ubuntu-* runners have it). The container runs as the calling user on
-#   the checkout mounted at its own path. --engines also builds whisper, llama, diffusion and upscaler (desktop-natives.yml).
+#   the checkout mounted at its own path. --engines also builds whisper, llama, diffusion, upscaler and transcribe
+#   (desktop-natives.yml).
 #   KGGML_LINUX_BASELINE_IMAGE=<image> uses an image built beforehand instead of building the Dockerfile.
 set -euo pipefail
 
@@ -74,7 +75,7 @@ target=()
 build=(./kggml-runtime/native/scripts/build-host.sh --no-tests --build-dir build/native-release-baseline
   --install build/native-release-install ${target[@]+"${target[@]}"})
 script="$(printf '%q ' "${build[@]}")"
-for engine in whisper llama diffusion upscaler; do
+for engine in whisper llama diffusion upscaler transcribe; do
   [[ ${engines} -eq 1 ]] || break
   engine_build=("./kggml-${engine}/native/scripts/build-host.sh" --no-tests --runtime-dir build/native-release-baseline
     --build-dir "build/native-${engine}-release-baseline" --install build/native-release-install
@@ -86,7 +87,7 @@ done
 echo "==> ${platform} release runtime$([[ ${engines} -eq 0 ]] || echo ' + engines')$([[ ${vulkan} -eq 0 ]] || echo ' + desktop Vulkan add-on') in ${image}"
 # Fresh trees: a CMake cache written by a host build points at the host's compilers, and the reverse.
 rm -rf "${REPO_ROOT}/build/native-release-baseline" "${REPO_ROOT}/build/native-release-install" \
-  "${REPO_ROOT}"/build/native-{whisper,llama,diffusion,upscaler}-release-baseline
+  "${REPO_ROOT}"/build/native-{whisper,llama,diffusion,upscaler,transcribe}-release-baseline
 if [[ ${vulkan} -eq 1 ]]; then
   rm -rf "${REPO_ROOT}/build/native-vulkan-linux-x64" "${REPO_ROOT}/build/native-vulkan-jvm"
   trap 'rm -rf "${REPO_ROOT}/build/native-vulkan-linux-x64"' EXIT
@@ -109,9 +110,9 @@ if [[ ${engines} -eq 1 ]]; then
   # llama_mtmd / llama_agent: kggml-llama-multimodal's (issue #450) and kggml-llama-agent's (issue #407) add-on
   # libraries, linking llama's library instead of the runtime;
   # diffusion_vocab_<name>: the tokenizer add-ons' data libraries, linking no Kggml or ggml library at all;
-  # upscaler: kggml-upscaler (issue #292).
+  # upscaler: kggml-upscaler (issue #292); transcribe: kggml-transcribe (issue #402).
   for engine in whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen \
-    diffusion_vocab_mistral upscaler; do
+    diffusion_vocab_mistral upscaler transcribe; do
     core="${lib}/libkggml_${engine}.so.0"
     jni="${lib}/libkggml_${engine}_jni.so"
     [[ -f "${core}" && -f "${jni}" ]] || {

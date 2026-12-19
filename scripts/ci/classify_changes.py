@@ -104,6 +104,7 @@ NATIVE_CACHE_TREE_PATHS = (
     "kggml-llama/native",
     "kggml-diffusion/native",
     "kggml-upscaler/native",
+    "kggml-transcribe/native",
 )
 
 
@@ -553,10 +554,11 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
         "kggml-llama",
         "kggml-diffusion",
         "kggml-upscaler",
+        "kggml-transcribe",
     ),
     "kggml-runtime-vulkan": (),
     "kggml-runtime-opencl": (),
-    "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion", "kggml-upscaler"),
+    "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion", "kggml-upscaler", "kggml-transcribe"),
     "kggml-whisper": (),
     "kggml-llama": ("kggml-llama-agent", "kggml-llama-multimodal"),
     # Its add-ons' tests depend on :kggml-llama, whose vision and reasoning tests use the add-ons (#450, #407).
@@ -573,6 +575,7 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
     "kggml-diffusion-tokenizer-qwen": (),
     "kggml-diffusion-tokenizer-mistral": (),
     "kggml-upscaler": (),
+    "kggml-transcribe": (),
     "kggml-model-manager": (),
     "kggml-audio": (),
     "kggml-benchmark": (),
@@ -588,6 +591,7 @@ NATIVE_MODULE_OF_PROJECT: dict[str, str] = {
     "kggml-llama": "llama",
     "kggml-diffusion": "diffusion",
     "kggml-upscaler": "upscaler",
+    "kggml-transcribe": "transcribe",
     "kggml-runtime-vulkan": "vulkan",
     "kggml-runtime-opencl": "opencl",
 }

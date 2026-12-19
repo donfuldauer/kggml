@@ -4,8 +4,8 @@
 `NOTICE`) speech-to-text runtime with its `moonshine_streaming` model family, plus the Kggml C ABI in
 [`include/kggml_transcribe.h`](include/kggml_transcribe.h), linked against `:kggml-runtime`'s ggml (dynamically on the
 desktop; on Apple the prelinked static `libkggml_transcribe.a` leaves ggml unresolved for the Kotlin/Native final link,
-issue #285). It is the native layer of the upcoming `:kggml-transcribe` module; the Kotlin engine, the JNI bridge and the
-Android and Apple builds follow in later pull requests of #402.
+issue #285), and the `libkggml_transcribe_jni` bridge ([`jni/`](jni)) the Android and JVM desktop `TranscribeEngine` call.
+It is the native layer of the `:kggml-transcribe` module ([`../README.md`](../README.md)).
 
 ## Sources
 
@@ -53,9 +53,14 @@ Status codes, threading and the exception firewall follow the other Kggml engine
 ```bash
 # Host build + CTest (links build/native, building the runtime first when missing)
 kggml-transcribe/native/scripts/build-host.sh
+# Android (arm64-v8a, x86_64; links build/native-android-<abi>), staged for the AAR
+kggml-transcribe/native/scripts/build-android.sh
+# Apple static libraries (macOS host): build/native-apple/<slice>/libkggml_transcribe.a
+kggml-transcribe/native/scripts/build-apple-static.sh
 ```
 
-Windows: the `windows-x64` CMake preset (MSVC).
+Windows: the `windows-x64` CMake preset (MSVC); `scripts/build-windows-arm64.cmd` cross-compiles `windows-aarch64`.
+Gradle runs the host build itself (`:kggml-transcribe:buildNativeHost`, `nativeCtest`, `buildNativeAndroid`).
 
 The CTest suite writes a tiny random-weight `moonshine_streaming` model (8-wide encoder and decoder, a byte-level BPE
 vocabulary, generated through ggml's `gguf_*` API in `tests/fixtures.cpp`, never committed) and covers argument checks,

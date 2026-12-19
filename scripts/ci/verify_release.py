@@ -54,6 +54,7 @@ DEFAULT_LIBRARIES = [
     "kggml-diffusion-tokenizer-mistral",
     "kggml-diffusion",
     "kggml-upscaler",
+    "kggml-transcribe",
     "kggml-model-manager",
     "kggml-audio",
 ]
@@ -72,7 +73,8 @@ DEFAULT_APPLE_STATIC_LIBS = (
     "kggml-diffusion-tokenizer-umt5:libkggml_diffusion_vocab_umt5.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-diffusion-tokenizer-qwen:libkggml_diffusion_vocab_qwen.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-diffusion-tokenizer-mistral:libkggml_diffusion_vocab_mistral.a:iosArm64+iosSimulatorArm64+macosArm64,"
-    "kggml-upscaler:libkggml_upscaler.a:iosArm64+iosSimulatorArm64+macosArm64"
+    "kggml-upscaler:libkggml_upscaler.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-transcribe:libkggml_transcribe.a:iosArm64+iosSimulatorArm64+macosArm64"
 )
 # The platform components every published library has (kggml.kmp.library's targets, issue #93).
 DEFAULT_REQUIRED_TARGETS = "android,jvm,iosarm64,iossimulatorarm64,macosarm64"

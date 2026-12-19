@@ -236,8 +236,11 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_active(const kggml_tra
  * `tentative` is the volatile hypothesis after it (replaced on every feed, empty after finalize). Both are UTF-8 and
  * NUL-terminated; the byte counts are their lengths. Both are "" before the first stream. Borrowed: valid until the
  * next call on the context.
- * Committed text can transiently disagree with the model's latest raw hypothesis (moonshine_streaming re-attends over
- * the growing audio); it is never rewritten.
+ * Committed text can disagree with the model's latest raw hypothesis (moonshine_streaming re-attends over the growing
+ * audio and may revise punctuation or casing it already committed); it is never rewritten. `tentative` is then the
+ * hypothesis after the committed words (aligned by words, not bytes), and finalize appends that rest to `committed`.
+ * transcribe.cpp commits nothing more during the stream once they disagree, so the rest stays tentative until the
+ * stream ends.
  */
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_text(const kggml_transcribe_context * context,
                                                                const char ** out_committed,
