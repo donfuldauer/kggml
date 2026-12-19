@@ -319,6 +319,7 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngine : com/donfuldauer
 	public static final field MIN_SAMPLE_RATE I
 	public static final field SAMPLE_RATE I
 	public final fun abortActiveTranscription ()Z
+	public final fun asSpeechToTextEngine ()Lcom/donfuldauer/kggml/core/SpeechToTextEngine;
 	public fun close ()V
 	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun detectLanguage ([FIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
