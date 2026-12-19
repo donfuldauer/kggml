@@ -218,11 +218,6 @@ bool abort_callback(void * user_data) {
     return c->abort.load(std::memory_order_acquire);
 }
 
-/// whisper_full_params.encoder_begin_callback: returning false stops before the next 30 s window is encoded.
-bool encoder_begin_callback(whisper_context *, whisper_state *, void * user_data) {
-    return !abort_callback(user_data);
-}
-
 bool valid_backend(int32_t backend) {
     return backend >= KGGML_BACKEND_CPU && backend < KGGML_BACKEND_KIND_COUNT;
 }
