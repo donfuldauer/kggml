@@ -1,0 +1,111 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-transcribe>
+final class com.donfuldauer.kggml.transcribe/TranscribeEngine : com.donfuldauer.kggml.core/SpeechToTextEngine { // com.donfuldauer.kggml.transcribe/TranscribeEngine|null[0]
+    final val activeBackend // com.donfuldauer.kggml.transcribe/TranscribeEngine.activeBackend|{}activeBackend[0]
+        final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.transcribe/TranscribeEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    final val activeDeviceName // com.donfuldauer.kggml.transcribe/TranscribeEngine.activeDeviceName|{}activeDeviceName[0]
+        final fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.transcribe/TranscribeEngine.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
+    final val backendConfig // com.donfuldauer.kggml.transcribe/TranscribeEngine.backendConfig|{}backendConfig[0]
+        final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.transcribe/TranscribeEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    final val backendFallbackReason // com.donfuldauer.kggml.transcribe/TranscribeEngine.backendFallbackReason|{}backendFallbackReason[0]
+        final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.transcribe/TranscribeEngine.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
+    final val isClosed // com.donfuldauer.kggml.transcribe/TranscribeEngine.isClosed|{}isClosed[0]
+        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+    final val isMultilingual // com.donfuldauer.kggml.transcribe/TranscribeEngine.isMultilingual|{}isMultilingual[0]
+        final fun <get-isMultilingual>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngine.isMultilingual.<get-isMultilingual>|<get-isMultilingual>(){}[0]
+    final val isTranscribing // com.donfuldauer.kggml.transcribe/TranscribeEngine.isTranscribing|{}isTranscribing[0]
+        final fun <get-isTranscribing>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngine.isTranscribing.<get-isTranscribing>|<get-isTranscribing>(){}[0]
+    final val modelInfo // com.donfuldauer.kggml.transcribe/TranscribeEngine.modelInfo|{}modelInfo[0]
+        final fun <get-modelInfo>(): com.donfuldauer.kggml.transcribe/TranscribeModelInfo // com.donfuldauer.kggml.transcribe/TranscribeEngine.modelInfo.<get-modelInfo>|<get-modelInfo>(){}[0]
+    final val modelPath // com.donfuldauer.kggml.transcribe/TranscribeEngine.modelPath|{}modelPath[0]
+        final fun <get-modelPath>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeEngine.modelPath.<get-modelPath>|<get-modelPath>(){}[0]
+    final val options // com.donfuldauer.kggml.transcribe/TranscribeEngine.options|{}options[0]
+        final fun <get-options>(): com.donfuldauer.kggml.transcribe/TranscribeEngineOptions // com.donfuldauer.kggml.transcribe/TranscribeEngine.options.<get-options>|<get-options>(){}[0]
+    final val supportedLanguages // com.donfuldauer.kggml.transcribe/TranscribeEngine.supportedLanguages|{}supportedLanguages[0]
+        final fun <get-supportedLanguages>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeEngine.supportedLanguages.<get-supportedLanguages>|<get-supportedLanguages>(){}[0]
+
+    final fun abortActiveTranscription(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngine.abortActiveTranscription|abortActiveTranscription(){}[0]
+    final fun close() // com.donfuldauer.kggml.transcribe/TranscribeEngine.close|close(){}[0]
+    final fun transcribeStream(kotlinx.coroutines.flow/Flow<kotlin/FloatArray>, kotlin/Int, kotlin/Int, com.donfuldauer.kggml.core/SpeechStreamOptions): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TranscriptionEvent> // com.donfuldauer.kggml.transcribe/TranscribeEngine.transcribeStream|transcribeStream(kotlinx.coroutines.flow.Flow<kotlin.FloatArray>;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.core.SpeechStreamOptions){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.transcribe/TranscribeEngine.closeAndAwait|closeAndAwait(){}[0]
+    final suspend fun transcribe(kotlin/FloatArray, kotlin/Int, kotlin/Int, com.donfuldauer.kggml.core/SpeechOptions): com.donfuldauer.kggml.core/SpeechResult // com.donfuldauer.kggml.transcribe/TranscribeEngine.transcribe|transcribe(kotlin.FloatArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.core.SpeechOptions){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion|null[0]
+        final const val MAX_CHANNELS // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MAX_CHANNELS|{}MAX_CHANNELS[0]
+            final fun <get-MAX_CHANNELS>(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MAX_CHANNELS.<get-MAX_CHANNELS>|<get-MAX_CHANNELS>(){}[0]
+        final const val MAX_SAMPLE_RATE // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MAX_SAMPLE_RATE|{}MAX_SAMPLE_RATE[0]
+            final fun <get-MAX_SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MAX_SAMPLE_RATE.<get-MAX_SAMPLE_RATE>|<get-MAX_SAMPLE_RATE>(){}[0]
+        final const val MIN_SAMPLE_RATE // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MIN_SAMPLE_RATE|{}MIN_SAMPLE_RATE[0]
+            final fun <get-MIN_SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.MIN_SAMPLE_RATE.<get-MIN_SAMPLE_RATE>|<get-MIN_SAMPLE_RATE>(){}[0]
+
+        final fun nativeInfo(): com.donfuldauer.kggml.transcribe/TranscribeNativeInfo // com.donfuldauer.kggml.transcribe/TranscribeEngine.Companion.nativeInfo|nativeInfo(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.transcribe/TranscribeEngineOptions { // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions|null[0]
+    constructor <init>(kotlin/Boolean = ...) // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.<init>|<init>(kotlin.Boolean){}[0]
+
+    final val allowBackendFallback // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.allowBackendFallback|{}allowBackendFallback[0]
+        final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
+
+    final fun component1(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.component1|component1(){}[0]
+    final fun copy(kotlin/Boolean = ...): com.donfuldauer.kggml.transcribe/TranscribeEngineOptions // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.copy|copy(kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeEngineOptions.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.transcribe/TranscribeModelInfo { // com.donfuldauer.kggml.transcribe/TranscribeModelInfo|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean, kotlin/Boolean) // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val detectsLanguage // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.detectsLanguage|{}detectsLanguage[0]
+        final fun <get-detectsLanguage>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.detectsLanguage.<get-detectsLanguage>|<get-detectsLanguage>(){}[0]
+    final val family // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.family|{}family[0]
+        final fun <get-family>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.family.<get-family>|<get-family>(){}[0]
+    final val languages // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.languages|{}languages[0]
+        final fun <get-languages>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.languages.<get-languages>|<get-languages>(){}[0]
+    final val supportsStreaming // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.supportsStreaming|{}supportsStreaming[0]
+        final fun <get-supportsStreaming>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.supportsStreaming.<get-supportsStreaming>|<get-supportsStreaming>(){}[0]
+    final val variant // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.variant|{}variant[0]
+        final fun <get-variant>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.variant.<get-variant>|<get-variant>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.component5|component5(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.transcribe/TranscribeModelInfo // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.copy|copy(kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeModelInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.transcribe/TranscribeNativeInfo { // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin.collections/List<kotlin/String>) // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>){}[0]
+
+    final val families // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.families|{}families[0]
+        final fun <get-families>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.families.<get-families>|<get-families>(){}[0]
+    final val moduleVersion // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.moduleVersion|{}moduleVersion[0]
+        final fun <get-moduleVersion>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.moduleVersion.<get-moduleVersion>|<get-moduleVersion>(){}[0]
+    final val transcribeCppCommit // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.transcribeCppCommit|{}transcribeCppCommit[0]
+        final fun <get-transcribeCppCommit>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.transcribeCppCommit.<get-transcribeCppCommit>|<get-transcribeCppCommit>(){}[0]
+    final val transcribeCppVersion // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.transcribeCppVersion|{}transcribeCppVersion[0]
+        final fun <get-transcribeCppVersion>(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.transcribeCppVersion.<get-transcribeCppVersion>|<get-transcribeCppVersion>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.component3|component3(){}[0]
+    final fun component4(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin.collections/List<kotlin/String> = ...): com.donfuldauer.kggml.transcribe/TranscribeNativeInfo // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.transcribe/TranscribeNativeInfo.toString|toString(){}[0]
+}
+
+final suspend fun com.donfuldauer.kggml.transcribe/TranscribeEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.transcribe/TranscribeEngineOptions = ...): com.donfuldauer.kggml.transcribe/TranscribeEngine // com.donfuldauer.kggml.transcribe/TranscribeEngine|TranscribeEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.transcribe.TranscribeEngineOptions){}[0]

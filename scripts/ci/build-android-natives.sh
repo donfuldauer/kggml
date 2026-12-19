@@ -8,7 +8,7 @@
 # (scripts/ci/classify_changes.py output native_modules; docs/CI_WORKFLOWS.md, "Module scoping").
 #
 # Usage: scripts/ci/build-android-natives.sh [all | <module> ...]
-#   module: runtime whisper llama diffusion upscaler vulkan opencl
+#   module: runtime whisper llama diffusion upscaler transcribe vulkan opencl
 # Finally the native size report (scripts/ci/native-size-report.sh, issue #450) checks every Android library built so
 # far against its budget in scripts/ci/native-size-budget.txt.
 # Environment: ANDROID_NDK_HOME (or what the build-android.sh scripts find), KGGML_ANDROID_ABIS (default
@@ -17,7 +17,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 read -r -a abis <<<"${KGGML_ANDROID_ABIS:-arm64-v8a x86_64}"
-all_modules=(whisper llama diffusion upscaler vulkan opencl)
+all_modules=(whisper llama diffusion upscaler transcribe vulkan opencl)
 
 requested=("$@")
 [[ ${#requested[@]} -gt 0 ]] || requested=(all)
@@ -31,13 +31,13 @@ for module in "${requested[@]}"; do
       selected=("${all_modules[@]}")
       break
       ;;
-    whisper | llama | diffusion | upscaler | vulkan | opencl) selected+=("${module}") ;;
+    whisper | llama | diffusion | upscaler | transcribe | vulkan | opencl) selected+=("${module}") ;;
     -h | --help)
       sed -n '2,16p' "$0"
       exit 0
       ;;
     *)
-      echo "build-android-natives: unknown module '${module}' (runtime whisper llama diffusion upscaler vulkan opencl all)" >&2
+      echo "build-android-natives: unknown module '${module}' (runtime whisper llama diffusion upscaler transcribe vulkan opencl all)" >&2
       exit 2
       ;;
   esac
@@ -62,7 +62,7 @@ has() {
 echo "build-android-natives: runtime ${selected[*]+${selected[*]}} (${abis[*]})"
 run "${REPO_ROOT}/kggml-runtime/native/scripts/build-android.sh" "${abis[@]}"
 run "${REPO_ROOT}/scripts/ci/audit-android-linkage.sh" "${abis[@]}"
-for engine in whisper llama diffusion upscaler; do
+for engine in whisper llama diffusion upscaler transcribe; do
   if has "${engine}"; then
     run "${REPO_ROOT}/kggml-${engine}/native/scripts/build-android.sh" "${abis[@]}"
     run "${REPO_ROOT}/scripts/ci/audit-${engine}-linkage.sh" android "${abis[@]}"

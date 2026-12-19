@@ -43,6 +43,7 @@ class ExperimentalApiTest {
         "kggml-diffusion-tokenizer-mistral",
         "kggml-diffusion",
         "kggml-upscaler",
+        "kggml-transcribe",
         "kggml-model-manager",
         "kggml-audio",
     )
@@ -78,7 +79,7 @@ class ExperimentalApiTest {
     fun overridesKeepTheRequirement() {
         val result = ExperimentalApiRules.overridesKeepTheRequirement(library)
         assertNoViolations(result)
-        val engines = setOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler")
+        val engines = setOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler", "TranscribeEngine")
         assertTrue(
             engines.map { "$it.backendFallbackReason" }.all { it in result.checked },
             "the engines' backendFallbackReason overrides were checked: ${result.checked}",

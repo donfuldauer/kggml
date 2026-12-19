@@ -26,6 +26,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Text-to-image with Qwen-Image, Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 | `kggml-diffusion`, `kggml-diffusion-tokenizer-qwen` |
 | Image generation with Wan 2.1 / 2.2 models | `kggml-diffusion`, `kggml-diffusion-tokenizer-umt5` |
 | Image upscaling (ESRGAN), with or without diffusion | `kggml-upscaler` |
+| Streaming speech-to-text with Moonshine (MIT models), alongside or instead of Whisper | `kggml-transcribe` |
 | Model downloads, verification, RAM estimates | `kggml-model-manager` |
 | Vulkan GPU (Android, desktop Linux and Windows x86_64) | `kggml-runtime-vulkan` |
 | OpenCL GPU (Android, Qualcomm Adreno) | `kggml-runtime-opencl` |
@@ -79,7 +80,8 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2, ERNIE-Image | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-diffusion-tokenizer-umt5` | UMT5 vocabulary: Wan 2.1 / 2.2 | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-upscaler` | ESRGAN upscaling without a diffusion model | shipped (0.5.0, [#292](https://github.com/donfuldauer/kggml/issues/292)) |
-| `kggml-transcribe` (+ one add-on per model family) | Moonshine, FastConformer | planned |
+| `kggml-transcribe` | transcribe.cpp speech-to-text: Moonshine streaming (MIT models) | shipped (0.6.0, [#402](https://github.com/donfuldauer/kggml/issues/402)) |
+| `kggml-transcribe` model-family add-ons | More transcribe.cpp families (FastConformer, ...), one add-on each | planned |
 | `kggml-llama-agent` | llama.cpp's chat parser: reasoning separation, tool calling | planned |
 | `kggml-runtime-cuda`, `kggml-runtime-hexagon` | GPU / NPU backend add-ons | planned |
 
@@ -107,6 +109,7 @@ use (30.0; the published 0.4.0 AARs measure within a few percent of these). Ever
 | `kggml-diffusion-tokenizer-qwen` | `libkggml_diffusion_vocab_qwen` 1.68 (data), JNI 0.01 | 1.68 | 1.68 | (an add-on) |
 | `kggml-diffusion-tokenizer-mistral` | `libkggml_diffusion_vocab_mistral` 5.87 (data), JNI 0.01 | 5.87 | 5.87 | (an add-on) |
 | `kggml-upscaler` | `libkggml_upscaler` 0.79 (stable-diffusion.cpp's ESRGAN upscaler only, measured with NDK 27.2), JNI 0.04 | 0.83 | 0.91 | none (an add-on already, #292) |
+| `kggml-transcribe` | `libkggml_transcribe` 0.29 (transcribe.cpp with the Moonshine streaming family only, measured with NDK 27.2), JNI 0.05 | 0.34 | 0.35 | none (other families would be add-ons, #402) |
 | `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.62 | 21.77 | (an add-on already) |
 | `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.18 | (an add-on already) |
 

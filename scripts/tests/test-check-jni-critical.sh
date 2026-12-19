@@ -112,6 +112,12 @@ expect pin-across-upscale 1 "$T/pin-across-upscale"
 stage pin-across-upscaler-create 'jint f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); return kggml_upscaler_create(&params, &u); }'
 expect pin-across-upscaler-create 1 "$T/pin-across-upscaler-create"
 
+# #402: transcribe.cpp's offline run, its streaming feed and its model load.
+stage pin-across-transcribe-run 'jint f(JNIEnv * env, jfloatArray a) { PinnedArray p(env, a, JNI_ABORT); return kggml_transcribe_run(c, s, n, &params, &r); }'
+expect pin-across-transcribe-run 1 "$T/pin-across-transcribe-run"
+stage pin-across-transcribe-feed 'jint f(JNIEnv * env, jfloatArray a) { PinnedArray p(env, a, JNI_ABORT); return kggml_transcribe_stream_feed(c, s, n); }'
+expect pin-across-transcribe-feed 1 "$T/pin-across-transcribe-feed"
+
 stage pin-call-next-line 'jint f(JNIEnv * env, jfloatArray a, jint n) {
     PinnedArray p(env, a, JNI_ABORT);
     return kggml_whisper_transcribe

@@ -59,6 +59,7 @@ include(
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
     ":kggml-upscaler",
+    ":kggml-transcribe",
     ":kggml-model-manager",
     ":kggml-audio",
 )

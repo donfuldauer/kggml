@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Audits a Windows (PE) engine build: dynamic linkage against the :kggml-runtime ggml, no ggml copy (issue #155).
 
-The ELF / Mach-O audits (audit-{whisper,llama,diffusion,upscaler}-linkage.sh) use readelf / nm / otool. A cross-compiled
-Windows build (windows-arm64 on an x64 runner) cannot be loaded there, so this reads the PE import and export tables
-directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
+The ELF / Mach-O audits (audit-{whisper,llama,diffusion,upscaler,transcribe}-linkage.sh) use readelf / nm / otool. A
+cross-compiled Windows build (windows-arm64 on an x64 runner) cannot be loaded there, so this reads the PE import and
+export tables directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
 
   * kggml_<engine>.dll and kggml_<engine>_jni.dll exist and are PE images for the expected architecture;
   * kggml_<engine>.dll imports ggml.dll, ggml-base.dll and kggml_runtime.dll, and imports ggml_* / gguf_* functions
@@ -17,8 +17,8 @@ imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports li
 audits kggml-llama-agent's library (issue #407) like llama_mtmd: it exports only its kggml_llama_agent_* C ABI (its
 private copy of llama.cpp's chat layer and Jinja engine stays hidden).
 
-Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|llama_agent|diffusion|upscaler> <engine-bin-dir> <runtime-bin-dir>
-                           [--arch x86_64|aarch64]
+Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|llama_agent|diffusion|upscaler|transcribe>
+                           <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
        audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
 
@@ -110,6 +110,18 @@ REQUIRED_EXPORTS = {
         "kggml_upscaler_last_error",
         "kggml_upscaler_upstream_commit",
     ],
+    # #402: transcribe.cpp builds as a static library inside kggml_transcribe.dll; only the kggml_transcribe_* C ABI
+    # is exported.
+    "transcribe": [
+        "kggml_transcribe_init_from_file",
+        "kggml_transcribe_free",
+        "kggml_transcribe_run",
+        "kggml_transcribe_stream_feed",
+        "kggml_transcribe_request_abort",
+        "kggml_transcribe_clear_abort",
+        "kggml_transcribe_last_error",
+        "kggml_transcribe_upstream_commit",
+    ],
 }
 
 # Upstream API prefixes of the *other* engines: finding one exported means an engine embeds another's library.
@@ -131,6 +143,7 @@ FOREIGN_PREFIXES = {
     ),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
     "upscaler": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "new_upscaler_ctx", "upscale"),
+    "transcribe": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "transcribe_"),
 }
 
 JNI_ENTRY = {
@@ -140,6 +153,7 @@ JNI_ENTRY = {
     "llama_agent": "Java_com_donfuldauer_kggml_llama_agent_KggmlLlamaAgentJni_nativeSessionFeed",
     "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
     "upscaler": "Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale",
+    "transcribe": "Java_com_donfuldauer_kggml_transcribe_KggmlTranscribeJni_nativeStreamFeed",
 }
 
 RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")

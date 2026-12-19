@@ -27,7 +27,7 @@ if(NOT KGGML_TRANSCRIBE_TEST_HOOKS)
     message(FATAL_ERROR "the kggml-transcribe tests need KGGML_TRANSCRIBE_TEST_HOOKS=ON")
 endif()
 
-add_executable(kggml_transcribe_tests test_transcribe.cpp fixtures.cpp)
+add_executable(kggml_transcribe_tests test_transcribe.cpp test_stream_align.cpp fixtures.cpp)
 
 target_include_directories(
     kggml_transcribe_tests

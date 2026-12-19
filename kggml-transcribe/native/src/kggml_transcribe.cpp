@@ -6,6 +6,7 @@
 // error message.
 #include "guard.hpp"
 #include "kggml_transcribe.h"
+#include "stream_align.hpp"
 
 #include "transcribe.h"
 #include "transcribe/moonshine_streaming.h"
@@ -18,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #if defined(KGGML_TRANSCRIBE_TEST_HOOKS)
@@ -669,15 +671,22 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_text(const kggml_trans
             return fail_upstream(s, Phase::Run, "transcribe_stream_get_text");
         }
         // Copied so both are NUL-terminated whatever upstream's storage is.
-        if (text.committed_text != nullptr) {
-            context->committed.assign(text.committed_text, static_cast<size_t>(text.committed_text_bytes));
-        } else {
-            context->committed.clear();
-        }
-        if (text.tentative_text != nullptr) {
-            context->tentative.assign(text.tentative_text, static_cast<size_t>(text.tentative_text_bytes));
-        } else {
+        const std::string_view committed =
+            text.committed_text != nullptr
+                ? std::string_view(text.committed_text, static_cast<size_t>(text.committed_text_bytes))
+                : std::string_view();
+        const std::string_view raw = text.full_text != nullptr
+                                         ? std::string_view(text.full_text, static_cast<size_t>(text.full_text_bytes))
+                                         : std::string_view();
+        // Upstream's tentative text and finalize assume the committed text is a prefix of the raw hypothesis, which
+        // stops holding once the model revises committed text: align by words instead (stream_align.hpp).
+        std::string rest = kggml::transcribe::remainder_after(committed, raw);
+        context->committed.assign(committed);
+        if (transcribe_stream_get_state(context->session) == TRANSCRIBE_STREAM_FINISHED) {
+            context->committed += rest; // finalize commits the rest of the hypothesis
             context->tentative.clear();
+        } else {
+            context->tentative = std::move(rest);
         }
         *out_committed = context->committed.c_str();
         *out_committed_bytes = context->committed.size();

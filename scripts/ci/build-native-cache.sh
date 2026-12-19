@@ -3,7 +3,7 @@
 # native_cache_key) when a pull request leaves native code alone: run by native-cache.yml on main after every change
 # to the native sources, so pull requests find them instead of rebuilding them (docs/CI_WORKFLOWS.md, "Native caches").
 #
-#   host   the host shared libraries of the runtime and the three engines (build/native*/lib), as ci.yml's host build
+#   host   the host shared libraries of the runtime and the engines (build/native*/lib), as ci.yml's host build
 #          steps produce them without CTest (Linux and macOS)
 #   apple  the Apple static libraries (build/native-apple) of the slices in KGGML_APPLE_PRESETS, the pull request
 #          slices `ios-simulator-arm64 macos-static` by default (macOS)
@@ -30,7 +30,7 @@ run() {
 for what in "$@"; do
   case "${what}" in
     host)
-      for module in runtime whisper llama diffusion upscaler; do
+      for module in runtime whisper llama diffusion upscaler transcribe; do
         run "./kggml-${module}/native/scripts/build-host.sh" --clean --skip-ctest
       done
       ;;

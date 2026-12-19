@@ -1,0 +1,16 @@
+# Kotlin/Native bindings for the kggml_transcribe C ABI and the runtime's PCM converter (iosArm64, iosSimulatorArm64,
+# macosArm64; #402).
+#
+# The include directories (kggml-transcribe/native/include + kggml-runtime/native/include) are supplied by the
+# kggml.kmp.engine convention plugin (build-logic/), which also embeds the prelinked static libkggml_transcribe.a
+# (kggml-transcribe/native/scripts/build-apple-static.sh, issue #285) in this cinterop's klib (-staticLibrary). Its
+# ggml symbols stay unresolved there and resolve in the consumer's final link against :kggml-runtime's
+# libkggml_runtime.a, the app's single ggml (which also holds kggml_pcm_* and kggml_runtime_last_error); only
+# _kggml_transcribe_* is global in it.
+package = com.donfuldauer.kggml.transcribe.cinterop
+headers = kggml_transcribe.h kggml_pcm.h
+# kggml_runtime.h is included for kggml_status and kggml_runtime_last_error(), kggml_pcm.h for the resampler.
+headerFilter = kggml_transcribe.h kggml_runtime.h kggml_pcm.h
+# Keep enums as plain integers so unknown (future) native values never crash the bindings.
+nonStrictEnums = kggml_status kggml_backend_kind kggml_pcm_format kggml_resample_quality
+linkerOpts = -lc++

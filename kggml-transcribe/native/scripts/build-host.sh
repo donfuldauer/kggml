@@ -12,7 +12,8 @@
 #   --build-dir   build tree to use instead of <repo>/build/native-transcribe (e.g. a release tree for packaging)
 #   --runtime-dir the :kggml-runtime CMake build tree to link against instead of <repo>/build/native (it must exist;
 #                 e.g. the release runtime tree, for the libraries the JVM jars ship, issue #389)
-#   --install     install kggml_transcribe into <prefix> after the build
+#   --install     install kggml_transcribe and kggml_transcribe_jni into <prefix> after the build (the release packaging
+#                 installs them into the runtime's prefix, :kggml-transcribe:stageJvmNativeResources)
 #   --target      cross-compile for another JVM platform instead of the host: linux-aarch64 on an x86_64 Linux host
 #                 (linux-arm64-cross preset; links <repo>/build/native-linux-aarch64 unless --runtime-dir is given;
 #                 CTest runs under qemu-aarch64, or is skipped when qemu-user is not installed)
@@ -70,7 +71,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,23p' "$0"
+      sed -n '2,24p' "$0"
       exit 0
       ;;
     *)

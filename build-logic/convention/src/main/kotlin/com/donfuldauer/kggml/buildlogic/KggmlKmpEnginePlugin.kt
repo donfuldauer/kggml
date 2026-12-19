@@ -327,6 +327,7 @@ public data class KggmlEngineNames(
             "llama" to "llama.cpp + libmtmd",
             "diffusion" to "stable-diffusion.cpp",
             "upscaler" to "stable-diffusion.cpp (ESRGAN upscaler)",
+            "transcribe" to "transcribe.cpp",
         )
 
         /** Derives the names from [projectName] (`kggml-<engine>`, `<engine>` lowercase alphanumeric). */

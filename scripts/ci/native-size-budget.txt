@@ -42,6 +42,8 @@ android-arm64-v8a    libkggml_llama_mtmd.so                       2360
 android-arm64-v8a    libkggml_llama_mtmd_jni.so                   44
 android-arm64-v8a    libkggml_runtime.so                          127
 android-arm64-v8a    libkggml_runtime_jni.so                      42
+android-arm64-v8a    libkggml_transcribe.so                       296
+android-arm64-v8a    libkggml_transcribe_jni.so                   51
 android-arm64-v8a    libkggml_upscaler.so                         840
 android-arm64-v8a    libkggml_upscaler_jni.so                     40
 android-arm64-v8a    libkggml_whisper.so                          581
@@ -71,6 +73,8 @@ android-x86_64       libkggml_llama_mtmd.so                       2646
 android-x86_64       libkggml_llama_mtmd_jni.so                   43
 android-x86_64       libkggml_runtime.so                          128
 android-x86_64       libkggml_runtime_jni.so                      40
+android-x86_64       libkggml_transcribe.so                       309
+android-x86_64       libkggml_transcribe_jni.so                   49
 android-x86_64       libkggml_upscaler.so                         933
 android-x86_64       libkggml_upscaler_jni.so                     39
 android-x86_64       libkggml_whisper.so                          619

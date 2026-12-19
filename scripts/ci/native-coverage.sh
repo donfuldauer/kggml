@@ -85,7 +85,7 @@ build_and_test() { # <native source dir> <build dir> [extra cmake args...]
 
 runtime_dir="${REPO_ROOT}/build/native-coverage"
 build_and_test kggml-runtime/native "${runtime_dir}" -DKGGML_RUNTIME_BUILD_TESTS=ON
-for engine in whisper llama diffusion upscaler; do
+for engine in whisper llama diffusion upscaler transcribe; do
   build_and_test "kggml-${engine}/native" "${REPO_ROOT}/build/native-${engine}-coverage" \
     -Dkggml-runtime_DIR="${runtime_dir}"
 done
@@ -101,7 +101,7 @@ raw=("${PROFILES}"/*.profraw)
 
 # Every instrumented binary: the shared libraries (the code under test) and the test executables.
 objects=()
-for dir in "${runtime_dir}" "${REPO_ROOT}"/build/native-{whisper,llama,diffusion,upscaler}-coverage; do
+for dir in "${runtime_dir}" "${REPO_ROOT}"/build/native-{whisper,llama,diffusion,upscaler,transcribe}-coverage; do
   while IFS= read -r -d '' f; do objects+=("${f}"); done < <(
     find "${dir}/lib" "${dir}/bin" -maxdepth 1 -type f \( -name '*.so*' -o -perm -u+x \) ! -name '*.a' -print0 2>/dev/null
   )
