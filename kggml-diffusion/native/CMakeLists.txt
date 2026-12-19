@@ -155,8 +155,8 @@ file(
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
 )
 # #450: upstream's src/tokenizers/vocab/vocab.cpp (all six tokenizer vocabularies, ~20 MB) is replaced by Kggml's
-# src/vocab_registry.cpp, which embeds only CLIP; T5, UMT5, Qwen2 and Mistral are the tokenizer add-ons'
-# (libkggml_diffusion_vocab_<name>, built below).
+# src/vocab_registry.cpp, which embeds only CLIP (its data in src/vocab_clip_data.cpp, #484); T5, UMT5, Qwen2 and
+# Mistral are the tokenizer add-ons' (libkggml_diffusion_vocab_<name>, built below).
 # #238: compile a patched copy of src/stable-diffusion.cpp (with copies of the headers that lead to conditioner.hpp)
 # whose `GGML_ASSERT(!result.empty())` after a graph compute throw instead of aborting the process; see
 # cmake/kggml-sd-patch.cmake. The submodule stays pristine.
@@ -206,7 +206,13 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp src/tensor_alloc.cpp src/vocab_registry.cpp)
+set(_kggml_own_sources
+    src/kggml_diffusion.cpp
+    src/errors.cpp
+    src/tensor_alloc.cpp
+    src/vocab_registry.cpp
+    src/vocab_clip_data.cpp
+)
 
 # Generated ggml compatibility shims and scoped third-party warning suppressions for the stable-diffusion.cpp sources
 # (shared with :kggml-upscaler, #292): cmake/kggml-sd-shims.cmake.
