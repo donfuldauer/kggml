@@ -51,9 +51,7 @@ public enum class OverflowPolicy {
  *
  * @property overflowPolicy what [write] does when the buffer is full.
  */
-// Lock-free protocol: empty-buffer fast paths return early, and the CAS retry loops exit on success or on a newer
-// read position, which reads clearer than flags.
-@Suppress("ReturnCount", "LoopWithTooManyJumpStatements")
+@Suppress("ReturnCount", "LoopWithTooManyJumpStatements") // Lock-free fast paths and CAS retry loops.
 @InternalKggmlApi
 public class PcmRingBuffer(
     public val capacity: Int,

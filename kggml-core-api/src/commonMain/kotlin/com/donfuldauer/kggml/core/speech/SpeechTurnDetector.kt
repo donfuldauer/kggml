@@ -152,9 +152,7 @@ public data class TurnLimits(
  * @property limits onset, pause, pre-roll and turn-length limits.
  * @param onTurn receives every committed turn, on the thread that fed the audio.
  */
-// One small function per state-machine step (feed, drain, flush, reset, turn bookkeeping); processFrame returns as
-// soon as a frame committed a turn.
-@Suppress("TooManyFunctions", "ReturnCount")
+@Suppress("TooManyFunctions", "ReturnCount") // One small function per state-machine step; early return on commit.
 @InternalKggmlApi
 public class SpeechTurnDetector(
     private val classifier: FrameClassifier,
