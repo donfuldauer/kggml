@@ -226,6 +226,13 @@ public data class KggmlAddonNames(
                 cinterop = "kggmlLlamaMtmd",
                 jniLibsName = "llama-multimodal",
             ),
+            "kggml-llama-agent" to KggmlAddonNames(
+                engine = "llama",
+                library = "llama_agent",
+                staticLibrary = "kggml_llama_agent",
+                cinterop = "kggmlLlamaAgent",
+                jniLibsName = "llama-agent",
+            ),
             "kggml-diffusion-tokenizer-t5" to KggmlAddonNames(
                 engine = "diffusion",
                 library = "diffusion_vocab_t5",

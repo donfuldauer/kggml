@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
@@ -135,6 +136,8 @@ data class LlmChatState(
     val messages: List<ChatMessage> = emptyList(),
     /** Assistant text streaming in, `null` when no reply is being generated. */
     val streaming: String? = null,
+    /** A reasoning model's thinking streaming in before its answer (#407), `null` when there is none. */
+    val streamingReasoning: String? = null,
     val draft: String = "",
     val snapshots: List<SessionSnapshot> = emptyList(),
     val schema: String = DEFAULT_SCHEMA,
@@ -398,27 +401,33 @@ class LlmChatController(
                     if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
                 }
                 val reply = StringBuilder()
-                mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
+                val reasoning = StringBuilder()
+                var parsed: ChatMessage? = null
+                mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "", streamingReasoning = null) }
                 val wholePrompt = promptCacheEmpty
                 promptCacheEmpty = false
                 try {
                     // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
                     // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
                     val promptTokens = if (wholePrompt) model.countTokens(conversation, chatOptions) else null
-                    val result = model.chat(conversation, generationOptions(state), chatOptions).streamInto(reply) { text ->
-                        mutableState.update { it.copy(streaming = text.trim()) }
-                    }
+                    val result = model.chatEvents(conversation, generationOptions(state), chatOptions)
+                        .streamInto(reply, reasoning, onMessage = { parsed = it }) { text, thinking ->
+                            mutableState.update { it.copy(streaming = text.trim(), streamingReasoning = thinking?.trim()) }
+                        }
                     val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
                     val dropped = droppedLabel(model.chatDroppedMessages)
                     mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
                 } finally {
                     // Kept as generated (not trimmed): the next turn re-renders it, and the same text keeps the shared
-                    // prefix with the KV cache as long as possible. The end-of-turn token is never emitted.
-                    val text = reply.toString()
+                    // prefix with the KV cache as long as possible. The end-of-turn token is never emitted. The thinking
+                    // stays on the message: the template decides whether the next turn sees it.
+                    val message = parsed ?: ChatMessage.assistant(reply.toString(), reasoning.toString().ifEmpty { null })
+                    val answered = message.content.isNotBlank() || !message.reasoning.isNullOrBlank()
                     mutableState.update {
                         it.copy(
                             streaming = null,
-                            messages = if (text.isBlank()) it.messages else it.messages + ChatMessage.assistant(text),
+                            streamingReasoning = null,
+                            messages = if (answered) it.messages + message else it.messages,
                         )
                     }
                 }
@@ -764,6 +773,45 @@ class LlmChatController(
         fun timing(promptTokens: Int?): GenerationTiming? = firstTokenAt?.let { first ->
             GenerationTiming(promptTokens, tokens, first, (lastTokenAt ?: first) - first)
         }
+    }
+
+    /**
+     * Collects a chat event stream: the answer into [sink], the thinking into [reasoning], reporting both as they grow
+     * ([onText]; the thinking `null` while there is none) and the parsed message ([onMessage]); an in-band error is
+     * rethrown. Its token count is the reply's; the timing runs from the first to the last delta.
+     */
+    private suspend fun kotlinx.coroutines.flow.Flow<ChatEvent>.streamInto(
+        sink: StringBuilder,
+        reasoning: StringBuilder,
+        onMessage: (ChatMessage) -> Unit,
+        onText: (String, String?) -> Unit,
+    ): StreamResult {
+        var tokens = 0
+        var reason: StopReason? = null
+        val start = timeSource.markNow()
+        var firstTokenAt: Duration? = null
+        var lastTokenAt: Duration? = null
+        fun delta(builder: StringBuilder, text: String) {
+            val now = start.elapsedNow()
+            if (firstTokenAt == null) firstTokenAt = now
+            lastTokenAt = now
+            tokens++ // A delta per decoded piece; Completed replaces the count with the reply's token count.
+            builder.append(text)
+            onText(sink.toString(), reasoning.takeIf { it.isNotEmpty() }?.toString())
+        }
+        collect { event ->
+            when (event) {
+                is ChatEvent.ReasoningDelta -> delta(reasoning, event.text)
+                is ChatEvent.ContentDelta -> delta(sink, event.text)
+                is ChatEvent.Completed -> {
+                    tokens = event.reply.tokenCount
+                    reason = event.reply.stopReason
+                    onMessage(event.reply.message)
+                }
+                is ChatEvent.Error -> throw event.exception
+            }
+        }
+        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt)
     }
 
     /**

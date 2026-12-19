@@ -41,6 +41,7 @@ kotlin {
             implementation("com.donfuldauer:kggml-whisper") // speech-to-text
             implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
             implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
+            implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-diffusion") // text-to-image
             implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
@@ -62,6 +63,7 @@ val kggmlProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",

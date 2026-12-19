@@ -33,6 +33,7 @@ MODULES = (
     "kggml-whisper",
     "kggml-llama",
     "kggml-llama-multimodal",
+    "kggml-llama-agent",
     "kggml-diffusion",
     "kggml-diffusion-tokenizer-t5",
     "kggml-diffusion-tokenizer-umt5",
@@ -44,10 +45,11 @@ MODULES = (
 )
 GROUP = "com.donfuldauer"
 # Modules whose native library is built from another module's pinned sources (#450): the multimodal add-on's libmtmd
-# comes from kggml-llama's llama.cpp submodule, the tokenizer add-ons' vocabularies from kggml-diffusion's
-# stable-diffusion.cpp submodule.
+# and the agent add-on's chat parser (#407) come from kggml-llama's llama.cpp submodule, the tokenizer add-ons'
+# vocabularies from kggml-diffusion's stable-diffusion.cpp submodule.
 NATIVE_SOURCE_MODULE = {
     "kggml-llama-multimodal": "kggml-llama",
+    "kggml-llama-agent": "kggml-llama",
     "kggml-diffusion-tokenizer-t5": "kggml-diffusion",
     "kggml-diffusion-tokenizer-umt5": "kggml-diffusion",
     "kggml-diffusion-tokenizer-qwen": "kggml-diffusion",

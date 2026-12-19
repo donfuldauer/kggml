@@ -34,6 +34,7 @@ val documentedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",
@@ -97,6 +98,7 @@ val coveredProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",
@@ -189,6 +191,7 @@ val detektedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",
@@ -288,6 +291,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-llama-agent",
     ":kggml-diffusion-tokenizer-t5",
     ":kggml-diffusion-tokenizer-umt5",
     ":kggml-diffusion-tokenizer-qwen",
@@ -313,9 +317,15 @@ dependencyAnalysis {
             // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test
             // resolves to its JUnit capability per platform, androidx.test:monitor comes with the runner, and
             // :kggml-test-support *is* declared in the engines' commonTest (KggmlKmpEnginePlugin), and :kggml-llama-multimodal
-            // in :kggml-llama's (its vision tests install the add-on, #450).
+            // and :kggml-llama-agent in :kggml-llama's (its vision and reasoning tests install the add-ons, #450, #407).
             onUsedTransitiveDependencies {
-                exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support", ":kggml-llama-multimodal")
+                exclude(
+                    "org.jetbrains.kotlin:kotlin-test-junit",
+                    "androidx.test:monitor",
+                    ":kggml-test-support",
+                    ":kggml-llama-multimodal",
+                    ":kggml-llama-agent",
+                )
             }
         }
         // :kggml-audio uses only the @ExperimentalKggmlApi marker from :kggml-core-api, which the plugin sees as an
