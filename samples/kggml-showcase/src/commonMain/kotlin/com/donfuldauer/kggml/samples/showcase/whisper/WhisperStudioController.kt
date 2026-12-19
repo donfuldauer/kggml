@@ -644,9 +644,7 @@ fun transcriptionTiming(timings: InferenceTimings): String {
 fun streamTiming(event: TranscriptionEvent.Completed): String =
     event.timings?.realTimeFactor?.let { " · RTF ${formatDecimal(it, 2)}" }.orEmpty()
 
-private fun formatSeconds(ms: Double): String = "${formatDecimal(ms / MS_PER_SECOND, 2)} s"
-
-private const val MS_PER_SECOND = 1_000.0
+private fun formatSeconds(ms: Double): String = "${formatDecimal(ms.milliseconds.toDouble(DurationUnit.SECONDS), 2)} s"
 
 /**
  * `Transcribed 11.0 s in 0.62 s (RTF 0.06)`: the audio duration, the wall time of `transcribe` and the real-time

@@ -26,6 +26,7 @@ import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import kotlin.math.sqrt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -1030,9 +1031,7 @@ fun InferenceTimings.generationLabel(): String = buildList {
 }.joinToString(" · ")
 
 /** [ms] milliseconds as seconds with one decimal, e.g. `0.9 s`. */
-private fun formatMs(ms: Double): String = "${formatDecimal(ms / MS_PER_SECOND, 1)} s"
-
-private const val MS_PER_SECOND = 1_000.0
+private fun formatMs(ms: Double): String = "${formatDecimal(ms.milliseconds.toDouble(DurationUnit.SECONDS), 1)} s"
 
 /** Cosine similarity of two embeddings (`0` when either is all zeros). */
 fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
