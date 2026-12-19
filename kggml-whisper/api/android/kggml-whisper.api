@@ -396,6 +396,17 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngineOptions {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/donfuldauer/kggml/whisper/WhisperEventsKt {
+	public static final fun transcribe (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun transcribe (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun transcribeEvents (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static final fun transcribeEvents (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun transcribeEvents$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun transcribeEvents$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
 public final class com/donfuldauer/kggml/whisper/WhisperNativeInfo {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
 	public final fun component1 ()Ljava/lang/String;

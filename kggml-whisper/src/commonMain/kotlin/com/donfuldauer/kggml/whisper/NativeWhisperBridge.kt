@@ -61,6 +61,19 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_transcribe()` on the first [count] 16 kHz mono samples of [samples], read in place. */
     fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int
 
+    /**
+     * `kggml_whisper_transcribe_with_callbacks()` (#409): [transcribe] that calls [listener] synchronously on the calling
+     * thread for each batch of newly finalized segments (readable through [segment] / [segmentTokenData] from inside
+     * the call) and for the decoded share of the input; a non-OK status returned by it stops the decode with that status.
+     */
+    fun transcribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        params: RawTranscribeParams,
+        listener: WhisperTranscriptionListener,
+    ): Int
+
     fun segmentCount(handle: Long): RawIntResult
 
     fun segment(handle: Long, index: Int): RawSegmentResult
@@ -223,6 +236,20 @@ internal interface NativeWhisperBridge {
  */
 internal fun interface WhisperSegmentListener {
     fun onNewSegments(firstIndex: Int, count: Int): Int
+}
+
+/**
+ * Receives the callbacks of [NativeWhisperBridge.transcribeWithCallbacks] (#409) on the thread running it; both return a
+ * `kggml_status` (OK to continue).
+ *
+ * The JNI bridge invokes the methods by name (signatures `(II)I` and `(I)I`); keep them stable.
+ */
+internal interface WhisperTranscriptionListener {
+    /** Segments `[firstIndex, firstIndex + count)` of the context are final and readable. */
+    fun onNewSegments(firstIndex: Int, count: Int): Int
+
+    /** [percent] (`0..100`, strictly increasing within one call) of the input has been decoded. */
+    fun onProgress(percent: Int): Int
 }
 
 /**

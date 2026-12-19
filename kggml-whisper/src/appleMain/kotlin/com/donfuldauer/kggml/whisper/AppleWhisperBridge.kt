@@ -58,6 +58,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_token
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_default_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_params
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_with_callbacks
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_with_state
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_commit
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_version
@@ -167,6 +168,35 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
                 kggml_whisper_transcribe(context(handle), pcm, count.convert(), p.ptr).toInt()
             }
         }
+
+    override fun transcribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        params: RawTranscribeParams,
+        listener: WhisperTranscriptionListener,
+    ): Int = memScoped {
+        val p = alloc<kggml_whisper_transcribe_params>()
+        val defaults = fillParams(p, params)
+        if (defaults != WhisperStatus.OK) return@memScoped defaults
+        // The listener reaches the C callbacks as a StableRef; disposed on every path once the call returns.
+        val ref = StableRef.create(listener)
+        try {
+            withPinned(samples) { pcm ->
+                kggml_whisper_transcribe_with_callbacks(
+                    context(handle),
+                    pcm,
+                    count.convert(),
+                    p.ptr,
+                    contextSegmentCallback,
+                    progressCallback,
+                    ref.asCPointer(),
+                ).toInt()
+            }
+        } finally {
+            ref.dispose()
+        }
+    }
 
     override fun segmentCount(handle: Long): RawIntResult = memScoped {
         val out = alloc<IntVar>()
@@ -690,6 +720,37 @@ private val segmentCallback = staticCFunction { _: CPointer<kggml_whisper_state>
     } else {
         try {
             listener.onNewSegments(first, count)
+        } catch (_: Throwable) {
+            WhisperStatus.NATIVE_FAILURE
+        }
+    }
+}
+
+/** `kggml_whisper_segment_callback` of [AppleWhisperBridge.transcribeWithCallbacks] (#409); never throws into C. */
+@OptIn(ExperimentalForeignApi::class)
+private val contextSegmentCallback =
+    staticCFunction { _: CPointer<kggml_whisper_context>?, first: Int, count: Int, userData: COpaquePointer? ->
+        val listener = userData?.asStableRef<WhisperTranscriptionListener>()?.get()
+        if (listener == null) {
+            WhisperStatus.NATIVE_FAILURE
+        } else {
+            try {
+                listener.onNewSegments(first, count)
+            } catch (_: Throwable) {
+                WhisperStatus.NATIVE_FAILURE
+            }
+        }
+    }
+
+/** `kggml_whisper_progress_callback` of [AppleWhisperBridge.transcribeWithCallbacks] (#409); never throws into C. */
+@OptIn(ExperimentalForeignApi::class)
+private val progressCallback = staticCFunction { percent: Int, userData: COpaquePointer? ->
+    val listener = userData?.asStableRef<WhisperTranscriptionListener>()?.get()
+    if (listener == null) {
+        WhisperStatus.NATIVE_FAILURE
+    } else {
+        try {
+            listener.onProgress(percent)
         } catch (_: Throwable) {
             WhisperStatus.NATIVE_FAILURE
         }

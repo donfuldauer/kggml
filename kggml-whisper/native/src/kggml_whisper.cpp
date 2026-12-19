@@ -224,11 +224,6 @@ bool abort_callback(void * user_data) {
     return c->abort.load(std::memory_order_acquire);
 }
 
-/// whisper_full_params.encoder_begin_callback: returning false stops before the next 30 s window is encoded.
-bool encoder_begin_callback(whisper_context *, whisper_state *, void * user_data) {
-    return !abort_callback(user_data);
-}
-
 bool valid_backend(int32_t backend) {
     return backend >= KGGML_BACKEND_CPU && backend < KGGML_BACKEND_KIND_COUNT;
 }
@@ -790,6 +785,71 @@ void stream_new_segment_callback(whisper_context *, whisper_state * st, int /*n_
     if (status != KGGML_STATUS_OK) {
         call->callback_status.store(status, std::memory_order_release);
     }
+}
+
+/// Per-call bookkeeping of kggml_whisper_transcribe_with_callbacks() (#409): routes whisper.cpp's callbacks to the
+/// context's abort flag and to the caller's segment / progress callbacks. Without callbacks it only polls the abort.
+struct ContextCall {
+    kggml_whisper_context * context;
+    kggml_whisper_segment_callback on_segments;
+    kggml_whisper_progress_callback on_progress;
+    void * user_data;
+    // Written on the calling thread, read by abort polls that may run on ggml worker threads.
+    std::atomic<int32_t> callback_status{KGGML_STATUS_OK};
+    int reported = 0;           // segments already announced to `on_segments` (calling thread only)
+    int32_t last_progress = -1; // last value reported to `on_progress` (calling thread only)
+};
+
+bool context_abort_callback(void * user_data) {
+    auto * call = static_cast<ContextCall *>(user_data);
+    const bool aborted = abort_callback(call->context); // counts the poll, honours test countdowns
+    return aborted || call->callback_status.load(std::memory_order_acquire) != KGGML_STATUS_OK;
+}
+
+bool context_encoder_begin_callback(whisper_context *, whisper_state *, void * user_data) {
+    return !context_abort_callback(user_data);
+}
+
+/// Runs a caller's callback, recording a non-OK status (or a throw) so the next abort poll stops the decode.
+template <typename Invoke>
+void run_context_callback(ContextCall & call, Invoke invoke) {
+    int32_t status = KGGML_STATUS_UNKNOWN;
+    try {
+        status = invoke();
+    } catch (...) {
+        status = KGGML_STATUS_UNKNOWN; // a C callback must not throw; never let it unwind through whisper.cpp
+    }
+    if (status != KGGML_STATUS_OK) {
+        call.callback_status.store(status, std::memory_order_release);
+    }
+}
+
+/// whisper_full_params.new_segment_callback of a context transcription: like stream_new_segment_callback, the new
+/// range is everything not yet announced, made readable through the context accessors for the callback.
+void context_new_segment_callback(whisper_context *, whisper_state * st, int /*n_new*/, void * user_data) {
+    auto * call = static_cast<ContextCall *>(user_data);
+    if (call->on_segments == nullptr || call->callback_status.load(std::memory_order_acquire) != KGGML_STATUS_OK) {
+        return;
+    }
+    const int total = whisper_full_n_segments_from_state(st);
+    const int first = call->reported;
+    if (total <= first) return;
+    call->reported = total;
+    call->context->n_segments = total; // reset by the caller once whisper_full_with_state() returns
+    run_context_callback(*call,
+                         [&] { return call->on_segments(call->context, first, total - first, call->user_data); });
+}
+
+/// whisper_full_params.progress_callback: forwards strictly increasing percentages clamped to 0..100.
+void context_progress_callback(whisper_context *, whisper_state *, int progress, void * user_data) {
+    auto * call = static_cast<ContextCall *>(user_data);
+    if (call->on_progress == nullptr || call->callback_status.load(std::memory_order_acquire) != KGGML_STATUS_OK) {
+        return;
+    }
+    const int32_t value = std::clamp(progress, 0, 100);
+    if (value <= call->last_progress) return;
+    call->last_progress = value;
+    run_context_callback(*call, [&] { return call->on_progress(value, call->user_data); });
 }
 
 kggml_status check_state(const kggml_whisper_state * state) {
@@ -1928,99 +1988,136 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whi
     });
 }
 
+namespace kggml::whisper {
+namespace {
+
+/// kggml_whisper_transcribe() with the optional callbacks of kggml_whisper_transcribe_with_callbacks() (#409).
+kggml_status transcribe_context(kggml_whisper_context * context, const float * samples, size_t n_samples,
+                                const kggml_whisper_transcribe_params * params, ContextCall & call) {
+    if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+    context->timings = {}; // before any early return: a rejected or cancelled call reports zeros (#413)
+    context->n_segments = 0;
+    context->last_lang_id = -1;
+    context->last_lang_prob = -1.0f;
+    kggml::whisper::VadResultGuard vad_result(context->speech_regions, context->vad_mapping);
+    context->vad_scratch.clear();
+    if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+    context->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
+    whisper_full_params wparams{};
+    kggml::whisper::LanguageChoice language{};
+    if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
+        return s;
+    }
+    kggml::whisper::VadRequest vad{};
+    if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
+
+    context->abort_polls.store(0, std::memory_order_relaxed);
+    if (context->abort.load(std::memory_order_acquire)) {
+        return fail(KGGML_STATUS_CANCELLED, "transcription cancelled before it started");
+    }
+    const kggml::whisper::TimingsSnapshot timings(context->state, context->timings);
+
+    wparams.abort_callback = kggml::whisper::context_abort_callback;
+    wparams.abort_callback_user_data = &call;
+    wparams.encoder_begin_callback = kggml::whisper::context_encoder_begin_callback;
+    wparams.encoder_begin_callback_user_data = &call;
+    wparams.new_segment_callback = kggml::whisper::context_new_segment_callback;
+    wparams.new_segment_callback_user_data = &call;
+    wparams.progress_callback = kggml::whisper::context_progress_callback;
+    wparams.progress_callback_user_data = &call;
+
+    const float * input = samples;
+    size_t n_input = n_samples;
+    if (vad.vad != nullptr) {
+        // The no-speech fast path never reaches whisper_full_with_state(), which rejects this itself (-5).
+        if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
+        }
+        // #302: decode only the detected speech; the times are mapped back by the accessors.
+        const auto s = kggml::whisper::run_vad(
+            vad, samples, n_samples, [&call] { return kggml::whisper::context_abort_callback(&call); },
+            [context] { context->abort.store(true, std::memory_order_release); }, context->vad_scratch,
+            context->vad_mapping, context->speech_regions);
+        if (s != KGGML_STATUS_OK) return s;
+        if (context->vad_scratch.empty()) {
+            // No speech: no decode, zero segments (upstream's whisper_full does the same).
+            context->last_lang_id = language.detect ? -1 : language.id;
+            vad_result.ok = true;
+            return KGGML_STATUS_OK;
+        }
+        input = context->vad_scratch.data();
+        n_input = context->vad_scratch.size();
+    }
+
+    // >= 1000 ms floor: whisper.cpp silently returns no output for < 100 ms and degrades badly below 1 s.
+    size_t n_feed = 0;
+    const float * feed =
+        kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES, context->pad_scratch, n_feed);
+
+    float lang_prob = -1.0f;
+    if (language.detect) {
+        // kggml's abortable detection instead of whisper_full's own (#301); the code is then passed explicitly.
+        std::vector<float> probs;
+        kggml::whisper::Detection detection{};
+        const auto s = kggml::whisper::detect_language(
+            context, context->state, feed, n_feed, wparams.n_threads, kggml::whisper::context_abort_callback, &call,
+            [&call] { return kggml::whisper::context_abort_callback(&call); }, probs, detection);
+        if (s != KGGML_STATUS_OK) return s;
+        language.id = detection.top;
+        lang_prob = detection.top_prob;
+        wparams.language = whisper_lang_str(language.id);
+    }
+
+    wparams.audio_ctx = kggml::whisper::fit_audio_ctx(context, context->state, wparams.audio_ctx, n_feed);
+    const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
+    context->n_segments = 0; // the segment callback exposed the run's segments while it ran
+    // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
+    if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+        kggml::whisper::rebuild_state(context, context->state);
+    }
+
+    if (context->abort.load(std::memory_order_acquire)) {
+        return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
+    }
+    const int32_t callback_status = call.callback_status.load(std::memory_order_acquire);
+    if (callback_status != KGGML_STATUS_OK) {
+        return fail(
+            static_cast<kggml_status>(callback_status),
+            ("a transcription callback stopped the transcription with status " + std::to_string(callback_status))
+                .c_str());
+    }
+    if (rc != 0) {
+        return fail(kggml::whisper::status_from_full_rc(rc),
+                    ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
+    }
+    context->n_segments = whisper_full_n_segments_from_state(context->state);
+    context->last_lang_id = language.id;
+    context->last_lang_prob = lang_prob;
+    vad_result.ok = true;
+    return KGGML_STATUS_OK;
+}
+
+} // namespace
+} // namespace kggml::whisper
+
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * context, const float * samples,
                                                         size_t n_samples,
                                                         const kggml_whisper_transcribe_params * params) {
     return guarded(__func__, [&] {
-        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
-        context->timings = {}; // before any early return: a rejected or cancelled call reports zeros (#413)
-        context->n_segments = 0;
-        context->last_lang_id = -1;
-        context->last_lang_prob = -1.0f;
-        kggml::whisper::VadResultGuard vad_result(context->speech_regions, context->vad_mapping);
-        context->vad_scratch.clear();
-        if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
-        context->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
-        whisper_full_params wparams{};
-        kggml::whisper::LanguageChoice language{};
-        if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
-            return s;
-        }
-        kggml::whisper::VadRequest vad{};
-        if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
+        kggml::whisper::ContextCall call{context, nullptr, nullptr, nullptr};
+        return kggml::whisper::transcribe_context(context, samples, n_samples, params, call);
+    });
+}
 
-        context->abort_polls.store(0, std::memory_order_relaxed);
-        if (context->abort.load(std::memory_order_acquire)) {
-            return fail(KGGML_STATUS_CANCELLED, "transcription cancelled before it started");
-        }
-        const kggml::whisper::TimingsSnapshot timings(context->state, context->timings);
-
-        wparams.abort_callback = kggml::whisper::abort_callback;
-        wparams.abort_callback_user_data = context;
-        wparams.encoder_begin_callback = kggml::whisper::encoder_begin_callback;
-        wparams.encoder_begin_callback_user_data = context;
-
-        const float * input = samples;
-        size_t n_input = n_samples;
-        if (vad.vad != nullptr) {
-            // The no-speech fast path never reaches whisper_full_with_state(), which rejects this itself (-5).
-            if (wparams.audio_ctx > whisper_n_audio_ctx(context->ctx)) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT, "audio_ctx is above the model's encoder window");
-            }
-            // #302: decode only the detected speech; the times are mapped back by the accessors.
-            const auto s = kggml::whisper::run_vad(
-                vad, samples, n_samples, [context] { return context->abort.load(std::memory_order_acquire); },
-                [context] { context->abort.store(true, std::memory_order_release); }, context->vad_scratch,
-                context->vad_mapping, context->speech_regions);
-            if (s != KGGML_STATUS_OK) return s;
-            if (context->vad_scratch.empty()) {
-                // No speech: no decode, zero segments (upstream's whisper_full does the same).
-                context->last_lang_id = language.detect ? -1 : language.id;
-                vad_result.ok = true;
-                return KGGML_STATUS_OK;
-            }
-            input = context->vad_scratch.data();
-            n_input = context->vad_scratch.size();
-        }
-
-        // >= 1000 ms floor: whisper.cpp silently returns no output for < 100 ms and degrades badly below 1 s.
-        size_t n_feed = 0;
-        const float * feed =
-            kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES, context->pad_scratch, n_feed);
-
-        float lang_prob = -1.0f;
-        if (language.detect) {
-            // kggml's abortable detection instead of whisper_full's own (#301); the code is then passed explicitly.
-            std::vector<float> probs;
-            kggml::whisper::Detection detection{};
-            const auto s = kggml::whisper::detect_language(
-                context, context->state, feed, n_feed, wparams.n_threads, kggml::whisper::abort_callback, context,
-                [context] { return context->abort.load(std::memory_order_acquire); }, probs, detection);
-            if (s != KGGML_STATUS_OK) return s;
-            language.id = detection.top;
-            lang_prob = detection.top_prob;
-            wparams.language = whisper_lang_str(language.id);
-        }
-
-        wparams.audio_ctx = kggml::whisper::fit_audio_ctx(context, context->state, wparams.audio_ctx, n_feed);
-        const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
-        // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
-        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
-            kggml::whisper::rebuild_state(context, context->state);
-        }
-
-        if (context->abort.load(std::memory_order_acquire)) {
-            return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
-        }
-        if (rc != 0) {
-            return fail(kggml::whisper::status_from_full_rc(rc),
-                        ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
-        }
-        context->n_segments = whisper_full_n_segments_from_state(context->state);
-        context->last_lang_id = language.id;
-        context->last_lang_prob = lang_prob;
-        vad_result.ok = true;
-        return KGGML_STATUS_OK;
+KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_callbacks(kggml_whisper_context * context,
+                                                                       const float * samples, size_t n_samples,
+                                                                       const kggml_whisper_transcribe_params * params,
+                                                                       kggml_whisper_segment_callback on_segments,
+                                                                       kggml_whisper_progress_callback on_progress,
+                                                                       void * user_data) {
+    return guarded(__func__, [&] {
+        kggml::whisper::ContextCall call{context, on_segments, on_progress, user_data};
+        return kggml::whisper::transcribe_context(context, samples, n_samples, params, call);
     });
 }
 
@@ -2396,7 +2493,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_poll_callbacks(kggml_whisper_c
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "output pointer is NULL");
         }
         *out_abort = kggml::whisper::abort_callback(context) ? 1 : 0;
-        *out_encoder_continue = kggml::whisper::encoder_begin_callback(context->ctx, context->state, context) ? 1 : 0;
+        // What the encoder-begin callbacks return: continue unless an abort is requested.
+        *out_encoder_continue = kggml::whisper::abort_callback(context) ? 0 : 1;
         return KGGML_STATUS_OK;
     });
 }

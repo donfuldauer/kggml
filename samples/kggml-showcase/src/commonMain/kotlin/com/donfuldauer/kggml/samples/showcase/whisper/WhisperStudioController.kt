@@ -136,6 +136,8 @@ data class WhisperStudioState(
     val source: TranscriptSource? = null,
     /** The language the file transcript was decoded with, when the model detected it (`german (de) 87.5 %`). */
     val transcriptLanguage: String? = null,
+    /** Progress of the running file transcription in percent (#409), or `null` when none runs. */
+    val fileProgress: Int? = null,
     /** The most likely languages of the audio file (Detect language), most likely first. */
     val detectedLanguages: List<LanguageGuess> = emptyList(),
     val status: String? = null,
@@ -332,7 +334,8 @@ class WhisperStudioController(
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
             val start = timeSource.markNow()
-            val transcript = loaded.transcribe(audio, decoding, wordTimestamps, sileroVad)
+            mutableState.update { it.copy(fileProgress = 0) }
+            val transcript = loaded.transcribe(audio, decoding, wordTimestamps, sileroVad, ::onFileEvent)
             val elapsed = start.elapsedNow()
             val segments = transcript.segments
             val vad = transcript.speechRegions?.let { " · Silero VAD: $it speech region(s)" }.orEmpty()
@@ -396,7 +399,7 @@ class WhisperStudioController(
                 stopSignal = null
                 mutableState.update {
                     val silero = it.pendingSileroVad?.let { pending -> pending && it.vadModelPath != null } ?: it.sileroVad
-                    it.copy(activity = StudioActivity.IDLE, sileroVad = silero, pendingSileroVad = null)
+                    it.copy(activity = StudioActivity.IDLE, sileroVad = silero, pendingSileroVad = null, fileProgress = null)
                 }
             }
         }
@@ -446,6 +449,18 @@ class WhisperStudioController(
             is TranscriptionEvent.Error -> mutableState.update {
                 it.copy(partial = null, error = event.exception.describe())
             }
+
+            else -> Unit // TranscriptionEvent.Progress: file transcriptions only (#409)
+        }
+    }
+
+    /** Shows a file transcription's progress and each segment as soon as it is final (#409). */
+    @OptIn(ExperimentalKggmlApi::class) // TranscriptionEvent.Progress
+    private fun onFileEvent(event: TranscriptionEvent) {
+        when (event) {
+            is TranscriptionEvent.Progress -> mutableState.update { it.copy(fileProgress = event.percent) }
+            is TranscriptionEvent.CommittedSegment -> mutableState.update { it.copy(committed = it.committed + event.toLine()) }
+            else -> Unit // transcribe returns the result or throws: no Completed / Error, and no partials for files
         }
     }
 

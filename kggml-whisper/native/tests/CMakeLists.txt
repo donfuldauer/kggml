@@ -31,6 +31,7 @@ add_executable(
     test_context.cpp
     test_abort.cpp
     test_stream.cpp
+    test_progress.cpp
     test_decoding.cpp
     test_tokens.cpp
     test_language.cpp

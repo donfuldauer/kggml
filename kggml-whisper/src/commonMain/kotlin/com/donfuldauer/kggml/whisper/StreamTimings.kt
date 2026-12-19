@@ -13,9 +13,6 @@ internal data class StreamTimings(val encodeMs: Double = 0.0, val decodeMs: Doub
         InferenceTimings(encodeMs = encodeMs, decodeMs = decodeMs, totalMs = totalMs, audioDurationMs = audioDurationMs)
 }
 
-/** The duration of [frames] input frames at [sampleRate] Hz, in milliseconds. */
-internal fun audioMs(frames: Int, sampleRate: Int): Long = frames.toLong() * MS_PER_SECOND / sampleRate
-
 /** Milliseconds elapsed since this mark. */
 internal fun TimeMark.elapsedMs(): Double = elapsedNow().toDouble(DurationUnit.MILLISECONDS)
 

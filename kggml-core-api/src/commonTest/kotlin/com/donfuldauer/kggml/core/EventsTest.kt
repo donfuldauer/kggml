@@ -60,16 +60,31 @@ class EventsTest {
             is TranscriptionEvent.CommittedSegment -> "segment"
             is TranscriptionEvent.Completed -> "completed"
             is TranscriptionEvent.Error -> "error"
+            is TranscriptionEvent.Progress -> "progress"
         }
         assertEquals(
-            listOf("partial", "segment", "completed", "error"),
+            listOf("partial", "segment", "progress", "completed", "error"),
             listOf(
                 TranscriptionEvent.PartialHypothesis("a", 0, 1),
                 TranscriptionEvent.CommittedSegment(0, "a", 0, 1),
+                TranscriptionEvent.Progress(50, 500),
                 TranscriptionEvent.Completed(1, 1),
                 TranscriptionEvent.Error(InvalidInputException("bad pcm")),
             ).map(::kind),
         )
+    }
+
+    @Test
+    fun progressIsAPercentageOfProcessedAudio() {
+        val progress = TranscriptionEvent.Progress(percent = 25, processedMs = 15_000)
+        assertEquals(25, progress.percent)
+        assertEquals(15_000L, progress.processedMs)
+        assertEquals(progress, TranscriptionEvent.Progress(25, 15_000))
+        TranscriptionEvent.Progress(0, 0)
+        TranscriptionEvent.Progress(100, 0)
+        assertFailsWith<IllegalArgumentException> { TranscriptionEvent.Progress(-1, 0) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionEvent.Progress(101, 0) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionEvent.Progress(10, -1) }
     }
 
     @Test

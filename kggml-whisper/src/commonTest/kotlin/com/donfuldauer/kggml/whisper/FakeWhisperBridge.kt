@@ -356,6 +356,17 @@ internal class FakeWhisperBridge(
         }
     }
 
+    /** The fake `kggml_whisper_transcribe_with_callbacks()` and its knobs (#409). */
+    val callbacks = FakeTranscriptionCallbacks(this)
+
+    override fun transcribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        params: RawTranscribeParams,
+        listener: WhisperTranscriptionListener,
+    ): Int = callbacks.transcribe(handle, samples, count, params, listener)
+
     override fun isMultilingual(handle: Long): RawIntResult {
         checkAlive(handle)
         return RawIntResult(WhisperStatus.OK, if (languageCount > 1) 1 else 0)
@@ -735,28 +746,6 @@ internal class FakeWhisperBridge(
         return regions.isNotEmpty()
     }
 
-    /** Contiguous windows of [vadProbability] >= threshold, as `start_ms, end_ms` pairs (no padding or merging). */
-    private fun defaultRegions(samples: FloatArray, params: RawVadParams): LongArray {
-        val out = ArrayList<Long>()
-        var start = -1L
-        val windows = (samples.size + vadWindow - 1) / vadWindow
-        for (w in 0..windows) {
-            val speech = w < windows && run {
-                val window = FloatArray(vadWindow)
-                samples.copyInto(window, 0, w * vadWindow, minOf(samples.size, (w + 1) * vadWindow))
-                vadProbability(w.toLong() * vadWindow, window) >= params.threshold
-            }
-            val ms = w.toLong() * vadWindow * 1000 / 16_000
-            if (speech && start < 0) start = ms
-            if (!speech && start >= 0) {
-                out += start
-                out += minOf(ms, samples.size * 1000L / 16_000)
-                start = -1
-            }
-        }
-        return out.toLongArray()
-    }
-
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult {
         val h = nextResampler.fetchAndAdd(1L)
         resamplers.update { it + (h to FakeResampler(inputRate, channels, format)) }
@@ -855,4 +844,29 @@ internal class FakeWhisperBridge(
     override fun statusName(status: Int): String = "KGGML_STATUS_$status"
 
     override fun lastError(): String = lastErrorMessage
+}
+
+/**
+ * Contiguous windows of [FakeWhisperBridge.vadProbability] >= threshold, as `start_ms, end_ms` pairs (no padding or
+ * merging).
+ */
+private fun FakeWhisperBridge.defaultRegions(samples: FloatArray, params: RawVadParams): LongArray {
+    val out = ArrayList<Long>()
+    var start = -1L
+    val windows = (samples.size + vadWindow - 1) / vadWindow
+    for (w in 0..windows) {
+        val speech = w < windows && run {
+            val window = FloatArray(vadWindow)
+            samples.copyInto(window, 0, w * vadWindow, minOf(samples.size, (w + 1) * vadWindow))
+            vadProbability(w.toLong() * vadWindow, window) >= params.threshold
+        }
+        val ms = w.toLong() * vadWindow * 1000 / 16_000
+        if (speech && start < 0) start = ms
+        if (!speech && start >= 0) {
+            out += start
+            out += minOf(ms, samples.size * 1000L / 16_000)
+            start = -1
+        }
+    }
+    return out.toLongArray()
 }

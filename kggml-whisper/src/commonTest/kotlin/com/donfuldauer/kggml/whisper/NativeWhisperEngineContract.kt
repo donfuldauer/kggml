@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
@@ -186,6 +187,52 @@ abstract class NativeWhisperEngineContract {
             assertEquals(1000L, engines[0].transcribe(noise(16_000)).audioDurationMs)
         } finally {
             engines.forEach { it.close() }
+        }
+    }
+
+    /** #409: a multi-window clip reports increasing progress and the segments [WhisperEngine.transcribe] returns. */
+    @Test
+    fun transcribeEventsReportProgressAndTheSegmentsOfTranscribe() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            val clip = speech(40_000) // two 30 s decoder windows
+            val options = TranscriptionOptions(maxTokens = 8, temperatureIncrement = 0f, timestamps = TimestampOptions())
+            val expected = engine.transcribe(clip, options = options)
+            assertTrue(expected.segments.isNotEmpty(), "the fixture decodes segments from this clip")
+
+            val events = engine.transcribeEvents(clip, options = options).toList()
+            val progress = events.filterIsInstance<TranscriptionEvent.Progress>().map { it.percent }
+            assertTrue(progress.size >= 3, "a report per decoder window and the final 100: $progress")
+            assertEquals(progress.distinct().sorted(), progress, "progress strictly increases")
+            assertEquals(100, progress.last())
+            assertEquals(expected.segments.map { it.toEvent() }, events.filterIsInstance<CommittedSegment>())
+            val completed = assertIs<Completed>(events.last())
+            assertEquals(Completed(expected.segments.size, 40_000), completed.copy(timings = null))
+            assertNotNull(completed.timings?.encodeMs, "the engine reports its timings with the events (#413)")
+            assertEquals(1, events.count { it is Completed })
+
+            // 16-bit input at 48 kHz stereo is converted natively like transcribe's.
+            val pcm16 = engine.transcribeEvents(ShortArray(96_000), sampleRate = 48_000, channels = 2).toList()
+            assertEquals(Completed(engine.transcribe(ShortArray(96_000), 48_000, 2).segments.size, 1000), pcm16.last().untimed())
+        }
+    }
+
+    /** #409: cancelling the collector after the first segment aborts the decode; the segment stays, the engine works. */
+    @Test
+    fun cancellingTranscribeEventsAfterTheFirstSegmentStopsTheDecode() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            val options = TranscriptionOptions(maxTokens = 8, temperatureIncrement = 0f)
+            val events = withTimeout(60.seconds) {
+                engine.transcribeEvents(speech(300_000), options = options) // ten decoder windows
+                    .transformWhile {
+                        emit(it)
+                        it !is CommittedSegment
+                    }.toList()
+            }
+            val first = assertIs<CommittedSegment>(events.last())
+            assertEquals(0, first.index)
+            assertTrue(events.filterIsInstance<TranscriptionEvent.Progress>().all { it.percent < 100 }, "$events")
+            withTimeout(30.seconds) { while (engine.isTranscribing) delay(1) }
+            assertEquals(1000L, engine.transcribe(noise(16_000)).audioDurationMs)
         }
     }
 

@@ -68,6 +68,24 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
             params.vadHandle,
         )
 
+    override fun transcribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        params: RawTranscribeParams,
+        listener: WhisperTranscriptionListener,
+    ): Int = KggmlWhisperJni.nativeTranscribeWithCallbacks(
+        handle,
+        samples,
+        count,
+        params.language?.encodeToByteArray(),
+        params.initialPrompt?.encodeToByteArray(),
+        transcribeInts(params),
+        transcribeFloats(params),
+        params.vadHandle,
+        listener,
+    )
+
     /** The `ints` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_INT_COUNT] order. */
     private fun transcribeInts(params: RawTranscribeParams): IntArray = intArrayOf(
         params.threads,

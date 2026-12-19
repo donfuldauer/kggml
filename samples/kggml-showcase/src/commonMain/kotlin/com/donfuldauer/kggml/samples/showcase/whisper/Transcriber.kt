@@ -17,6 +17,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
+import com.donfuldauer.kggml.whisper.transcribe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -62,13 +63,15 @@ interface Transcriber : ReleasableEngine {
     /**
      * Transcribes a decoded file in one pass with [decoding] (language detected by the model), segments in order; with
      * [wordTimestamps] each segment carries its words, and with [sileroVad] only the speech Silero VAD detects is
-     * decoded (`TranscriptionOptions.vad`, #302; needs [vadModelPath]).
+     * decoded (`TranscriptionOptions.vad`, #302; needs [vadModelPath]). [onEvent] receives the transcription's
+     * progress and each segment as soon as it is final (`TranscriptionEvent.Progress` / `CommittedSegment`, #409).
      */
     suspend fun transcribe(
         audio: PcmAudio,
         decoding: StudioDecoding = StudioDecoding(),
         wordTimestamps: Boolean = false,
         sileroVad: Boolean = false,
+        onEvent: suspend (TranscriptionEvent) -> Unit = {},
     ): FileTranscript
 
     /** Detects the spoken language of a decoded file: every language the model supports, most likely first. */
@@ -151,17 +154,19 @@ class WhisperTranscriber(private val engine: WhisperEngine, override val vadMode
         options = studioStreamingOptions(wordTimestamps, fitAudio, sileroVad),
     )
 
-    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301), speechRegions (#302) and timings (#413)
+    // TranscriptionResult.language (#301), speechRegions (#302), timings (#413) and transcribe with progress events (#409)
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun transcribe(
         audio: PcmAudio,
         decoding: StudioDecoding,
         wordTimestamps: Boolean,
         sileroVad: Boolean,
+        onEvent: suspend (TranscriptionEvent) -> Unit,
     ): FileTranscript {
         val options = decoding.toTranscriptionOptions(wordTimestamps, sileroVad)
         val result = when (audio) {
-            is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
-            is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
+            is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options, onEvent)
+            is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options, onEvent)
         }
         return FileTranscript(
             segments = result.segments.map { it.toEvent() }, // toEvent() keeps the segment's words,

@@ -72,6 +72,22 @@ internal object KggmlWhisperJni {
         vad: Long,
     ): Int
 
+    /**
+     * [nativeTranscribe] through `kggml_whisper_transcribe_with_callbacks()` (#409): [listener] (a
+     * [WhisperTranscriptionListener]) is called back on this thread through `onNewSegments(II)I` and `onProgress(I)I`.
+     */
+    @JvmStatic external fun nativeTranscribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        languageUtf8: ByteArray?,
+        initialPromptUtf8: ByteArray?,
+        ints: IntArray,
+        floats: FloatArray,
+        vad: Long,
+        listener: WhisperTranscriptionListener,
+    ): Int
+
     @JvmStatic external fun nativeSegmentCount(handle: Long, out: IntArray): Int
 
     /** `times` = t0_ms, t1_ms; `probs[0]` = no-speech probability; `text[0]` = raw UTF-8 bytes. */

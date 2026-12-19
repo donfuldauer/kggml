@@ -29,6 +29,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -336,6 +337,33 @@ class WhisperStudioControllerTest {
         // RTF = 0.62 s / 1.5 s of audio.
         assertEquals("Transcribed 1.5 s in 0.62 s (RTF 0.41) · 16000 Hz, 1 ch · greedy · 2 segment(s)", h.state.status)
         assertEquals(StudioDecoding(), h.transcriber.transcribeDecodings.single())
+    }
+
+    @Test
+    fun fileTranscriptionShowsProgressAndSegmentsWhileItRuns() = runTest {
+        val segments = listOf(
+            TranscriptionEvent.CommittedSegment(0, " Hello there.", 0, 900),
+            TranscriptionEvent.CommittedSegment(1, " General Kenobi.", 900, 1_500),
+        )
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory {
+                it.fileSegments = segments
+                it.transcribeDelayMs = 600
+            },
+            files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(24_000) { 1000 })),
+        )
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.transcribeFile()
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(StudioActivity.TRANSCRIBING_FILE, h.state.activity)
+        assertEquals(33, h.state.fileProgress)
+        assertEquals(listOf("Hello there."), h.state.committed.map { it.text }, "the first segment shows at once")
+
+        advanceUntilIdle()
+        assertNull(h.state.fileProgress, "no progress once the transcription finished")
+        assertEquals(listOf("Hello there.", "General Kenobi."), h.state.committed.map { it.text })
     }
 
     @Test
