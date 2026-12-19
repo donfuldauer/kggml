@@ -1,8 +1,8 @@
 // vocab_registry.cpp - stable-diffusion.cpp's tokenizers/vocab/vocab.h, implemented by Kggml (#450). Replaces
 // upstream's vocab.cpp, which embeds all six vocabularies (~20 MB): only CLIP (every SD 1.x / 2.x / XL model) is
-// compiled in here; T5, UMT5, Qwen2 and Mistral are registered at run time from the tokenizer add-ons
-// (libkggml_diffusion_vocab_<name>, kggml_diffusion_vocab.h). A model that needs an unregistered vocabulary throws
-// VocabularyMissing while new_sd_ctx() builds its tokenizers.
+// compiled in (its data in vocab_clip_data.cpp, #484); T5, UMT5, Qwen2 and Mistral are registered at run time from
+// the tokenizer add-ons (libkggml_diffusion_vocab_<name>, kggml_diffusion_vocab.h). A model that needs an unregistered
+// vocabulary throws VocabularyMissing while new_sd_ctx() builds its tokenizers.
 #include "vocab_registry.hpp"
 
 #include "guard.hpp"
@@ -12,9 +12,6 @@
 #    include "kggml_diffusion_testing.h"
 #endif
 
-// Upstream's generated header holds the CLIP merges and the T5 tokenizer.json as `static const` arrays; only the
-// CLIP array is referenced here, so the T5 one (internal linkage, unused) is not emitted.
-#include "tokenizers/vocab/clip_t5.hpp"
 #include "tokenizers/vocab/vocab.h"
 
 #include <array>
@@ -83,7 +80,8 @@ namespace d = kggml::diffusion;
 // ---- stable-diffusion.cpp's vocab.h ------------------------------------------------------------------------------
 
 std::string load_clip_merges() {
-    return d::as_string(clip_merges_utf8_c_str, sizeof(clip_merges_utf8_c_str));
+    const d::VocabBytes merges = d::clip_merges();
+    return d::as_string(merges.data, merges.size);
 }
 
 std::string load_t5_tokenizer_json() {

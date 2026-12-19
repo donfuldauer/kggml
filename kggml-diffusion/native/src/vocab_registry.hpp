@@ -6,10 +6,20 @@
 
 #include "kggml_diffusion_vocab.h"
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
 namespace kggml::diffusion {
+
+/// A vocabulary's bytes, as upstream's generated tokenizers/vocab headers hold them.
+struct VocabBytes {
+    const unsigned char * data;
+    size_t size;
+};
+
+/// The embedded CLIP BPE merges (vocab_clip_data.cpp, a data-only translation unit, #484).
+VocabBytes clip_merges() noexcept;
 
 /// Thrown by a vocab.h function whose vocabulary no add-on registered. stable-diffusion.cpp builds its tokenizers in
 /// new_sd_ctx(), so kggml_diffusion_context_create() catches it there and returns KGGML_STATUS_MODEL_LOAD_FAILED

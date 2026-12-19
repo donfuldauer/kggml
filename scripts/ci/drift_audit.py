@@ -670,6 +670,8 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
                     ),
                 ]
             )
+        elif rc == 5:
+            raise Blocked("the PR head did not become the pushed commit (wait-pr-checks.sh exit 5)")
         elif rc != 0:
             raise Blocked(f"cannot query PR checks (wait-pr-checks.sh exit {rc})")
 
