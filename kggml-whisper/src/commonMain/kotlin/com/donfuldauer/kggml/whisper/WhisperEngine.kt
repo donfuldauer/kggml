@@ -262,8 +262,7 @@ public class WhisperEngine internal constructor(
      * Experimental (#413): timing statistics may change.
      */
     @ExperimentalKggmlApi
-    public val loadMs: Double
-        get() = loadTime.load()
+    public val loadMs: Double get() = loadTime.load()
 
     /**
      * `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY], and while no
@@ -876,11 +875,8 @@ public class WhisperEngine internal constructor(
         return frames
     }
 
-    private fun loadedHandle(): Long {
-        val current = handle
-        check(current != 0L) { "WhisperEngine has no model loaded (a previous reinitialize failed)" }
-        return current
-    }
+    private fun loadedHandle(): Long =
+        handle.also { check(it != 0L) { "WhisperEngine has no model loaded (a previous reinitialize failed)" } }
 
     /**
      * Runs the blocking native [call] on [current] with the native abort wired to the calling coroutine's job:
