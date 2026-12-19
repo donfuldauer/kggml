@@ -10,7 +10,7 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
-| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
+| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, a tool-calling demo (calculator, clock), thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
 | **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`, plus **Upscale ×N** of the result with `:kggml-upscaler`. |
 
 Every engine screen has a **Use device profile** switch (`BackendConfig.useDeviceProfile`, on by default) and, once
@@ -107,6 +107,10 @@ callback.
   generated tokens. The prefill part is shown only when the whole prompt was evaluated: the first reply after the
   model was loaded (or reloaded) or the conversation was cleared. A later turn only evaluates the part of the prompt
   after the cached prefix, so its status line leaves the prefill out and shows decode and TTFT only.
+- **Tools (#408):** the **Tools** switch offers the model a calculator and a clock (`ChatOptions.tools`, parsed by
+  `kggml-llama-agent`). A reply with tool calls shows them (*Calls calculator({...})*); the app runs each one, appends
+  its result as a *Tool result* (`ChatMessage.tool`) and the model answers again, up to four rounds per turn. Tools
+  need a Jinja template (the model's or a custom one): with a builtin format the switch has no effect.
 - **Audio clips (libmtmd, #297):** with an audio-language model and its projector (Qwen2-Audio, Ultravox, Voxtral, …;
   the card reads *audio yes*, `LlamaEngine.supportsAudio`), **Attach audio** records a clip with the Whisper Studio's
   microphone (`kggml-audio`, same permission handling: Android asks for `RECORD_AUDIO` at start, iOS on first use):
@@ -288,6 +292,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
     evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
     a failing token count still ends the streaming reply.
+  - `LlmChatToolsTest`: the tools demo (#408): calls run and their results reach the next round, the round cap, no
+    tools with a builtin format, the calculator.
   - `LlmChat030FeaturesTest`: template choice, thinking and variables reaching every `chat` call, builtin formats
     from the model, custom Jinja (required, copied from the model), template errors, the rendered prompt, token
     scoring and the last-reply shortcut, the device-profile switch with the applied configuration and `closeAndAwait`
@@ -376,6 +382,10 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    their `mmproj`) on desktop, Android and iPhone: the card reads *audio yes*; record a spoken question of ~5 s, stop,
    send with *What is said in this clip?*: the reply reflects what was said. Record for longer than 30 s: the recording
    stops by itself and the chip reads *Audio clip (30.0 s)*. No audio file appears in the cache / temp directories.
+9. **Tools** (#408) with *Qwen3 0.6B* (or Qwen2.5 / Llama 3.2 Instruct) on desktop, Android and iPhone: turn **Tools**
+   on and ask *What is 17.5 * 4 + 3, and what time is it?*: the reply shows *Calls calculator(...)* and
+   *Calls current_time()*, two *Tool result* bubbles (*73* and the current UTC time) and an answer that uses them.
+   With **Tools** off the same question is answered in prose without calls.
 
 ### Diffusion Image Studio on hardware
 

@@ -27,6 +27,7 @@ engine.close()
 | --- | --- | --- |
 | Streaming generation | `generate(prompt, options): Flow<TokenEvent>` | Cold flow; tokens stream as they are sampled, multi-byte UTF-8 characters split across tokens are held back until complete. Stops on end of generation, `maxTokens`, `stopSequences` or a full context (`StopReason`). `generateText()` collects it into a `GenerationResult`. |
 | Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images and audio clips on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
+| Tool calling (experimental, #408) | `ChatOptions.tools`, `toolChoice`, `ChatEvent.ToolCallParsed`, `ChatMessage.tool()` | Tool definitions rendered by the model's template, calls constrained by llama.cpp's lazy grammar and parsed into `ToolCall`s (with the `kggml-llama-agent` add-on). See [Tool calling](#tool-calling). |
 | Context shifting (experimental, #290) | `generate(prompt, options, ContextShift())`, `ChatOptions.contextShift`, `supportsContextShift`, `chatDroppedMessages` | When the context fills, discard old tokens from the KV cache and continue instead of ending with `CONTEXT_FULL` (llama-server's `--context-shift`); `chat` discards whole exchanges and trims a conversation longer than the context. See [Context shifting](#context-shifting). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
 | Sampling | `GenerationOptions`, `SamplerOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed; experimental (#298): presence / frequency penalties, logit bias, DRY, XTC, typical-p, top-n-sigma, dynamic temperature, mirostat v1 / v2 and token log-probabilities ([Sampling](#sampling)). |
@@ -143,6 +144,32 @@ there with an `InvalidInputException`. `chatEvents` with the add-on continues th
 with reasoning and empty content continues the reasoning). A template that cannot continue a message (one whose
 rendering of the message cannot be cut after its text) fails with `InvalidInputException`. The prefill is not part of
 the deltas; `reply.message` holds the whole message, prefill included.
+
+## Tool calling
+
+Experimental (`@OptIn(ExperimentalKggmlApi::class)`, #408). Function calling as `llama-server` does it, for the
+models whose chat template renders tools (Qwen 2.5 / 3, Llama 3.1+, Mistral Nemo, Hermes, gpt-oss, Functionary, ...):
+
+- `ChatOptions.tools`: the `ChatTool`s the model may call, each a name (1 to 64 of `[A-Za-z0-9_-]`), a description and
+  its parameters as a JSON Schema object (`ChatTool.NO_PARAMETERS` for none). The template renders them into the prompt.
+- `ChatOptions.toolChoice`: `ToolChoice.Auto` (the default: the model answers or calls), `None` (tools are described
+  but never called), `Required` (at least one call) or `Named(name)` (that tool). `parallelToolCalls` lets the model
+  call several tools in one reply.
+- The engine constrains the calls with llama.cpp's grammar for the model's format: with `Auto` the grammar is lazy, so
+  the model writes free text until it starts a call (the format's trigger), and the call itself is then guaranteed to
+  parse; with `Required` / `Named` the whole reply is a call. A `GenerationOptions.grammar` cannot be combined with
+  tools (`InvalidInputException`).
+- `chatEvents` emits `ChatEvent.ToolCallParsed(index, call)` once each `ToolCall` (`id`, `name`, `argumentsJson`) is
+  complete, and `reply.message.toolCalls` holds them all; the call markup never appears in `ContentDelta`. A format
+  without call ids gets made-up ones (`call_...`).
+- Run each tool yourself, then append the assistant message (`reply.message`) and one `ChatMessage.tool(callId,
+  result)` per call, and call `chatEvents` again: the template renders the calls and results in the model's format.
+
+Tool calling needs `chatEvents` / `chatReply` with `ChatReasoning.PARSE` or `HIDE`, the
+[`kggml-llama-agent`](../kggml-llama-agent/README.md) add-on and a Jinja template (the model's own or
+`ChatTemplate.Jinja`); `RAW`, `chat`, `chatText`, `formatChat` and builtin templates reject tools and `TOOL` messages
+with an `InvalidInputException`. A template that renders no tools still gets their definitions only through the
+format llama.cpp's template analysis finds; small models often call tools unreliably, so validate the arguments.
 
 ## Sampling
 
@@ -560,3 +587,9 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     LLM chat the reply must show a collapsed "Thinking" block above the answer that expands on tap. Send the reply
     back in a follow-up turn: the model must answer coherently. Prefill: end a conversation with
     `ChatMessage.assistant("{\"name\":")` and a JSON request: the reply must continue the object.
+14. Tool calling (#408): with `kggml-llama-agent` installed, give Qwen3-0.6B Q8_0, Llama-3.2-1B-Instruct Q4_K_M,
+    Mistral-Nemo-Instruct-2407 Q4_K_M and gpt-oss-20b MXFP4 (the last two desktop only) a `get_weather(city)` tool on
+    desktop, an iPhone and Android: *What's the weather in Paris?* must end with a `ChatEvent.ToolCallParsed` whose
+    `argumentsJson` is `{"city": "Paris"}` (or equivalent) and no call markup in the `ContentDelta`s; after appending
+    `ChatMessage.tool(call.id, "sunny, 21 C")` the next reply must use the result. *Hello!* with `ToolChoice.Auto` must
+    get a prose answer, and `ToolChoice.Required` a call. In the showcase, run its step 9 ("Tools").

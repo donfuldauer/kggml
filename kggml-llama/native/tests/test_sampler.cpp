@@ -198,6 +198,135 @@ TEST_F(LlamaSamplerTest, AcceptRejectsTokensOutsideTheGrammar) {
     EXPECT_EQ(kggml_llama_token_is_eog(model_.get(), t), 1) << t;
 }
 
+TEST_F(LlamaSamplerTest, ALazyGrammarStartsAtItsTriggerToken) {
+    const kggml_llama_token a = kTinyLetterBase + 0;
+    const kggml_llama_token b = kTinyLetterBase + 1;
+    const kggml_llama_token q = kTinyLetterBase + 16;
+    const kggml_llama_token z = kTinyLetterBase + 25;
+    auto p = greedy(R"(root ::= "q" "ab")");
+    p.grammar_lazy = 1;
+    p.grammar_trigger_tokens = &q;
+    p.n_grammar_trigger_tokens = 1;
+    auto s = make(p);
+    ASSERT_NE(s, nullptr);
+    // Free text until the trigger.
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), z, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), a, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), q, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), z, 1), KGGML_STATUS_INVALID_ARGUMENT) << "constrained now";
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), a, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), b, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    // Reset waits for the trigger again.
+    ASSERT_EQ(kggml_llama_sampler_reset(s.get()), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), z, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+}
+
+TEST_F(LlamaSamplerTest, ALazyGrammarStartsWhereItsPatternMatches) {
+    const kggml_llama_token a = kTinyLetterBase + 0;
+    const kggml_llama_token m = kTinyLetterBase + 12;
+    const kggml_llama_token x = kTinyLetterBase + 23;
+    const kggml_llama_token y = kTinyLetterBase + 24;
+    const kggml_llama_token z = kTinyLetterBase + 25;
+    const char * patterns[] = {"xy"};
+    auto p = greedy(R"(root ::= "xy" [a-c]+)");
+    p.grammar_lazy = 1;
+    p.grammar_trigger_patterns = patterns;
+    p.n_grammar_trigger_patterns = 1;
+    auto s = make(p);
+    ASSERT_NE(s, nullptr);
+    for (const kggml_llama_token t : {m, z, x, y}) {
+        EXPECT_EQ(kggml_llama_sampler_accept(s.get(), t, 1), KGGML_STATUS_OK) << t << ": " << kggml_llama_last_error();
+    }
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), z, 1), KGGML_STATUS_INVALID_ARGUMENT) << "constrained after xy";
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), a, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+}
+
+TEST_F(LlamaSamplerTest, APrefillStartsTheGrammarPastItsTokens) {
+    const kggml_llama_token a = kTinyLetterBase + 0;
+    const kggml_llama_token b = kTinyLetterBase + 1;
+    const kggml_llama_token q = kTinyLetterBase + 16;
+    const kggml_llama_token z = kTinyLetterBase + 25;
+    auto p = greedy(R"(root ::= "q" "ab")");
+    p.grammar_prefill = &q;
+    p.n_grammar_prefill = 1;
+    auto s = make(p);
+    ASSERT_NE(s, nullptr);
+    bool eog = false;
+    EXPECT_EQ(generate(s.get(), 10, &eog), "ab");
+    EXPECT_TRUE(eog);
+    ASSERT_EQ(kggml_llama_sampler_reset(s.get()), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), a, 1), KGGML_STATUS_OK) << "prefilled again after a reset";
+    EXPECT_EQ(kggml_llama_sampler_accept(s.get(), b, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+
+    // A prefill the grammar does not admit is an invalid argument.
+    kggml_llama_sampler * bad = nullptr;
+    p.grammar_prefill = &z;
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &bad), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(bad, nullptr);
+}
+
+TEST_F(LlamaSamplerTest, LazyGrammarParametersAreValidated) {
+    const kggml_llama_token q = kTinyLetterBase + 16;
+    const kggml_llama_token outside = kTinyVocab;
+    const char * good[] = {"q"};
+    const char * broken[] = {"("};
+    const char * null_pattern[] = {nullptr};
+    const auto lazy = [&]() {
+        auto p = greedy(R"(root ::= "q")");
+        p.grammar_lazy = 1;
+        p.grammar_trigger_patterns = good;
+        p.n_grammar_trigger_patterns = 1;
+        return p;
+    };
+    std::vector<kggml_llama_sampler_params> invalid;
+    auto p = lazy();
+    p.grammar_lazy = 2;
+    invalid.push_back(p);
+    p = lazy();
+    p.n_grammar_trigger_patterns = 0;
+    invalid.push_back(p); // lazy without a trigger
+    p = lazy();
+    p.grammar = nullptr;
+    invalid.push_back(p); // lazy without a grammar
+    p = lazy();
+    p.grammar_trigger_patterns = nullptr;
+    invalid.push_back(p);
+    p = lazy();
+    p.grammar_trigger_patterns = null_pattern;
+    invalid.push_back(p);
+    p = lazy();
+    p.grammar_trigger_patterns = broken;
+    invalid.push_back(p);
+    p = lazy();
+    p.n_grammar_trigger_patterns = -1;
+    invalid.push_back(p);
+    p = lazy();
+    p.grammar_trigger_tokens = &outside;
+    p.n_grammar_trigger_tokens = 1;
+    invalid.push_back(p);
+    p = lazy();
+    p.n_grammar_trigger_tokens = 1;
+    invalid.push_back(p); // NULL tokens
+    p = lazy();
+    p.n_grammar_trigger_patterns = KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS + 1;
+    invalid.push_back(p);
+    p = greedy(R"(root ::= "q")");
+    p.n_grammar_prefill = 1;
+    invalid.push_back(p); // NULL prefill
+    p.grammar_prefill = &outside;
+    invalid.push_back(p);
+    p = greedy();
+    p.grammar_prefill = &q;
+    p.n_grammar_prefill = 1;
+    invalid.push_back(p); // prefill without a grammar
+    for (size_t i = 0; i < invalid.size(); ++i) {
+        kggml_llama_sampler * s = nullptr;
+        EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &invalid[i], &s), KGGML_STATUS_INVALID_ARGUMENT) << i;
+        EXPECT_EQ(s, nullptr) << i;
+    }
+    EXPECT_NE(make(lazy()), nullptr);
+}
+
 TEST_F(LlamaSamplerTest, SamplerAndContextMustShareTheModel) {
     auto other = load_tiny_model();
     ASSERT_TRUE(other);

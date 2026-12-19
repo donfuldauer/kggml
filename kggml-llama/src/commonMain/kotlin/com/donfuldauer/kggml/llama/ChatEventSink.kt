@@ -22,12 +22,16 @@ internal class ChatEventSink(
     private val mode: ChatReasoning,
     private val prefill: String,
     private val takeSession: () -> Long,
+    /** Whether the reply may hold tool calls (#408: [ChatOptions.tools]), which are then read after every feed. */
+    private val tools: Boolean = false,
     private val out: suspend (ChatEvent) -> Unit,
 ) : TokenSink {
     private var session = 0L
     private var started = false
     private val raw = StringBuilder()
     private val one = IntArray(1)
+    private val callIds = ToolCallIds()
+    private var callsEmitted = 0
 
     /** Factory of [ChatEventSink]. */
     companion object {
@@ -43,7 +47,8 @@ internal class ChatEventSink(
             out: SendChannel<ChatEvent>,
         ): ChatEventSink {
             val prefill = conversation.lastOrNull()?.takeIf { it.role == ChatRole.ASSISTANT }?.content.orEmpty()
-            return ChatEventSink(bridge, chatOptions.reasoning, prefill, templates::takeSession) { out.send(it) }
+            val tools = chatOptions.tools.isNotEmpty()
+            return ChatEventSink(bridge, chatOptions.reasoning, prefill, templates::takeSession, tools) { out.send(it) }
         }
     }
 
@@ -77,7 +82,10 @@ internal class ChatEventSink(
         one[0] = event.tokenId
         val fed = bridge.requireAgent().sessionFeed(session, one, 1, final = false)
         bridge.check(fed.status, "kggml_llama_agent_session_feed")
+        val calls = newToolCalls()
+        // Every native call is done: only now may the events suspend.
         emit(fed)
+        emitCalls(calls)
     }
 
     private suspend fun completed(event: TokenEvent.Completed) {
@@ -92,12 +100,37 @@ internal class ChatEventSink(
                 ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_message")
             val content = agent.sessionMessage(session, LlamaAgentBridge.PART_CONTENT)
                 ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_message")
+            val calls = newToolCalls()
+            val allCalls = if (tools) readToolCalls() else emptyList()
             // Every native call is done: only now may the deltas suspend.
             emit(fed)
+            emitCalls(calls)
             val thoughts = reasoning.decodeToString().takeIf { it.isNotEmpty() && mode == ChatReasoning.PARSE }
-            ChatMessage.assistant(content.decodeToString(), thoughts)
+            ChatMessage.assistant(content.decodeToString(), thoughts, allCalls)
         }
         out(ChatEvent.Completed(ChatReply(message, event.stopReason, event.tokenCount)))
+    }
+
+    /**
+     * The tool calls completed since the last check, with their indices (#408; none without [tools]). Native calls only:
+     * the caller emits them with [emitCalls] once every native call of the event is done.
+     */
+    private fun newToolCalls(): List<IndexedValue<ToolCall>> {
+        val calls = if (tools) readToolCalls() else emptyList()
+        val fresh = calls.withIndex().drop(callsEmitted)
+        callsEmitted = maxOf(callsEmitted, calls.size)
+        return fresh
+    }
+
+    /** The complete tool calls of the reply so far, a call without an id with its made-up one. */
+    private fun readToolCalls(): List<ToolCall> {
+        val json = bridge.requireAgent().sessionJson(session, LlamaAgentBridge.JSON_TOOL_CALLS)
+            ?: throw bridge.nativeError(LlamaStatus.NATIVE_FAILURE, "kggml_llama_agent_session_json")
+        return ChatTools.parseCalls(json.decodeToString(), callIds)
+    }
+
+    private suspend fun emitCalls(calls: List<IndexedValue<ToolCall>>) {
+        for ((index, call) in calls) out(ChatEvent.ToolCallParsed(index, call))
     }
 
     /** Sends the deltas of [fed]: reasoning first (dropped by [ChatReasoning.HIDE]), then content. */
@@ -116,7 +149,7 @@ internal suspend fun Flow<ChatEvent>.awaitReply(): ChatReply {
         when (event) {
             is ChatEvent.Completed -> reply = event.reply
             is ChatEvent.Error -> throw event.exception
-            is ChatEvent.ReasoningDelta, is ChatEvent.ContentDelta -> Unit
+            is ChatEvent.ReasoningDelta, is ChatEvent.ContentDelta, is ChatEvent.ToolCallParsed -> Unit
         }
     }
     return checkNotNull(reply) { "chatEvents ended without ChatEvent.Completed" }
