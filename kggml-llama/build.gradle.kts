@@ -13,9 +13,11 @@ kotlin {
         namespace = "com.donfuldauer.kggml.llama"
     }
     sourceSets {
-        // The vision tests of NativeLlamaEngineContract install the multimodal add-on (#450); the rest runs without it.
+        // The vision tests of NativeLlamaEngineContract install the multimodal add-on (#450), its reasoning tests the agent
+        // add-on (#407); the rest runs without them.
         commonTest.dependencies {
             implementation(project(":kggml-llama-multimodal"))
+            implementation(project(":kggml-llama-agent"))
         }
     }
 }

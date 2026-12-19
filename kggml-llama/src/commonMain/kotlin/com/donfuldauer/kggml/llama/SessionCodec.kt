@@ -165,6 +165,24 @@ internal object SessionCodec {
         return Session(fingerprint, cacheTypes, tokens, native, adapterDigest)
     }
 
+    /**
+     * [decode]s [data] for an engine with [fingerprint], [cacheTypes], the LoRA adapters of [adapterDigest] and a
+     * context of [contextLength] tokens ([LlamaEngine.restoreSession]).
+     *
+     * @throws InvalidInputException if [data] is malformed or was saved by an engine it cannot be restored into.
+     */
+    fun decodeFor(data: ByteArray, fingerprint: Fingerprint, cacheTypes: CacheTypes, adapterDigest: Long, contextLength: Int): Session {
+        val decoded = decode(data)
+        if (decoded.fingerprint != fingerprint) {
+            throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
+        }
+        decoded.requireCacheTypes(cacheTypes, adapterDigest)
+        if (decoded.tokens.size > contextLength) {
+            throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
+        }
+        return decoded
+    }
+
     private fun fail(reason: String): Nothing = throw InvalidInputException("Invalid LlamaEngine session data: $reason")
 
     /** Little-endian reader of a session container. */

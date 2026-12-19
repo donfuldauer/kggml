@@ -846,13 +846,14 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateIsJinja)(JNIEnv * env, jclass
  * template renders once).
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateApply)(JNIEnv * env, jclass, jlong handle, jintArray roles,
-                                                          jobjectArray contents, jint add_generation_prompt,
-                                                          jint enable_thinking, jbyteArray variables_utf8,
-                                                          jobjectArray out) {
+                                                          jobjectArray contents, jobjectArray reasonings,
+                                                          jint add_generation_prompt, jint enable_thinking,
+                                                          jbyteArray variables_utf8, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (roles == nullptr || contents == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const jsize n = env->GetArrayLength(contents);
         if (env->GetArrayLength(roles) != n) return KGGML_STATUS_INVALID_ARGUMENT;
+        if (reasonings == nullptr || env->GetArrayLength(reasonings) != n) return KGGML_STATUS_INVALID_ARGUMENT;
         std::vector<jint> role_values(static_cast<size_t>(n));
         if (n > 0) env->GetIntArrayRegion(roles, 0, n, role_values.data());
         std::vector<std::string> texts;
@@ -863,11 +864,21 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateApply)(JNIEnv * env, jclass, 
             texts.push_back(Utf8Bytes(env, element).value);
             env->DeleteLocalRef(element);
         }
+        // A null element is a message without reasoning (#407).
+        std::vector<Utf8Bytes> reasoning_texts;
+        reasoning_texts.reserve(static_cast<size_t>(n));
+        for (jsize i = 0; i < n; ++i) {
+            auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(reasonings, i));
+            reasoning_texts.emplace_back(env, element);
+            if (element != nullptr) env->DeleteLocalRef(element);
+        }
         std::vector<kggml_llama_chat_message> messages(static_cast<size_t>(n));
         for (size_t k = 0; k < messages.size(); ++k) {
             messages[k].role = role_values[k];
             messages[k].content = texts[k].data();
             messages[k].content_len = texts[k].size();
+            messages[k].reasoning = reasoning_texts[k].present ? reasoning_texts[k].value.data() : nullptr;
+            messages[k].reasoning_len = reasoning_texts[k].present ? reasoning_texts[k].value.size() : 0;
         }
         const Utf8Bytes variables(env, variables_utf8);
         auto * tmpl = from_handle<kggml_llama_chat_template>(handle);

@@ -22,7 +22,7 @@
 
 'mod:llama':
   - changed-files:
-      - any-glob-to-any-file: ['kggml-llama/**', 'kggml-llama-multimodal/**']
+      - any-glob-to-any-file: ['kggml-llama/**', 'kggml-llama-multimodal/**', 'kggml-llama-agent/**']
 
 'mod:diffusion':
   - changed-files:

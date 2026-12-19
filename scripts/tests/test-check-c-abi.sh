@@ -52,6 +52,9 @@ reset_build() {
   # kggml-llama-multimodal's add-on library (issue #450), built by llama's native project.
   lib native-llama kggml_llama_mtmd kggml_llama_mtmd_tokenize
   lib native-llama kggml_llama_mtmd_jni Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdFree
+  # kggml-llama-agent's add-on library (issue #407), built by llama's native project.
+  lib native-llama kggml_llama_agent kggml_llama_agent_templates_init
+  lib native-llama kggml_llama_agent_jni Java_com_donfuldauer_kggml_llama_agent_KggmlLlamaAgentJni_nativeTemplatesInit
   lib native-diffusion kggml_diffusion kggml_diffusion_generate
   lib native-diffusion kggml_diffusion_jni Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate
   lib native-upscaler kggml_upscaler kggml_upscaler_upscale
