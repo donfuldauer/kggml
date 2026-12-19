@@ -56,8 +56,10 @@ public interface SpeechToTextEngine : InferenceEngine {
      * [SpeechStreamOptions.partialIntervalMs]), [TranscriptionEvent.CommittedSegment] for text that will not change
      * (indices increase from 0, times are ms from the start of the stream), and [TranscriptionEvent.Completed] once
      * [audioFlow] completed and the last text was committed. A failure, [abortActiveTranscription] or [close] ends the
-     * flow with a terminal [TranscriptionEvent.Error]; the flow then completes normally. Exceptions thrown by
-     * [audioFlow] propagate to the collector unchanged, and cancelling the collector aborts a running decode.
+     * flow with a terminal [TranscriptionEvent.Error]; the flow then completes normally. An [InferenceException]
+     * thrown by [audioFlow] is reported the same way (a terminal [TranscriptionEvent.Error] carrying it); any other
+     * exception thrown by [audioFlow] propagates to the collector unchanged. Cancelling the collector aborts a running
+     * decode.
      *
      * @param audioFlow interleaved chunks; every chunk's size must be a multiple of [channels].
      * @param sampleRate input sample rate in Hz (at least `1000..384000` is accepted by every engine).

@@ -22,6 +22,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -163,6 +164,25 @@ class WhisperSpeechToTextEngineTest {
         }
         assertIs<TranscriptionEvent.CommittedSegment>(events.first())
         assertEquals(TranscriptionEvent.Completed(segmentCount = 1, audioDurationMs = 1_800), events.last())
+        view.close()
+    }
+
+    @Test
+    fun sourceFailuresFollowTheInterfaceContract() = runTest {
+        val view = openTestEngine(FakeWhisperBridge()).asSpeechToTextEngine()
+        // An InferenceException from the audio source ends the stream with a terminal Error carrying it.
+        val failure = InvalidInputException("capture failed")
+        val events = withContext(Dispatchers.Default) {
+            withTimeout(10.seconds) { view.transcribeStream(flow { throw failure }).toList() }
+        }
+        assertEquals(listOf<TranscriptionEvent>(TranscriptionEvent.Error(failure)), events)
+        // Any other exception from the source propagates to the collector unchanged.
+        val e = assertFailsWith<IllegalArgumentException> {
+            withContext(Dispatchers.Default) {
+                withTimeout(10.seconds) { view.transcribeStream(flow { throw IllegalArgumentException("mic gone") }).toList() }
+            }
+        }
+        assertEquals("mic gone", e.message)
         view.close()
     }
 
