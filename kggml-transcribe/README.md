@@ -19,7 +19,7 @@ dependencies {
 
 ```kotlin
 @OptIn(ExperimentalKggmlApi::class)
-suspend fun dictate(microphone: Flow<FloatArray>) {
+suspend fun dictate(microphone: Flow<FloatArray>) { // 16 kHz mono; pass the real rate / channels otherwise
     TranscribeEngine("/models/moonshine-streaming-tiny-Q8_0.gguf").use { engine ->
         engine.transcribeStream(microphone, sampleRate = 16_000, options = SpeechStreamOptions(vad = SpeechVadConfig()))
             .collect { event ->
@@ -44,7 +44,8 @@ suspend fun dictate(microphone: Flow<FloatArray>) {
   arrives as `CommittedSegment` events (never revised; a segment spans the audio fed since the previous one), the rest
   of the hypothesis as `PartialHypothesis` (at most every `SpeechStreamOptions.partialIntervalMs`), then `Completed`.
 - With `SpeechStreamOptions.vad`, the energy gate of `kggml-core-api` splits the audio into speech turns: each turn ends
-  the native stream (its remaining text is committed) and silence is never decoded. This bounds the decode cost, which
+  the native stream (its remaining text is committed) and the silence between turns is skipped (a turn keeps its
+  pre-roll and trailing silence). This bounds the decode cost, which
   grows with the length of a stream; without it the stream runs until the audio ends.
 - One Moonshine decode covers at most 81.92 s of audio (the model's position table, transcribe.cpp's `max_audio_ms`).
   `transcribe` rejects a longer recording with `InvalidInputException` (split it, or stream it with a VAD); a stream
@@ -92,6 +93,6 @@ simulator, macOS and Android devices.
 ## Manual verification
 
 Before a release (`docs/MANUAL_VERIFICATION.md`): on a real Android phone and an iPhone, transcribe live speech with
-`moonshine-streaming-tiny-Q8_0.gguf` through `kggml-audio`'s `MicrophoneCapture` (the showcase's speech screen with the
-Moonshine engine, or the snippet above): committed text appears while speaking, partial text follows the speech, a
+`moonshine-streaming-tiny-Q8_0.gguf` through `kggml-audio`'s `MicrophoneCapture` (the snippet above with
+`MicrophoneCapture.frames()` and its `format()`; the showcase's Moonshine engine is pending, the last part of #402): committed text appears while speaking, partial text follows the speech, a
 pause commits the turn, and stopping the collection ends the stream at once.

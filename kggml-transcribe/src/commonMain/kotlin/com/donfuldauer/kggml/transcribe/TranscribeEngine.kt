@@ -441,15 +441,28 @@ public class TranscribeEngine internal constructor(
         channels: Int,
         sampleRate: Int,
     ): Pair<FloatArray, Int> {
-        if (sampleRate == SpeechToTextEngine.SAMPLE_RATE && channels == 1) return samples to samples.size
-        val length = bridge.pcmResampledLength(frames.toLong(), sampleRate)
+        val direct = sampleRate == SpeechToTextEngine.SAMPLE_RATE && channels == 1
+        val length = if (direct) samples.size.toLong() else bridge.pcmResampledLength(frames.toLong(), sampleRate)
         if (length < 0 || length > Int.MAX_VALUE) {
             throw InvalidInputException("cannot resample $frames frames at $sampleRate Hz to 16 kHz")
         }
-        val out = FloatArray(length.toInt())
-        val converted = bridge.pcmConvert(samples, frames, channels, sampleRate, out)
-        bridge.checkPcm(converted.status, "kggml_pcm_convert")
-        return out to converted.value
+        // Checked before anything is allocated or converted: one decode covers at most MAX_DECODE_MS.
+        if (length > TranscribeStream.MAX_DECODE_SAMPLES) {
+            throw InvalidInputException(
+                "${frames.toLong() * MS_PER_SECOND / sampleRate} ms of audio is longer than one Moonshine decode " +
+                    "(${TranscribeStream.MAX_DECODE_MS} ms): split the recording, or stream it with a VAD",
+            )
+        }
+        return when {
+            direct -> samples to samples.size
+            frames == 0 -> FloatArray(0) to 0 // nothing to convert (an empty output buffer is no valid argument)
+            else -> {
+                val out = FloatArray(length.toInt())
+                val converted = bridge.pcmConvert(samples, frames, channels, sampleRate, out)
+                bridge.checkPcm(converted.status, "kggml_pcm_convert")
+                out to converted.value
+            }
+        }
     }
 
     /**

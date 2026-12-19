@@ -152,7 +152,7 @@ internal class FakeTranscribeBridge(
         check(context in live) { "run on dead context $context" }
         runs.add(count to language)
         if (aborted(context)) return TranscribeStatus.CANCELLED
-        if (count <= 0 || (0 until count).any { !samples[it].isFinite() }) {
+        if (count < 0 || (0 until count).any { !samples[it].isFinite() }) { // empty input is a valid run, as natively
             lastErrorText = "invalid samples"
             return TranscribeStatus.INVALID_ARGUMENT
         }

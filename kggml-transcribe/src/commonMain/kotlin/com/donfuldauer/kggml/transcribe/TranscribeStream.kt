@@ -156,7 +156,11 @@ internal class TranscribeStream(
     private suspend fun audio(samples: FloatArray, count: Int) {
         if (count == 0) return
         val gate = detector
-        if (gate == null) return buffer(samples, count)
+        if (gate == null) return buffer(samples, count) // native feeds reject non-finite samples themselves
+        // The energy gate would classify a non-finite frame as silence and never pass it to native code.
+        for (i in 0 until count) {
+            if (!samples[i].isFinite()) throw InvalidInputException("audio sample ${samples[i]} is not finite")
+        }
         gate.accept(samples, 0, count)
         processTurns()
     }
@@ -254,7 +258,11 @@ internal class TranscribeStream(
 
     private suspend fun feed(samples: FloatArray, offset: Int, count: Int) {
         val result = engine.abortable(bridge) { bridge.streamFeed(engine.context, samples, offset, count) }
-        if (result.status != TranscribeStatus.OK) streamActive = false // a failed feed ends the native stream
+        // A failed feed ends the native stream, except INVALID_ARGUMENT (rejected input), which leaves it active for
+        // release() to reset.
+        if (result.status != TranscribeStatus.OK && result.status != TranscribeStatus.INVALID_ARGUMENT) {
+            streamActive = false
+        }
         engine.throwOnFailure(bridge, result.status, "kggml_transcribe_stream_feed")
         streamFed += count
         if (result.changed) publish(final = false)
@@ -305,7 +313,7 @@ internal class TranscribeStream(
         }
     }
 
-    private companion object {
+    internal companion object {
         /** Smallest feed: 100 ms of 16 kHz audio (each feed costs a roughly fixed amount of work). */
         const val FEED_SAMPLES = 1_600
 

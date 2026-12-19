@@ -134,6 +134,31 @@ class TranscribeEngineTest {
     }
 
     @Test
+    fun emptyAudioNeedsNoConversion() = runTest {
+        val bridge = FakeTranscribeBridge(runText = { "" })
+        val engine = openTestEngine(bridge)
+        for ((rate, channels) in listOf(16_000 to 1, 48_000 to 1, 44_100 to 2)) {
+            val result = engine.transcribe(FloatArray(0), rate, channels)
+            assertEquals("", result.text)
+            assertEquals(0L, result.audioDurationMs)
+        }
+        engine.close()
+    }
+
+    @Test
+    fun audioLongerThanOneDecodeIsRejectedBeforeItIsConverted() = runTest {
+        val bridge = FakeTranscribeBridge()
+        val engine = openTestEngine(bridge)
+        // 90 s at 1 kHz: rejected from its resampled length, before a 16 kHz buffer is allocated.
+        val e = assertFailsWith<InvalidInputException> { engine.transcribe(FloatArray(90_000), sampleRate = 1_000) }
+        assertContains(e.message.orEmpty(), "81920")
+        assertFailsWith<InvalidInputException> { engine.transcribe(FloatArray(1_310_721)) }
+        assertTrue(bridge.runs.items.isEmpty())
+        assertEquals("hello world", engine.transcribe(FloatArray(1_310_720)).text, "exactly 81.92 s is one decode")
+        engine.close()
+    }
+
+    @Test
     fun malformedInputIsRejected() = runTest {
         val engine = openTestEngine(FakeTranscribeBridge())
         val audio = FakeTranscribeBridge.tone(0.5)

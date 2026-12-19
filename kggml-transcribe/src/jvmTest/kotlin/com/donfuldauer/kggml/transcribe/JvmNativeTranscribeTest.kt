@@ -40,6 +40,9 @@ class JvmNativeTranscribeTest : NativeTranscribeContract() {
         val present = System.getProperty("kggml.transcribe.native.path") != null
         if (requireNative) assertTrue(present, "-Pkggml.requireNative=true but the transcribe host build was not found")
         assumeTrue(present, "native transcribe host build not found; run kggml-transcribe/native/scripts/build-host.sh")
+        // The JNI-only tests call KggmlTranscribeJni directly: load the libraries as the bridge would, so each test
+        // also runs alone in a fresh JVM.
+        jvmTranscribeLoader.load()
     }
 
     private fun requireHooks() {

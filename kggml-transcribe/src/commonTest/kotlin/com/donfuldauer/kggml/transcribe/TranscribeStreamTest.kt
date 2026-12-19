@@ -190,6 +190,42 @@ class TranscribeStreamTest {
     }
 
     @Test
+    fun nonFiniteSamplesAreAnInputErrorWithTheVadToo() = runTest {
+        val bridge = FakeTranscribeBridge()
+        val engine = openTestEngine(bridge)
+        for (vad in listOf(SpeechVadConfig(), null)) {
+            // A model that does not stream always uses the gate; this one streams, so null means no gate.
+            val events = engine.transcribeStream(
+                flow { emit(FloatArray(4_000) { Float.NaN }) },
+                options = SpeechStreamOptions(vad = vad),
+            ).toList()
+            assertIs<InvalidInputException>(assertIs<TranscriptionEvent.Error>(events.last()).exception, "vad=$vad")
+        }
+        val gated = openTestEngine(FakeTranscribeBridge(streaming = false))
+        val events = gated.transcribeStream(flow { emit(FloatArray(4_000) { Float.NaN }) }).toList()
+        assertIs<InvalidInputException>(assertIs<TranscriptionEvent.Error>(events.last()).exception)
+        gated.close()
+        engine.close()
+    }
+
+    @Test
+    fun aRejectedFeedStillResetsTheNativeStream() = runTest {
+        val bridge = FakeTranscribeBridge()
+        val engine = openTestEngine(bridge)
+        val events = engine.transcribeStream(
+            flow {
+                emit(FakeTranscribeBridge.tone(0.5))
+                emit(FloatArray(1_600) { Float.NaN })
+            },
+        ).toList()
+        assertIs<InvalidInputException>(assertIs<TranscriptionEvent.Error>(events.last()).exception)
+        assertEquals(1, bridge.begins.items.size)
+        assertTrue(bridge.resets.items.isNotEmpty(), "the stream the rejected feed left active is reset")
+        assertTrue(!bridge.streamActive(engine.context))
+        engine.close()
+    }
+
+    @Test
     fun malformedChunksEndTheStreamWithAnError() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)
