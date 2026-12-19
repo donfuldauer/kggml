@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.transcribe
 
 import cnames.structs.kggml_pcm_resampler
 import cnames.structs.kggml_transcribe_context
+import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_last_error
 import com.donfuldauer.kggml.transcribe.cinterop.KGGML_PCM_F32
 import com.donfuldauer.kggml.transcribe.cinterop.KGGML_RESAMPLE_SINC
 import com.donfuldauer.kggml.transcribe.cinterop.KGGML_TRANSCRIBE_SAMPLE_RATE
@@ -12,7 +13,6 @@ import com.donfuldauer.kggml.transcribe.cinterop.kggml_pcm_resampler_flush
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_pcm_resampler_free
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_pcm_resampler_max_output
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_pcm_resampler_process
-import com.donfuldauer.kggml.transcribe.cinterop.kggml_runtime_last_error
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_abort_requested
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_backend_name
 import com.donfuldauer.kggml.transcribe.cinterop.kggml_transcribe_clear_abort
@@ -88,6 +88,8 @@ internal object AppleTranscribeBridge : NativeTranscribeBridge {
 
     override fun lastError(): String = kggml_transcribe_last_error()?.toKString().orEmpty()
 
+    // kggml_runtime_last_error() is declared in kggml_runtime.h, whose bindings live in :kggml-runtime's cinterop klib
+    // (cinterop does not regenerate a dependency's declarations; kggml_pcm.h is not in that klib, so it is bound here).
     override fun runtimeLastError(): String = kggml_runtime_last_error()?.toKString().orEmpty()
 
     override fun init(params: RawContextParams): RawHandleResult = memScoped {
