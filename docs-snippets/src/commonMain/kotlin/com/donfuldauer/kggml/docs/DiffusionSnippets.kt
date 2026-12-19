@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
 import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
+import com.donfuldauer.kggml.diffusion.DiffusionLora
 
 // README.md snippets for :kggml-diffusion. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -44,4 +45,21 @@ internal fun diffusionImageToImage(modelPath: String) {
             )
         }
     // snippet:end diffusion-img2img
+}
+
+internal fun diffusionLora(modelPath: String) {
+    // snippet:start diffusion-lora
+    // LoRA adapters are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun stylized(loraPath: String): DiffusionImage =
+        DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+            engine.generateImage(
+                DiffusionGenerationParams(
+                    prompt = "a lighthouse on a cliff, watercolor",
+                    // A LoRA made for the model's family (SD 1.5, SDXL, ...); weight 0 leaves the model unchanged.
+                    loras = listOf(DiffusionLora(loraPath, weight = 0.8f)),
+                ),
+            )
+        }
+    // snippet:end diffusion-lora
 }

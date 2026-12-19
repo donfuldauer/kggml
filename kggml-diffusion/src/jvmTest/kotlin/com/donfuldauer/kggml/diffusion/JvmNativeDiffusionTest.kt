@@ -341,7 +341,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     2,
                 ),
-                FloatArray(3), -1L, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(3), -1L, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
             ),
         )
         assertEquals(
@@ -351,7 +351,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     KggmlDiffusionJni.GENERATE_INT_COUNT,
                 ),
-                FloatArray(3), -1L, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(3), -1L, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
             ),
             "NULL context",
         )
@@ -435,6 +435,45 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             // Dimensions that do not describe the array are refused by the JNI layer itself.
             val lying = real.generate(ctx, p.toRaw().copy(initImage = RawImageInput(16, 8, 3, ByteArray(5))), null)
             assertEquals(DiffusionStatus.INVALID_ARGUMENT, lying.status)
+        }
+    }
+
+    @Test
+    fun loraArgumentErrorsComeFromTheRealNativeGenerate() = nativeTest {
+        requireHooks()
+        val real = createPlatformDiffusionBridge()
+        val raw = DiffusionGenerationParams(prompt = "x", width = 16, height = 8, sampleSteps = 2).toRaw()
+        val dir = java.nio.file.Files.createTempDirectory("kggml-lora")
+        try {
+            val missing = dir.resolve("missing.safetensors").toString()
+            val empty = dir.resolve("empty.safetensors").also { java.nio.file.Files.write(it, ByteArray(0)) }.toString()
+            val present = dir.resolve("style.safetensors").also { java.nio.file.Files.write(it, ByteArray(64)) }.toString()
+            withStub { ctx ->
+                fun generate(vararg loras: RawLora): Pair<Int, String> {
+                    val result = real.generate(ctx, raw.copy(loras = loras.toList()), null)
+                    return result.status to real.lastError()
+                }
+                val (missingStatus, missingMessage) = generate(RawLora(missing, 1f))
+                assertEquals(DiffusionStatus.INVALID_ARGUMENT, missingStatus)
+                assertTrue("does not exist" in missingMessage && missing in missingMessage, missingMessage)
+                assertIs<InvalidInputException>(real.nativeError(missingStatus, "kggml_diffusion_generate"))
+                assertTrue("is empty" in generate(RawLora(empty, 1f)).second)
+                assertTrue("is not a regular file" in generate(RawLora(dir.toString(), 1f)).second)
+                assertTrue("must be finite" in generate(RawLora(present, Float.NaN)).second)
+                assertTrue("more than once" in generate(RawLora(present, 1f), RawLora(present, 0.5f)).second)
+                // Well-formed: the stub has no model, which is the next check (the file's contents are checked against it).
+                assertTrue("context has no model" in generate(RawLora(present, 0.7f)).second)
+            }
+            // Path and weight arrays of different lengths are refused by the JNI layer itself.
+            withStub { ctx ->
+                val status = KggmlDiffusionJni.nativeGenerate(
+                    ctx, "x".encodeToByteArray(), null, IntArray(13), floatArrayOf(7f, 0f, 0f), -1L, null, null,
+                    arrayOf(present.encodeToByteArray()), FloatArray(2), null, IntArray(3), arrayOfNulls(1),
+                )
+                assertEquals(DiffusionStatus.INVALID_ARGUMENT, status)
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
         }
     }
 

@@ -396,6 +396,9 @@ when it has been run; a failed check becomes a new issue.
   ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
 - [ ] [#291] img2img + inpainting with SD-Turbo on desktop CPU, Android (Vulkan) and iPhone (Metal) —
   [`kggml-diffusion/README.md` ("Manual check: image to image and inpainting")](../kggml-diffusion/README.md#manual-check-image-to-image-and-inpainting-291)
+- [ ] [#411] LoRA adapters with a real SD 1.5 model and LoRA (weight 0 identical to no LoRA, weight 1 shows the style,
+  MERGE / RUNTIME, an SDXL LoRA fails typed, the showcase's LoRA field) on desktop, Android and iPhone —
+  [`kggml-diffusion/README.md` ("Manual check: LoRA adapters")](../kggml-diffusion/README.md#manual-check-lora-adapters-411)
 - [ ] [#292] ESRGAN x4 upscale of a 512 x 512 image with RealESRGAN_x4plus_anime_6B on desktop CPU, Android (Vulkan)
   and iPhone (Metal), incl. cancel mid-tiles —
   [`kggml-upscaler/README.md` ("Manual verification")](../kggml-upscaler/README.md#manual-verification)

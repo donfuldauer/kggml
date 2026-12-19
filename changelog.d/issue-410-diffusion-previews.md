@@ -7,3 +7,4 @@
 ### Upgrading
 
 - `DiffusionEvent` has a new subclass, `DiffusionEvent.Preview` (#410): a `when` over `DiffusionEvent` without an `else` branch needs a `Preview` branch (with `@OptIn(ExperimentalKggmlApi::class)`) to compile. It is only emitted when `DiffusionGenerationParams.preview` is set.
+- The full constructors and `copy` of `DiffusionEngineOptions` and `DiffusionGenerationParams` gained `previewTaesdOnly` / `preview` after `loraApplyMode` / `loras` (#410): source with named arguments is unaffected; code compiled against a 0.6.0 snapshot that passed `loraApplyMode` or `loras` must be recompiled.

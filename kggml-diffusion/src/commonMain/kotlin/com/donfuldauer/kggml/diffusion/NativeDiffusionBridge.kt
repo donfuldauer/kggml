@@ -104,6 +104,8 @@ internal data class RawContextParams(
     val keepVaeOnCpu: Boolean,
     val vaeDecodeOnly: Boolean,
     val weightType: Int,
+    /** `lora_apply_mode` (#411, `KGGML_DIFFUSION_LORA_APPLY_*`). */
+    val loraApplyMode: Int = 0,
     /** `tae_preview_only` (#410): the TAESD only decodes previews, the final image keeps the VAE. */
     val taePreviewOnly: Boolean = false,
 ) {
@@ -150,6 +152,8 @@ internal data class RawGenerateParams(
     val mask: RawImageInput? = null,
     /** `strength`, only read with [initImage]. */
     val strength: Float = DiffusionImageToImageParams.DEFAULT_STRENGTH,
+    /** `loras` / `lora_count` (#411), empty = none. */
+    val loras: List<RawLora> = emptyList(),
     /** `preview_mode` (#410, `KGGML_DIFFUSION_PREVIEW_*`), [PREVIEW_NONE] = no previews. */
     val previewMode: Int = PREVIEW_NONE,
     /** `preview_interval`: a preview every this many denoising steps. */
@@ -162,6 +166,9 @@ internal data class RawGenerateParams(
         const val PREVIEW_NONE: Int = 0
     }
 }
+
+/** A `kggml_diffusion_lora` (#411). */
+internal data class RawLora(val path: String, val weight: Float)
 
 /**
  * A `kggml_diffusion_image_view`: [pixels] is the caller's [DiffusionImage.pixels] **instance**, never a copy (rule 4).

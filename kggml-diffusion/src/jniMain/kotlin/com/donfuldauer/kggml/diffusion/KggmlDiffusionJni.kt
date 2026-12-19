@@ -18,9 +18,9 @@ internal object KggmlDiffusionJni {
 
     /**
      * backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu, keep_clip_on_cpu, keep_vae_on_cpu,
-     * vae_decode_only, weight_type, tae_preview_only.
+     * vae_decode_only, weight_type, lora_apply_mode, tae_preview_only.
      */
-    const val CONTEXT_PARAM_COUNT: Int = 11
+    const val CONTEXT_PARAM_COUNT: Int = 12
 
     /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple, vae_encoder. */
     const val CONTEXT_INFO_COUNT: Int = 7
@@ -63,7 +63,8 @@ internal object KggmlDiffusionJni {
 
     /**
      * txt2img, or image-to-image with [initPixels] (+ inpainting with [maskPixels]); their dimensions travel in [ints].
-     * The native side copies them before the call (nothing is pinned during inference). [listener] (may be null) is
+     * The native side copies them before the call (nothing is pinned during inference). [loraPaths] (UTF-8) and
+     * [loraWeights] are the request's LoRAs (#411), both null or of the same length. [listener] (may be null) is
      * called back on this thread for every progress point and every requested live preview (#410). On OK [outDims]
      * holds width, height, channels and `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before
      * returning.
@@ -77,6 +78,8 @@ internal object KggmlDiffusionJni {
         seed: Long,
         initPixels: ByteArray?,
         maskPixels: ByteArray?,
+        loraPaths: Array<ByteArray>?,
+        loraWeights: FloatArray?,
         listener: DiffusionProgressListener?,
         outDims: IntArray,
         outPixels: Array<ByteArray?>,

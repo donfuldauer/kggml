@@ -18,6 +18,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_lora.hpp"
 #include "sd_phase.hpp"
 #include "sd_preview.hpp"
 #include "sd_spatial.hpp"
@@ -41,11 +42,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -308,8 +311,8 @@ void emit_ggml_log(enum ggml_log_level level, const char * text) {
 /// is ignored, so nothing is ever thrown there.
 void progress_dispatch(int step, int steps, float time, void * /*data*/) {
     Generation * g = t_generation;
-    if (g == nullptr) {
-        return;
+    if (g == nullptr || t_sd_phase == kSdPhaseLoadingLoras) {
+        return; // no generation, or the model loader inside apply_loras() (#411): ignored, never thrown from
     }
     if (t_in_preview) {
         // The tiles of a preview's own VAE decode (#410) are not progress of the generation; an abort still stops it.
@@ -467,6 +470,7 @@ kggml_diffusion_context_params default_context_params() {
     p.keep_vae_on_cpu = 0;
     p.vae_decode_only = 1;
     p.weight_type = -1;
+    p.lora_apply_mode = KGGML_DIFFUSION_LORA_APPLY_AUTO;
     p.tae_preview_only = 0;
     return p;
 }
@@ -488,6 +492,8 @@ kggml_diffusion_generate_params default_generate_params() {
     p.init_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
     p.mask_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
     p.strength = 0.75f; // = sd_img_gen_params_init()
+    p.loras = nullptr;
+    p.lora_count = 0;
     p.preview_mode = KGGML_DIFFUSION_PREVIEW_NONE;
     p.preview_interval = 1;
     p.preview_noisy = 0;
@@ -591,7 +597,20 @@ kggml_status validate_context_params(const kggml_diffusion_context_params & p) {
                      std::to_string(static_cast<int>(SD_TYPE_COUNT)) + ")")
                         .c_str());
     }
+    if (p.lora_apply_mode < KGGML_DIFFUSION_LORA_APPLY_AUTO || p.lora_apply_mode > KGGML_DIFFUSION_LORA_APPLY_RUNTIME) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("unknown lora_apply_mode " + std::to_string(p.lora_apply_mode)).c_str());
+    }
     return KGGML_STATUS_OK;
+}
+
+/// stable-diffusion.cpp's lora_apply_mode_t for KGGML_DIFFUSION_LORA_APPLY_* (validated).
+lora_apply_mode_t to_sd_lora_apply_mode(int32_t mode) noexcept {
+    switch (mode) {
+        case KGGML_DIFFUSION_LORA_APPLY_MERGE: return LORA_APPLY_IMMEDIATELY;
+        case KGGML_DIFFUSION_LORA_APPLY_RUNTIME: return LORA_APPLY_AT_RUNTIME;
+        default: return LORA_APPLY_AUTO;
+    }
 }
 
 /// Distinguishes a missing / unreadable / empty file from a corrupt one (stable-diffusion.cpp reports all as NULL).
@@ -863,6 +882,126 @@ kggml_status validate_size_for_model(const kggml_diffusion_context & context,
     return KGGML_STATUS_OK;
 }
 
+/// Identity of a LoRA file a context already checked (#411): path, size and modification time, so a file replaced in
+/// place is checked again.
+std::string lora_file_key(const std::string & path, uint64_t size, const std::filesystem::file_time_type & mtime) {
+    return path + '\n' + std::to_string(size) + '\n' +
+           std::to_string(static_cast<long long>(mtime.time_since_epoch().count())); // libc++: __int128 ticks
+}
+
+/// Checks the LoRA entries of a request without reading them (#411): count, paths (set, distinct, an existing,
+/// readable, non-empty regular file under the size cap) and finite weights. Fills `keys` with each file's
+/// lora_file_key().
+kggml_status validate_loras(const kggml_diffusion_generate_params & p, std::vector<std::string> & keys) {
+    keys.clear();
+    if (p.lora_count == 0) {
+        return KGGML_STATUS_OK;
+    }
+    if (p.loras == nullptr) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "loras is NULL but lora_count is not 0");
+    }
+    if (p.lora_count > KGGML_DIFFUSION_MAX_LORAS) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("at most " + std::to_string(KGGML_DIFFUSION_MAX_LORAS) +
+                                                    " LoRAs per generation, got " + std::to_string(p.lora_count))
+                                                       .c_str());
+    }
+    std::unordered_set<std::string> seen;
+    for (uint32_t i = 0; i < p.lora_count; ++i) {
+        const kggml_diffusion_lora & lora = p.loras[i];
+        if (!is_set(lora.path)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("loras[" + std::to_string(i) + "].path is empty").c_str());
+        }
+        const std::string path = lora.path;
+        if (!std::isfinite(lora.weight)) {
+            return fail(
+                KGGML_STATUS_INVALID_ARGUMENT,
+                ("the weight of LoRA '" + path + "' must be finite, got " + std::to_string(lora.weight)).c_str());
+        }
+        if (!seen.insert(path).second) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("LoRA '" + path + "' is given more than once").c_str());
+        }
+        const std::filesystem::path fs_path(path);
+        std::error_code ec;
+        const auto status = std::filesystem::status(fs_path, ec);
+        if (ec || !std::filesystem::exists(status)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("LoRA file '" + path + "' does not exist").c_str());
+        }
+        if (!std::filesystem::is_regular_file(status)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("LoRA '" + path + "' is not a regular file").c_str());
+        }
+        const uint64_t size = std::filesystem::file_size(fs_path, ec);
+        if (ec) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("cannot read the size of LoRA file '" + path + "': " + ec.message()).c_str());
+        }
+        if (size == 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("LoRA file '" + path + "' is empty").c_str());
+        }
+        if (size > KGGML_DIFFUSION_MAX_LORA_FILE_BYTES) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("LoRA file '" + path + "' is " + std::to_string(size) + " bytes, more than the " +
+                         std::to_string(KGGML_DIFFUSION_MAX_LORA_FILE_BYTES) + "-byte limit")
+                            .c_str());
+        }
+        std::FILE * f = std::fopen(path.c_str(), "rb");
+        if (f == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("cannot open LoRA file '" + path + "'").c_str());
+        }
+        static_cast<void>(std::fclose(f)); // read-only probe: a failing fclose() cannot lose data
+        const auto mtime = std::filesystem::last_write_time(fs_path, ec);
+        keys.push_back(lora_file_key(path, size, ec ? std::filesystem::file_time_type{} : mtime));
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// lora_file_key() of the file at `path` now, "" when it is gone or cannot be read.
+std::string current_lora_file_key(const std::string & path) {
+    const std::filesystem::path fs_path(path);
+    std::error_code ec;
+    const uint64_t size = std::filesystem::file_size(fs_path, ec);
+    if (ec) return {};
+    const auto mtime = std::filesystem::last_write_time(fs_path, ec);
+    if (ec) return {};
+    return lora_file_key(path, size, mtime);
+}
+
+/// Checks each LoRA of `p` against `context`'s model (kggml_sd_check_lora()) unless this context already checked that
+/// file (`keys`, from validate_loras()), before any weight is touched (#411). In MERGE mode stable-diffusion.cpp
+/// un-merges a LoRA an earlier generation merged by loading its file again: a merged file that changed or disappeared
+/// since cannot be taken out of the weights, so that is refused instead of corrupting them.
+kggml_status check_loras_against_model(kggml_diffusion_context & context, const kggml_diffusion_generate_params & p,
+                                       const std::vector<std::string> & keys) {
+    for (const auto & [path, weight] : kggml_sd_merged_loras(context.sd)) {
+        const auto used = context.lora_keys.find(path);
+        if (used == context.lora_keys.end() || current_lora_file_key(path) != used->second) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("LoRA '" + path + "' was merged into the model's weights by an earlier generation " +
+                         "(lora_apply_mode MERGE) and has been changed or deleted since, so it cannot be taken out " +
+                         "of them again; restore the file or load the model again")
+                            .c_str());
+        }
+    }
+    for (uint32_t i = 0; i < p.lora_count; ++i) {
+        const std::string & key = keys[i];
+        if (context.checked_loras.count(key) != 0) {
+            continue;
+        }
+        try {
+            kggml_sd_check_lora(context.sd, p.loras[i].path);
+        } catch (const LoraMismatch & e) {
+            return fail_with_sd_log(KGGML_STATUS_INVALID_ARGUMENT, e.what());
+        } catch (const nlohmann::json::exception & e) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("LoRA '" + std::string(p.loras[i].path) + "' could not be parsed: " + e.what()).c_str());
+        }
+        context.checked_loras.insert(key);
+    }
+    for (uint32_t i = 0; i < p.lora_count; ++i) {
+        context.lora_keys[p.loras[i].path] = keys[i];
+    }
+    return KGGML_STATUS_OK;
+}
+
 kggml_status check_context(const kggml_diffusion_context * context) noexcept {
     if (context == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "context is NULL");
@@ -943,6 +1082,9 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
         return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
                                              "/" + std::to_string(g.last_total))
                                                 .c_str());
+    } catch (const LoraMismatch & e) {
+        // #411: a LoRA delta that does not fit its weight (kggml_sd_check_lora() rejects such files first).
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
     } catch (const tensor_alloc::AllocationError & e) {
         // #276: a buffer the backend refused mid-generation (cache, control, offloaded weights). The unwind may have
         // left the runners' state inconsistent, so the context is retired.
@@ -998,6 +1140,69 @@ std::mutex & create_mutex() {
 }
 
 } // namespace
+
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+/// The fake model of kggml_diffusion_test_check_lora() / _merge_lora() (#411): two deterministic F32 weights in a CPU
+/// backend buffer, under stable-diffusion.cpp's internal names.
+struct FakeLoraModel {
+    ggml_context * ctx = nullptr;
+    ggml_backend_t backend = nullptr;
+    ggml_backend_buffer_t buffer = nullptr;
+    ggml_tensor * linear = nullptr;
+    std::map<std::string, ggml_tensor *> tensors;
+
+    FakeLoraModel()
+        : ctx(new_metadata_context()), backend(ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr)) {
+        if (ctx == nullptr || backend == nullptr) {
+            release();
+            throw std::runtime_error("cannot create the fake LoRA model");
+        }
+        linear = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 8);
+        ggml_set_name(linear, "model.diffusion_model.kggml_test.linear.weight");
+        ggml_tensor * square = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 16);
+        ggml_set_name(square, "model.diffusion_model.kggml_test.square.weight");
+        buffer = ggml_backend_alloc_ctx_tensors(ctx, backend);
+        if (buffer == nullptr) {
+            release();
+            throw std::runtime_error("cannot allocate the fake LoRA model");
+        }
+        for (ggml_tensor * t : {linear, square}) {
+            std::vector<float> values(static_cast<size_t>(ggml_nelements(t)));
+            uint32_t s = 0x2545F491u;
+            for (float & v : values) {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                v = static_cast<float>(s & 0xFFFFu) / 65535.0f - 0.5f;
+            }
+            ggml_backend_tensor_set(t, values.data(), 0, values.size() * sizeof(float));
+            tensors[ggml_get_name(t)] = t;
+        }
+    }
+    ~FakeLoraModel() { release(); }
+    FakeLoraModel(const FakeLoraModel &) = delete;
+    FakeLoraModel & operator=(const FakeLoraModel &) = delete;
+    FakeLoraModel(FakeLoraModel &&) = delete;
+    FakeLoraModel & operator=(FakeLoraModel &&) = delete;
+
+private:
+    static ggml_context * new_metadata_context() {
+        ggml_init_params params{};
+        params.mem_size = ggml_tensor_overhead() * 4;
+        params.no_alloc = true;
+        return ggml_init(params);
+    }
+
+    void release() noexcept {
+        if (buffer != nullptr) ggml_backend_buffer_free(buffer);
+        if (backend != nullptr) ggml_backend_free(backend);
+        if (ctx != nullptr) ggml_free(ctx);
+        buffer = nullptr;
+        backend = nullptr;
+        ctx = nullptr;
+    }
+};
+#endif
 } // namespace kggml::diffusion
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1270,6 +1475,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         sp.offload_params_to_cpu = resolved.uses_gpu && p.offload_params_to_cpu != 0;
         sp.keep_clip_on_cpu = p.keep_clip_on_cpu != 0;
         sp.keep_vae_on_cpu = p.keep_vae_on_cpu != 0;
+        sp.lora_apply_mode = d::to_sd_lora_apply_mode(p.lora_apply_mode);
         sp.tae_preview_only = context->has_taesd && p.tae_preview_only != 0; // #410
         sp.backend = context->backend_spec.c_str();
         sp.params_backend = nullptr; // weights live on the runtime backend (or the CPU with offload_params_to_cpu)
@@ -1414,8 +1620,11 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (const auto s = d::validate_generate_params(p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_size_for_model(*context, p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_image_to_image(*context, p); s != KGGML_STATUS_OK) return s;
+        std::vector<std::string> lora_keys;
+        if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
+        if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
 
         sd_img_gen_params_t gp;
         sd_img_gen_params_init(&gp);
@@ -1433,6 +1642,14 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
             p.sample_method < 0 ? SAMPLE_METHOD_COUNT : static_cast<sample_method_t>(p.sample_method);
         gp.sample_params.scheduler = p.scheduler < 0 ? SCHEDULER_COUNT : static_cast<scheduler_t>(p.scheduler);
         gp.vae_tiling_params.enabled = p.vae_tiling != 0;
+        std::vector<sd_lora_t> loras(p.lora_count);
+        for (uint32_t i = 0; i < p.lora_count; ++i) {
+            loras[i].is_high_noise = false;
+            loras[i].multiplier = p.loras[i].weight;
+            loras[i].path = p.loras[i].path;
+        }
+        gp.loras = loras.empty() ? nullptr : loras.data();
+        gp.lora_count = p.lora_count;
         if (p.init_image.data != nullptr) {
             gp.init_image = d::to_sd_image(p.init_image);
             gp.strength = p.strength;
@@ -1644,6 +1861,33 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_c
     std::lock_guard<std::mutex> lock(d::g_tap_mutex);
     d::g_tap_next = callback;
     d::g_tap_next_user_data = user_data;
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_check_lora(const char * lora_path) {
+    return guarded(__func__, [&] {
+        kggml::diffusion::FakeLoraModel model;
+        try {
+            kggml_sd_check_lora_tensors(model.tensors, kggml::diffusion::kSdVersionUnknown, 2, lora_path);
+        } catch (const kggml::diffusion::LoraMismatch & e) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
+        }
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_lora(const char * lora_path, float multiplier, float * out,
+                                                                 size_t n_floats) {
+    return guarded(__func__, [&] {
+        if (out == nullptr || n_floats != KGGML_DIFFUSION_TEST_LORA_LINEAR_FLOATS) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "out must hold KGGML_DIFFUSION_TEST_LORA_LINEAR_FLOATS floats");
+        }
+        kggml::diffusion::FakeLoraModel model;
+        if (lora_path != nullptr) {
+            kggml_sd_merge_lora_tensors(model.tensors, kggml::diffusion::kSdVersionUnknown, 2, lora_path, multiplier);
+        }
+        ggml_backend_tensor_get(model.linear, out, 0, n_floats * sizeof(float));
+        return KGGML_STATUS_OK;
+    });
 }
 
 #endif // KGGML_DIFFUSION_TEST_HOOKS

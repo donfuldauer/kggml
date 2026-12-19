@@ -14,7 +14,14 @@ foreach(_var KGGML_SD_SRC_DIR KGGML_SD_PATCH_SCRIPT KGGML_SD_WORK_DIR)
 endforeach()
 
 file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
-set(_files conditioner.hpp stable-diffusion.cpp diffusion_model.hpp hidream_o1.hpp)
+set(_files
+    conditioner.hpp
+    stable-diffusion.cpp
+    diffusion_model.hpp
+    hidream_o1.hpp
+    lora.hpp
+    pmid.hpp
+)
 
 # The pinned sources patch cleanly and gain the accessor.
 execute_process(
@@ -35,6 +42,7 @@ foreach(
     "sd_phase.hpp"
     "encode_to_vae_latents(const sd::Tensor<float>& x) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_ENCODE);"
     "bool decode_video = false) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);"
+    "sd_lora_check.inl"
     "sd_preview.hpp"
     "return SamplePreviewContext{kggml_sd_preview_callback(), nullptr, kggml_sd_preview_mode()};"
     "if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {"
@@ -146,5 +154,52 @@ foreach(
     endif()
 endforeach()
 
+
+# #411: the patched lora.hpp throws instead of asserting on a delta of the wrong size, and pmid.hpp is copied next to it.
+file(READ "${KGGML_SD_WORK_DIR}/ok/lora.hpp" _patched_lora)
+foreach(_needle "sd_lora.hpp" "throw kggml::diffusion::LoraMismatch(")
+    string(FIND "${_patched_lora}" "${_needle}" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "the patched lora.hpp lacks `${_needle}`")
+    endif()
+endforeach()
+string(FIND "${_patched_lora}" "GGML_ASSERT(ggml_nelements(diff) == ggml_nelements(model_tensor));" _position)
+if(NOT _position EQUAL -1)
+    message(FATAL_ERROR "the patched lora.hpp still asserts on the delta size")
+endif()
+if(NOT EXISTS "${KGGML_SD_WORK_DIR}/ok/pmid.hpp")
+    message(FATAL_ERROR "pmid.hpp was not copied next to the patched lora.hpp")
+endif()
+
+# #411: a copy whose lora.hpp lacks the delta size assert makes the patch fail, naming #411.
+set(_src "${KGGML_SD_WORK_DIR}/src-lora")
+file(MAKE_DIRECTORY "${_src}")
+foreach(_file IN LISTS _files)
+    file(READ "${KGGML_SD_SRC_DIR}/${_file}" _content)
+    if(_file STREQUAL "lora.hpp")
+        string(
+            REPLACE "GGML_ASSERT(ggml_nelements(diff) == ggml_nelements(model_tensor));"
+            "kggml_renamed_by_test();"
+            _content
+            "${_content}"
+        )
+    endif()
+    file(WRITE "${_src}/${_file}" "${_content}")
+endforeach()
+execute_process(
+    COMMAND
+        "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${_src}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/out-lora" -P
+        "${KGGML_SD_PATCH_SCRIPT}"
+    RESULT_VARIABLE _result
+    ERROR_VARIABLE _error
+)
+if(_result EQUAL 0)
+    message(FATAL_ERROR "patching succeeded although lora.hpp lacks the delta size assert")
+endif()
+string(FIND "${_error}" "(#411" _position)
+if(_position EQUAL -1)
+    message(FATAL_ERROR "patching without the lora.hpp assert failed for another reason: ${_error}")
+endif()
+
 file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
-message(STATUS "kggml-sd-patch.cmake (#304, #291, #410): OK")
+message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411): OK")

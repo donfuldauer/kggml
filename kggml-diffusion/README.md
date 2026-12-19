@@ -111,6 +111,51 @@ suspend fun refine(modelPath: String, photo: DiffusionImage, mask: DiffusionImag
   images, PhotoMaker, hires fix and encoded (PNG / JPEG) input. Decode pictures with the platform's image APIs into a
   `DiffusionImage` first.
 
+## LoRA adapters
+
+`DiffusionEngine` applies LoRA files (styles, characters, concepts, and speed-ups such as LCM-LoRA, Hyper-SD and
+Lightning) to a generation (#411, `@ExperimentalKggmlApi`):
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun stylized(engine: DiffusionEngine, loraPath: String): DiffusionImage {
+    val params = DiffusionGenerationParams(
+        prompt = "a lighthouse at sunset, watercolor",
+        loras = listOf(DiffusionLora(loraPath, weight = 0.8f)),
+    )
+    return engine.generateImage(params)
+}
+```
+
+- **Files.** `.safetensors`, `.ckpt` or GGUF LoRAs in the kohya, diffusers or ComfyUI layouts stable-diffusion.cpp
+  converts on load, made for the loaded model's family (an SD 1.5 LoRA for SD 1.x models, an SDXL LoRA for SDXL, and
+  so on). At most `DiffusionGenerationParams.MAX_LORAS` (16) per generation, each path once, each file at most
+  `DiffusionLora.MAX_FILE_BYTES` (8 GiB).
+- **Weight.** `DiffusionLora.weight` scales the LoRA's change to the weights: `1` is the strength it was trained at, `0`
+  leaves the model unchanged, negative values push away from it. It must be finite.
+- **Checked before generating.** A path that does not exist, is not a regular file, is empty or too large throws
+  `InvalidInputException` naming it. Before the first generation that uses a file, Kggml also checks it against the
+  loaded model: a file stable-diffusion.cpp cannot read, a LoRA whose tensors match none of the model's weights (a LoRA
+  for another architecture) or one whose shapes do not fit them throws `InvalidInputException` instead of being
+  silently ignored, and where stable-diffusion.cpp would otherwise abort the process. The check reads the file once
+  per engine (cached by path, size and modification time).
+- **Apply modes.** `DiffusionEngineOptions(loraApplyMode = ...)` chooses how LoRAs are applied, once per engine:
+
+  | Mode | What it does | Memory | Time |
+  | --- | --- | --- | --- |
+  | `AUTO` (default) | stable-diffusion.cpp picks: `RUNTIME` for quantized weights, `MERGE` otherwise. | as the mode picked | as the mode picked |
+  | `MERGE` | Adds the scaled LoRA into the model's weights before sampling. | The LoRA file's tensors while merging, then nothing extra. | Each change of the LoRA set (another file or weight, or none) re-merges: it first un-merges the previous set (reading those files again), then merges the new one. A generation with the same set as the last one costs nothing extra. |
+  | `RUNTIME` | Keeps the LoRA's tensors next to the model and adds their product in every layer during sampling; the weights never change. | The LoRA's tensors stay resident while it is in use (about the LoRA file's size). | Extra compute in every denoising step, no re-merge when the set changes. Works with quantized weights. |
+
+  With `MERGE`, do not change or delete a LoRA file while it is merged: un-merging reads it again. Kggml refuses a
+  generation (`InvalidInputException`) when a merged file has changed since it was merged; reload the engine then.
+- **Progress and cancellation.** LoRAs are loaded (and merged) before the first progress event; that step cannot be
+  cancelled midway, the abort is honoured at the first denoising step.
+- **Downloads.** LoRA files are ordinary files for `:kggml-model-manager`: download and SHA-256-verify them with
+  `ModelDownloader.download(DownloadRequest(url, destination, sha256 = ...))` like a model.
+- **Out of scope.** Wan high-noise LoRAs (`is_high_noise`) until video generation exists, and the `<lora:name:w>`
+  prompt syntax.
+
 ## Live previews
 
 A generation can show the picture forming, so a user can cancel a bad seed after a few steps instead of waiting for
@@ -291,6 +336,20 @@ Android phone with `BackendConfig(ComputeBackend.GPU_VULKAN)` and an iPhone with
 5. With `vaeTiling = true`: `VAE_ENCODE_TILES` progress arrives before `DENOISING`, then `VAE_TILES`.
 6. Load without `imageToImage`: the image-to-image overload throws `IllegalStateException` at once.
 7. In the showcase's Diffusion Studio, "Refine this image" at strength 0.5 produces a variation of the shown image.
+
+### Manual check: LoRA adapters (#411)
+
+With an SD 1.5 model (e.g. `v1-5-pruned-emaonly.safetensors`) and an SD 1.5 LoRA (e.g. an LCM-LoRA or a style LoRA in
+`.safetensors`), on the desktop with `BackendConfig.CPU` and once on an Android phone and an iPhone with their GPU:
+
+1. Generate 512×512 (`seed = 42`, 20 steps) without LoRA, then with `DiffusionLora(path, weight = 0f)`: the two images
+   are identical byte for byte.
+2. The same with `weight = 1f`: the image visibly shows the LoRA's style. Repeat with the same inputs: identical.
+3. Once with `DiffusionEngineOptions(loraApplyMode = DiffusionLoraApplyMode.MERGE)` and once with `RUNTIME`: both show
+   the style; with `MERGE`, a following generation without LoRA matches step 1's image again (the merge was undone).
+4. An SDXL LoRA on the SD 1.5 model: `generate` fails with `InvalidInputException` naming the file, and the next
+   generation without it succeeds.
+5. In the showcase's Diffusion Studio, enter the LoRA path and move the strength slider: the next image follows it.
 
 ### Manual check: live previews (#410)
 

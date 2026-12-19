@@ -781,6 +781,25 @@ suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage
     }
 ```
 
+LoRA adapters (styles, characters, LCM / Lightning speed-ups) apply per generation with
+`DiffusionGenerationParams.loras`; a file that does not fit the model throws `InvalidInputException`:
+
+<!-- snippet: diffusion-lora -->
+```kotlin
+// LoRA adapters are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun stylized(loraPath: String): DiffusionImage =
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+        engine.generateImage(
+            DiffusionGenerationParams(
+                prompt = "a lighthouse on a cliff, watercolor",
+                // A LoRA made for the model's family (SD 1.5, SDXL, ...); weight 0 leaves the model unchanged.
+                loras = listOf(DiffusionLora(loraPath, weight = 0.8f)),
+            ),
+        )
+    }
+```
+
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once

@@ -216,9 +216,16 @@ public class DiffusionEngine internal constructor(
      *   previews gets only the newest one (older ones are dropped, never queued), so they never stall the sampler or
      *   pile up in memory.
      * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage].
-     * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory,
+     * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory, a LoRA that cannot be
+     *   used, reported as [com.donfuldauer.kggml.core.InvalidInputException] naming the file ([DiffusionLora]),
      *   [abortActiveGeneration], or [close] of the engine, reported as [InferenceCancelledException]). It is terminal:
      *   no event follows it and the flow then **completes normally**.
+     *
+     * With [DiffusionGenerationParams.loras] the LoRAs are checked, then applied as
+     * [DiffusionEngineOptions.loraApplyMode] says, before sampling starts: the first generation that uses a LoRA file
+     * loads it (and, with [DiffusionLoraApplyMode.MERGE], changing the LoRA set re-applies the weights), so it takes
+     * longer before its first [DiffusionEvent.Progress]. That work cannot be cancelled midway; cancellation takes
+     * effect at the next step boundary after it.
      *
      * Cancelling the collector aborts the running generation at its next step boundary and throws
      * `CancellationException` as usual.
@@ -441,6 +448,7 @@ public class DiffusionEngine internal constructor(
         keepVaeOnCpu = options.keepVaeOnCpu,
         vaeDecodeOnly = !options.imageToImage,
         weightType = options.weightType,
+        loraApplyMode = options.loraApplyMode.nativeValue,
         taePreviewOnly = options.previewTaesdOnly && !model.taesdPath.isNullOrEmpty(),
     )
 
@@ -655,6 +663,7 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     initImage = imageToImage?.let { RawImageInput.of(it.initImage) },
     mask = imageToImage?.mask?.let(RawImageInput::of),
     strength = imageToImage?.strength ?: DiffusionImageToImageParams.DEFAULT_STRENGTH,
+    loras = loras.map { RawLora(it.path, it.weight) },
     previewMode = preview?.mode?.nativeValue ?: RawGenerateParams.PREVIEW_NONE,
     previewInterval = preview?.everySteps ?: 1,
     previewNoisy = preview?.denoised == false,

@@ -16,6 +16,7 @@ import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_free
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_view
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_last_error
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_lora
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_phase
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_register_vocab
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_request_abort
@@ -35,8 +36,10 @@ import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.cstr
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
@@ -98,6 +101,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         p.keep_vae_on_cpu = params.keepVaeOnCpu.toInt()
         p.vae_decode_only = params.vaeDecodeOnly.toInt()
         p.weight_type = params.weightType
+        p.lora_apply_mode = params.loraApplyMode
         p.tae_preview_only = params.taePreviewOnly.toInt()
         val out = alloc<CPointerVar<kggml_diffusion_context>>()
         val status = kggml_diffusion_context_create(p.ptr, out.ptr).toInt()
@@ -151,6 +155,16 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.clip_skip = params.clipSkip
             p.vae_tiling = params.vaeTiling.toInt()
             p.strength = params.strength
+            if (params.loras.isNotEmpty()) {
+                // #411: the paths are UTF-8 C strings in this memScoped arena, alive for the whole call.
+                val loras = allocArray<kggml_diffusion_lora>(params.loras.size)
+                params.loras.forEachIndexed { i, lora ->
+                    loras[i].path = lora.path.cstr.ptr
+                    loras[i].weight = lora.weight
+                }
+                p.loras = loras
+                p.lora_count = params.loras.size.toUInt()
+            }
             p.preview_mode = params.previewMode
             p.preview_interval = params.previewInterval
             p.preview_noisy = params.previewNoisy.toInt()

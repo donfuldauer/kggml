@@ -50,6 +50,19 @@
 # KGGML_DIFFUSION_PHASE_VAE_ENCODE / _VAE_DECODE from inside the progress callback (denoising otherwise). The scope only
 # sets a thread_local; every result is exactly as before. Configuring fails unless each function is found exactly once.
 #
+# #411: stable-diffusion.cpp GGML_ASSERTs (killing the process) when a LoRA delta does not have the element count of the
+# weight it patches, e.g. an SDXL LoRA on an SD 1.5 model. A copy of src/lora.hpp throws kggml::diffusion::LoraMismatch
+# (src/sd_lora.hpp) there instead, and src/sd_lora_check.inl is appended to the patched stable-diffusion.cpp:
+# kggml_sd_check_lora() loads a LoRA on the CPU and builds (never computes) every delta against the model before a
+# generation applies it, so kggml_diffusion_generate() reports a LoRA that does not fit as INVALID_ARGUMENT before any
+# weight is touched; kggml_sd_merged_loras() reports what MERGE mode has merged (upstream's curr_lora_state), so a merged
+# file that changed since cannot be "un-merged" with the wrong delta. StableDiffusionGGML::apply_loras() opens a
+# kggml_sd_phase_scope with the internal kSdPhaseLoadingLoras phase (src/sd_phase.hpp): the model loader it runs reports
+# progress through the generation's hook while its worker threads are joinable, and the progress dispatch ignores those
+# points instead of reporting them as steps or throwing an abort through them. stable-diffusion.cpp includes "lora.hpp"
+# (and pmid.hpp, which includes it too) with quotes, so the patched copy next to the patched stable-diffusion.cpp wins;
+# pmid.hpp is copied verbatim for the same reason.
+#
 # #410: stable-diffusion.cpp's live-preview hook (sd_set_preview_callback()) and its mode / denoised / noisy settings are
 # process-wide, and its interval is never applied. The patched copy reads them from the generation running on the
 # calling thread instead (src/sd_preview.hpp): prepare_sample_preview_context() takes kggml_sd_preview_callback() /
@@ -326,6 +339,11 @@ function(_kggml_sd_patch_phases content_var)
         "#291 encode_to_vae_latents phase"
     )
     _kggml_sd_replace_once(_content
+        "    void apply_loras(const sd_lora_t* loras, uint32_t lora_count) {\n"
+        "    void apply_loras(const sd_lora_t* loras, uint32_t lora_count) {\n        kggml_sd_phase_scope kggml_phase(kggml::diffusion::kSdPhaseLoadingLoras);  // kggml #411\n"
+        "#411 apply_loras loading phase"
+    )
+    _kggml_sd_replace_once(_content
         "    sd::Tensor<float> decode_first_stage(const sd::Tensor<float>& x, bool decode_video = false) {\n"
         "    sd::Tensor<float> decode_first_stage(const sd::Tensor<float>& x, bool decode_video = false) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);  // kggml #291\n"
         "#291 decode_first_stage phase"
@@ -335,6 +353,59 @@ function(_kggml_sd_patch_phases content_var)
         "// kggml #291: VAE phase scopes (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
 #include \"${_kggml_sd_phase_header}\"
 ${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
+# #411: a LoRA delta with the wrong element count throws LoraMismatch instead of GGML_ASSERTing.
+function(_kggml_sd_patch_lora content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+        "            GGML_ASSERT(ggml_nelements(diff) == ggml_nelements(model_tensor));\n"
+        "            if (ggml_nelements(diff) != ggml_nelements(model_tensor)) {  // kggml #411
+                throw kggml::diffusion::LoraMismatch(\"the delta for '\" + model_tensor_name + \"' has \" +
+                                                     std::to_string(ggml_nelements(diff)) + \" elements, the weight \" +
+                                                     std::to_string(ggml_nelements(model_tensor)));
+            }\n"
+        "#411 lora.hpp delta size assert"
+    )
+    cmake_path(SET _kggml_sd_lora_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_lora.hpp")
+    set(${content_var}
+        "// kggml #411: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_lora_header}\"
+#include <string>
+${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
+# #411: appends the LoRA check (src/sd_lora_check.inl) to the patched stable-diffusion.cpp.
+function(_kggml_sd_append_lora_check content_var)
+    foreach(
+        _needle
+        "struct LoraModel"
+        "    std::map<std::string, ggml_tensor*> tensors;\n"
+        "    SDVersion version;\n"
+        "    bool apply_lora_immediately = false;\n"
+        "    std::unordered_map<std::string, float> curr_lora_state;\n"
+    )
+        string(FIND "${${content_var}}${_kggml_sd_lora_hpp}" "${_needle}" _position)
+        if(_position EQUAL -1)
+            message(
+                FATAL_ERROR
+                "kggml stable-diffusion.cpp patch (#411): stable-diffusion.cpp no longer contains `${_needle}`; "
+                "stable-diffusion.cpp changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+            )
+        endif()
+    endforeach()
+    cmake_path(SET _kggml_sd_lora_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_lora.hpp")
+    cmake_path(SET _kggml_sd_lora_check NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_lora_check.inl")
+    set(${content_var}
+        "${${content_var}}
+// Appended by kggml-sd-patch.cmake (#411): checks a LoRA against the loaded model before a generation applies it.
+#include \"${_kggml_sd_lora_header}\"
+#include \"${_kggml_sd_lora_check}\"
+"
         PARENT_SCOPE
     )
 endfunction()
@@ -351,6 +422,9 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_free_on_init_throw(_sd)
     _kggml_sd_free_init_ctx_on_throw(_sd)
     _kggml_sd_append_spatial_multiple(_sd)
+    file(READ "${src_dir}/lora.hpp" _kggml_sd_lora_hpp)
+    _kggml_sd_append_lora_check(_sd)
+    _kggml_sd_patch_lora(_kggml_sd_lora_hpp)
     _kggml_sd_patch_phases(_sd)
     _kggml_sd_patch_previews(_sd)
     _kggml_sd_replace_once(_sd
@@ -364,8 +438,11 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_patch_model_loader(_model)
     _kggml_sd_write_if_changed("${out_dir}/model.cpp" "${_model}")
 
-    # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` resolve to this directory.
-    foreach(_header diffusion_model.hpp hidream_o1.hpp)
+    _kggml_sd_write_if_changed("${out_dir}/lora.hpp" "${_kggml_sd_lora_hpp}")
+
+    # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` / `"lora.hpp"` (#411) resolve to
+    # this directory.
+    foreach(_header diffusion_model.hpp hidream_o1.hpp pmid.hpp)
         file(READ "${src_dir}/${_header}" _content)
         _kggml_sd_write_if_changed("${out_dir}/${_header}" "${_content}")
     endforeach()

@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
+import com.donfuldauer.kggml.diffusion.DiffusionLora
 import com.donfuldauer.kggml.diffusion.DiffusionPhase
 import com.donfuldauer.kggml.diffusion.DiffusionPreview
 import com.donfuldauer.kggml.diffusion.DiffusionPreviewMode
@@ -85,6 +86,10 @@ data class DiffusionStudioState(
     val randomSeed: Boolean = false,
     /** Image-to-image strength of "Refine" (how far the current result is noised), `0.05..1`. */
     val refineStrength: Float = DiffusionStudioController.DEFAULT_REFINE_STRENGTH,
+    /** Optional LoRA file (`.safetensors` / `.gguf`) applied to every generation (#411); blank: none. */
+    val loraPath: String = "",
+    /** Strength of [loraPath] (`DiffusionLora.weight`), `-2..2` in steps of 0.05; 0 leaves the model unchanged. */
+    val loraWeight: Float = 1f,
     val loadedBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
     /** The configuration the last load asked for, and what the engine runs with (device profile applied). */
@@ -237,6 +242,12 @@ class DiffusionStudioController(
 
     /** Image-to-image strength of "Refine", rounded to 0.05 and clamped to `0.05..1`. */
     fun setRefineStrength(strength: Float) = mutableState.update { it.copy(refineStrength = normalizeStrength(strength)) }
+
+    /** The LoRA file of the next generations (blank: none). */
+    fun setLoraPath(path: String) = mutableState.update { it.copy(loraPath = path) }
+
+    /** LoRA strength, rounded to 0.05 and clamped to `-2..2`. */
+    fun setLoraWeight(weight: Float) = mutableState.update { it.copy(loraWeight = normalizeLoraWeight(weight)) }
     fun setExportPath(path: String) = mutableState.update { it.copy(exportPath = path) }
 
     /** Rolls a new seed into the seed field. */
@@ -309,6 +320,7 @@ class DiffusionStudioController(
                 sampleSteps = current.steps,
                 cfgScale = current.cfgScale,
                 seed = seed,
+                loras = loraOf(current),
                 preview = livePreviewOf(current),
             )
             Request(params, seed, init, current.refineStrength)
@@ -530,6 +542,11 @@ class DiffusionStudioController(
         loadedUpscalerKey?.let { residents.remove(it) }
     }
 
+    /** The studio's LoRA as `DiffusionGenerationParams.loras` (empty without one). */
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun loraOf(state: DiffusionStudioState): List<DiffusionLora> =
+        state.loraPath.trim().takeIf { it.isNotEmpty() }?.let { listOf(DiffusionLora(it, state.loraWeight)) }.orEmpty()
+
     private fun nextSeed(): Long = random.nextLong(0, MAX_SEED + 1)
 
     companion object {
@@ -580,6 +597,13 @@ class DiffusionStudioController(
 
         /** "Refine" strengths are multiples of `1 / STRENGTH_STEPS` (0.05). */
         private const val STRENGTH_STEPS: Float = 20f
+
+        /** The largest LoRA strength (either sign) the studio offers. */
+        const val MAX_LORA_WEIGHT: Float = 2f
+
+        /** Rounds a LoRA strength to 0.05 and clamps it to `-2..2`. */
+        fun normalizeLoraWeight(weight: Float): Float =
+            (kotlin.math.round(weight * STRENGTH_STEPS) / STRENGTH_STEPS).coerceIn(-MAX_LORA_WEIGHT, MAX_LORA_WEIGHT)
 
         /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
         fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)
