@@ -65,6 +65,41 @@ internal suspend fun WhisperEngine.throwOnFailure(bridge: NativeWhisperBridge, s
     throw error
 }
 
+/**
+ * Segment [index] of the last transcription on context [handle] for input lasting [audioDurationMs], with the words and
+ * tokens [timestamps] asks for.
+ */
+internal fun readSegment(
+    bridge: NativeWhisperBridge,
+    handle: Long,
+    index: Int,
+    audioDurationMs: Long,
+    timestamps: TimestampOptions?,
+): WhisperSegment {
+    val raw = bridge.segment(handle, index)
+    bridge.check(raw.status, "kggml_whisper_get_segment")
+    // The native layer clamps to the audio length rounded up, audioDurationMs is rounded down: clamp again so no time is
+    // past the reported duration (a short zero-padded input can decode a segment into the padding).
+    val start = raw.startMs.coerceIn(0, audioDurationMs)
+    val end = raw.endMs.coerceIn(start, audioDurationMs)
+    val timing = if (timestamps == null || (!timestamps.words && !timestamps.tokens)) {
+        SegmentTiming.NONE
+    } else {
+        val data = bridge.segmentTokenData(handle, index)
+        bridge.check(data.status, "kggml_whisper_get_segment_token_data")
+        SegmentTiming.of(data.textTokens(), start, end, timestamps)
+    }
+    return WhisperSegment(
+        index = index,
+        text = raw.text.decodeToString(),
+        startMs = start,
+        endMs = end,
+        noSpeechProbability = raw.noSpeechProbability,
+        words = timing.words,
+        tokens = timing.tokens,
+    )
+}
+
 internal fun readStreamSegment(
     bridge: NativeWhisperBridge,
     stateHandle: Long,

@@ -161,14 +161,26 @@ class FakeTranscriber(
         decoding: StudioDecoding,
         wordTimestamps: Boolean,
         sileroVad: Boolean,
+        onEvent: suspend (TranscriptionEvent) -> Unit,
     ): FileTranscript {
         transcribedFiles += audio
         transcribeDecodings += decoding
         transcribeWordTimestamps += wordTimestamps
         transcribeOptions += decoding.toTranscriptionOptions(wordTimestamps, sileroVad)
         require(!sileroVad || vadModelPath != null) { "TranscriptionOptions.vad needs WhisperEngineOptions.vadModelPath" }
-        delay(transcribeDelayMs)
         val segments = if (wordTimestamps) fileSegments else fileSegments.map { it.copy(words = emptyList()) }
+
+        // Like WhisperEngine.transcribe(..., onEvent) (#409): progress and each segment while the delay runs.
+        fun progress(percent: Int) = TranscriptionEvent.Progress(percent, audio.durationMs * percent / 100)
+        onEvent(progress(0))
+        val step = transcribeDelayMs / (segments.size + 1)
+        segments.forEachIndexed { i, segment ->
+            delay(step)
+            onEvent(segment)
+            onEvent(progress((i + 1) * 100 / (segments.size + 1)))
+        }
+        delay(transcribeDelayMs - step * segments.size)
+        onEvent(progress(100))
         return FileTranscript(segments, fileLanguage, fileLanguageProbability, if (sileroVad) fileSpeechRegions else null)
     }
 

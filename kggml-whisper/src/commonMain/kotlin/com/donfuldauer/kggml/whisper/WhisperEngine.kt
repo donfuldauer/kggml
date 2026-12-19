@@ -299,6 +299,10 @@ public class WhisperEngine internal constructor(
      * 16 kHz mono input is passed to whisper.cpp zero-copy; any other [sampleRate] / [channels] is downmixed and
      * resampled natively first. Input shorter than 1000 ms is zero-padded to 1000 ms (empty input yields silence).
      *
+     * The result arrives once the whole input is decoded. For long audio (a podcast, a meeting), the overload with an
+     * `onEvent` callback and [transcribeEvents] decode the same way and also report progress and every segment as soon
+     * as it is final; their segments equal this call's.
+     *
      * @param samples interleaved samples; `samples.size` must be a multiple of [channels].
      * @param sampleRate input sample rate in Hz, `1000..384000`.
      * @param channels interleaved channel count, `1..8`.
@@ -317,19 +321,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
-        checkVadAvailable(options)
-        val frames = validateShape(samples.size, sampleRate, channels)
-        val checked = withCheckedLanguage(options)
-        return executor.execute {
-            if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runTranscription(samples, samples.size, frames, sampleRate, checked)
-            } else {
-                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                    bridge.convertF32(samples, frames, channels, sampleRate, out)
-                }
-                runTranscription(pcm, count, frames, sampleRate, checked)
-            }
-        }
+        return transcribeChecked(checkedInput(PcmSamples.F32(samples), sampleRate, channels, options), sink = null)
     }
 
     /**
@@ -342,15 +334,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
-        checkVadAvailable(options)
-        val frames = validateShape(samples.size, sampleRate, channels)
-        val checked = withCheckedLanguage(options)
-        return executor.execute {
-            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                bridge.convertS16(samples, frames, channels, sampleRate, out)
-            }
-            runTranscription(pcm, count, frames, sampleRate, checked)
-        }
+        return transcribeChecked(checkedInput(PcmSamples.S16(samples), sampleRate, channels, options), sink = null)
     }
 
     /**
@@ -751,21 +735,31 @@ public class WhisperEngine internal constructor(
         bridge.free(current)
     }
 
+    /**
+     * Transcribes `pcm[0 until count]` (16 kHz mono) of input lasting [audioDurationMs]. With a [sink] (#409) every
+     * segment is read as whisper.cpp finalizes it and passed to it with the decode's progress, on this thread.
+     */
     private suspend fun runTranscription(
         pcm: FloatArray,
         count: Int,
-        inputFrames: Int,
-        inputRate: Int,
+        audioDurationMs: Long,
         options: TranscriptionOptions,
+        sink: TranscriptionSink? = null,
     ): TranscriptionResult {
         val current = loadedHandle()
         val bridge = bridges.get()
         val config = state.load().config
 
         val params = options.toRaw(config, count, modelAudioContext.load(), vadHandle = if (options.vad != null) vadHandle else 0L)
-        val status = abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
+        val read = { index: Int -> readSegment(bridge, current, index, audioDurationMs, options.timestamps) }
+        val announcer = sink?.let { SegmentAnnouncer(it, read) }
+        val status = if (announcer == null) {
+            abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
+        } else {
+            abortable(bridge, current) { bridge.transcribeWithCallbacks(current, pcm, count, params, announcer) }
+        }
+        if (status != WhisperStatus.CANCELLED) announcer?.failure?.let { throw it }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe")
-        val audioDurationMs = inputFrames.toLong() * MS_PER_SECOND / inputRate
         val speechRegions = if (options.vad == null) {
             null
         } else {
@@ -776,30 +770,10 @@ public class WhisperEngine internal constructor(
 
         val countResult = bridge.segmentCount(current)
         bridge.check(countResult.status, "kggml_whisper_segment_count")
-        val timestamps = options.timestamps
+        val announced = announcer?.segments.orEmpty()
+        // Segments whisper.cpp did not announce (it may skip the callback of a window with DTW) are read and passed on now.
         val segments = (0 until countResult.value.coerceAtLeast(0)).map { index ->
-            val raw = bridge.segment(current, index)
-            bridge.check(raw.status, "kggml_whisper_get_segment")
-            // The native layer clamps to the audio length rounded up, audioDurationMs is rounded down: clamp again so
-            // no time is past the reported duration (a short zero-padded input can decode a segment into the padding).
-            val start = raw.startMs.coerceIn(0, audioDurationMs)
-            val end = raw.endMs.coerceIn(start, audioDurationMs)
-            val timing = if (timestamps == null || (!timestamps.words && !timestamps.tokens)) {
-                SegmentTiming.NONE
-            } else {
-                val data = bridge.segmentTokenData(current, index)
-                bridge.check(data.status, "kggml_whisper_get_segment_token_data")
-                SegmentTiming.of(data.textTokens(), start, end, timestamps)
-            }
-            WhisperSegment(
-                index = index,
-                text = raw.text.decodeToString(),
-                startMs = start,
-                endMs = end,
-                noSpeechProbability = raw.noSpeechProbability,
-                words = timing.words,
-                tokens = timing.tokens,
-            )
+            announced.getOrNull(index) ?: read(index).also { sink?.onSegment(it) }
         }
         val language = bridge.resultLanguage(current)
         bridge.check(language.status, "kggml_whisper_result_language")
@@ -811,6 +785,32 @@ public class WhisperEngine internal constructor(
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
             speechRegions = speechRegions,
         )
+    }
+
+    /**
+     * [samples] of [sampleRate] Hz and [channels] channels with [options], checked before anything is queued.
+     *
+     * @throws IllegalStateException if the engine is closed.
+     */
+    internal fun checkedInput(samples: PcmSamples, sampleRate: Int, channels: Int, options: TranscriptionOptions): CheckedInput {
+        check(!isClosed) { "WhisperEngine is closed" }
+        checkVadAvailable(options)
+        val frames = validateShape(samples.size, sampleRate, channels)
+        return CheckedInput(samples, sampleRate, channels, frames, withCheckedLanguage(options))
+    }
+
+    /**
+     * Transcribes [input] on the engine thread (16 kHz mono float in place, anything else converted natively first),
+     * reporting to [sink] when given (#409).
+     */
+    internal suspend fun transcribeChecked(input: CheckedInput, sink: TranscriptionSink?): TranscriptionResult = executor.execute {
+        val samples = input.samples
+        if (samples is PcmSamples.F32 && input.sampleRate == SAMPLE_RATE && input.channels == 1) {
+            runTranscription(samples.samples, samples.size, input.audioDurationMs, input.options, sink)
+        } else {
+            val (pcm, count) = convert(bridges.get(), input.frames, input.sampleRate) { bridge, out -> input.convert(bridge, out) }
+            runTranscription(pcm, count, input.audioDurationMs, input.options, sink)
+        }
     }
 
     private suspend fun runSpeechDetection(
