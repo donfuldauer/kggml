@@ -221,8 +221,11 @@ set(GGML_METAL ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 # fallback for what the precompiled libraries do not cover (cmake/kggml-ggml-metal.cmake, #243).
 set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 set(GGML_VULKAN ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
-# KleidiAI from the pinned submodule: FetchContent (ggml-cpu/CMakeLists.txt) takes FETCHCONTENT_SOURCE_DIR_KLEIDIAI
-# as the source tree instead of downloading the release archive, so no build fetches anything from the network.
+# KleidiAI from the pinned submodule, never downloaded. It is made available here, before ggml: ggml-cpu/CMakeLists.txt
+# then finds it populated (FetchContent_GetProperties) and the `kleidiai` target defined, so it skips its own
+# FetchContent_Populate(kleidiai), which CMake >= 3.30 deprecates (CMP0169; an error under the native step's
+# -Werror=author), and its wrapper directory, whose settings are applied here instead (a static library, no tests or
+# benchmark, upstream warnings silenced).
 set(GGML_CPU_KLEIDIAI ${KGGML_CPU_KLEIDIAI} CACHE BOOL "" FORCE)
 if(KGGML_CPU_KLEIDIAI)
     if(NOT EXISTS "${KGGML_KLEIDIAI_SOURCE_DIR}/CMakeLists.txt")
@@ -232,7 +235,28 @@ if(KGGML_CPU_KLEIDIAI)
             "Run: git submodule update --init kggml-runtime/native/third_party/kleidiai"
         )
     endif()
+    include(FetchContent)
     set(FETCHCONTENT_SOURCE_DIR_KLEIDIAI "${KGGML_KLEIDIAI_SOURCE_DIR}" CACHE PATH "" FORCE)
+    set(KLEIDIAI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(KLEIDIAI_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(kleidiai SOURCE_DIR "${KGGML_KLEIDIAI_SOURCE_DIR}")
+    # Inherited by the KleidiAI directory only: a static library, and none of its install rules (it is linked into
+    # the CPU backends, never installed on its own).
+    set(_kggml_saved_shared ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    set(CMAKE_SKIP_INSTALL_RULES TRUE)
+    FetchContent_MakeAvailable(kleidiai)
+    unset(CMAKE_SKIP_INSTALL_RULES)
+    set(BUILD_SHARED_LIBS ${_kggml_saved_shared})
+    set_property(DIRECTORY "${KGGML_KLEIDIAI_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL TRUE)
+    if(NOT TARGET kleidiai)
+        message(FATAL_ERROR "KleidiAI (${KGGML_KLEIDIAI_SOURCE_DIR}) defined no kleidiai target")
+    endif()
+    if(MSVC)
+        target_compile_options(kleidiai PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/WX-;/w>")
+    else()
+        target_compile_options(kleidiai PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:-Wno-error;-w>")
+    endif()
 endif()
 
 # All variants: only for architectures ggml has a variant list for on this OS (Android arm64; x86 everywhere).
