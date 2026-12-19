@@ -48,10 +48,10 @@ std::map<std::string, float> kggml_sd_merged_loras(const sd_ctx_t * sd_ctx);
 /// (for upstream's name conversion; kSdVersionUnknown: none). Throws kggml::diffusion::LoraMismatch when the file cannot be read as a LoRA, holds
 /// no tensors, none of its tensors applies to a model tensor, an up / down pair disagrees on the rank, or a delta's
 /// element count differs from its model tensor's.
-void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & model_tensors, int version,
-                                 int n_threads, const char * path);
+void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & model_tensors, int version, int n_threads,
+                                 const char * path);
 
 /// Merges the LoRA at `path` with `multiplier` into `model_tensors` (allocated in a CPU backend buffer) exactly as
 /// stable-diffusion.cpp's MERGE mode does (LoraModel::apply()). Test support for the merge path (#411).
-void kggml_sd_merge_lora_tensors(const std::map<std::string, ggml_tensor *> & model_tensors, int version,
-                                 int n_threads, const char * path, float multiplier);
+void kggml_sd_merge_lora_tensors(const std::map<std::string, ggml_tensor *> & model_tensors, int version, int n_threads,
+                                 const char * path, float multiplier);
