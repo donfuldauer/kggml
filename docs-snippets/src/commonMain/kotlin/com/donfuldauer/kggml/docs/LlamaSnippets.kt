@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatReasoning
 import com.donfuldauer.kggml.llama.ChatReply
+import com.donfuldauer.kggml.llama.ChatTool
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheConfig
@@ -152,6 +153,7 @@ internal suspend fun llamaReasoning(modelPath: String) {
             when (event) {
                 is ChatEvent.ReasoningDelta -> print(event.text) // the chain of thought, e.g. for a "Thinking" pane
                 is ChatEvent.ContentDelta -> print(event.text) // the answer
+                is ChatEvent.ToolCallParsed -> Unit // only with ChatOptions.tools (below)
                 is ChatEvent.Completed -> reply = event.reply
                 is ChatEvent.Error -> throw event.exception
             }
@@ -168,6 +170,35 @@ internal suspend fun llamaReasoning(modelPath: String) {
     }
     // snippet:end llama-reasoning
     LlamaEngine(modelPath).use { think(it) }
+}
+
+internal suspend fun llamaTools(modelPath: String) {
+    // snippet:start llama-tools
+    // Tool calling is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun umbrella(engine: LlamaEngine): String {
+        LlamaAgent.install() // tool calls are parsed by the kggml-llama-agent add-on
+        val weather = ChatTool(
+            name = "get_weather",
+            description = "The current weather in a city",
+            parametersJsonSchema = """{"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}""",
+        )
+        val options = ChatOptions(tools = listOf(weather)) // ToolChoice.Auto: the model answers or calls
+        val messages = mutableListOf(ChatMessage.user("Do I need an umbrella in Paris today?"))
+        repeat(4) {
+            val reply = engine.chatReply(messages, GenerationOptions(maxTokens = 512), options)
+            messages += reply.message
+            if (reply.message.toolCalls.isEmpty()) return reply.message.content
+            // Run each call (argumentsJson is the JSON object the model wrote) and hand its result back.
+            for (call in reply.message.toolCalls) {
+                val result = if (call.name == weather.name) """{"forecast": "rain", "celsius": 14}""" else "unknown tool"
+                messages += ChatMessage.tool(call.id, result)
+            }
+        }
+        error("no answer after four rounds of tool calls")
+    }
+    // snippet:end llama-tools
+    LlamaEngine(modelPath).use { println(umbrella(it)) }
 }
 
 internal object LlamaContextShiftSnippet {

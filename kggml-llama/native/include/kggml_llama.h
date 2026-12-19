@@ -484,6 +484,10 @@ typedef struct kggml_llama_logit_bias {
 #define KGGML_LLAMA_MAX_PENALTY               100.0f
 /** Largest kggml_llama_sampler_params.n_dry_sequence_breakers (llama.cpp's LLAMA_DRY_MAX_SEQ_BREAKERS). */
 #define KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS 64
+/** Largest kggml_llama_sampler_params.n_grammar_trigger_patterns / n_grammar_trigger_tokens (#408). */
+#define KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS      256
+/** Largest kggml_llama_sampler_params.n_grammar_prefill (#408): a chat template's generation prompt. */
+#define KGGML_LLAMA_MAX_GRAMMAR_PREFILL       4096
 
 /**
  * Sampler configuration. Append-only (#298): fields are only ever added at the end, and every consumer (the JNI
@@ -521,6 +525,15 @@ typedef struct kggml_llama_sampler_params {
     float mirostat_tau;                         /* > 0 when mirostat is on, default 5                     */
     float mirostat_eta;                         /* > 0 when mirostat is on, default 0.1                   */
     int32_t n_top_logprobs;                     /* 0..KGGML_LLAMA_MAX_TOP_LOGPROBS, 0 = no logprobs       */
+    /* ---- #408: lazy grammars (tool calls) ---- */
+    int32_t
+        grammar_lazy; /* 1 = the grammar applies only from a trigger on (needs a grammar and a trigger), 0 = always */
+    const char * const * grammar_trigger_patterns; /* ECMAScript regexes over the generated text, copied; NULL with 0 */
+    int32_t n_grammar_trigger_patterns;            /* 0..KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS                         */
+    const kggml_llama_token * grammar_trigger_tokens; /* tokens that trigger the grammar, copied; NULL with 0        */
+    int32_t n_grammar_trigger_tokens;                 /* 0..KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS                      */
+    const kggml_llama_token * grammar_prefill; /* accepted into a non-lazy grammar at create and reset, copied     */
+    int32_t n_grammar_prefill;                 /* 0..KGGML_LLAMA_MAX_GRAMMAR_PREFILL                               */
 } kggml_llama_sampler_params;
 
 /** Fills `params` with defaults. */
@@ -544,6 +557,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_samp
  * XTC is on, typical_p outside (0, 1], dynatemp_exponent <= 0, mirostat outside 0..2 (or with temperature <= 0),
  * mirostat_tau / mirostat_eta <= 0 while mirostat is on, n_top_logprobs outside 0..20. `params` may be NULL for
  * defaults.
+ *
+ * Lazy grammars (#408, the tool-call grammars of llama.cpp's chat layer): with grammar_lazy = 1 the grammar admits every
+ * token until the generated text matches one of the trigger patterns (llama_sampler_init_grammar_lazy_patterns; the
+ * text from the match on is then constrained) or one of the trigger tokens is sampled. grammar_prefill tokens are
+ * accepted into a non-lazy grammar when the sampler is created and after every reset (the chat template's generation
+ * prompt, which such a grammar starts with). Also INVALID_ARGUMENT: grammar_lazy outside
+ * 0..1, grammar_lazy = 1 without a grammar or without any trigger, more than 256 trigger patterns or tokens, a NULL
+ * array with a positive count, a NULL or invalid regex, a trigger or prefill token outside [0, n_vocab), more than 4096
+ * prefill tokens, a prefill without a grammar or with a lazy one, or a prefill the grammar does not admit.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model * model,
                                                         const kggml_llama_sampler_params * params,

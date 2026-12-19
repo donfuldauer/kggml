@@ -436,6 +436,17 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         p.mirostat_tau = params.mirostatTau
         p.mirostat_eta = params.mirostatEta
         p.n_top_logprobs = params.topLogprobs
+        // #408: lazy tool-call grammars.
+        p.grammar_lazy = if (params.grammarLazy) 1 else 0
+        val patterns = params.grammarTriggerPatterns
+        if (patterns.isNotEmpty()) p.grammar_trigger_patterns = allocArrayOf(patterns.map { it.cstr.ptr })
+        p.n_grammar_trigger_patterns = patterns.size
+        val triggers = params.grammarTriggerTokens
+        if (triggers.isNotEmpty()) p.grammar_trigger_tokens = allocArray<IntVar>(triggers.size) { i -> value = triggers[i] }
+        p.n_grammar_trigger_tokens = triggers.size
+        val prefill = params.grammarPrefill
+        if (prefill.isNotEmpty()) p.grammar_prefill = allocArray<IntVar>(prefill.size) { i -> value = prefill[i] }
+        p.n_grammar_prefill = prefill.size
         val out = alloc<CPointerVar<kggml_llama_sampler>>()
         val status = kggml_llama_sampler_create(modelPtr(model), p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)

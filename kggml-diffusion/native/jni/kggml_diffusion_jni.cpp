@@ -47,8 +47,9 @@ constexpr jint kVersionSystemInfo = 3;
 
 // Array layouts; mirrored by KggmlDiffusionJni.*_COUNT in Kotlin.
 constexpr jsize kModelPathCount = 8;     // model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm
-constexpr jsize kContextParamCount = 10; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
-                                         // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type
+constexpr jsize kContextParamCount = 11; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
+                                         // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type,
+                                         // lora_apply_mode
 constexpr jsize kContextInfoCount = 7;   // backend, uses_gpu, n_threads, supports_image_generation,
                                          // default_sample_method, spatial_multiple, vae_encoder
 constexpr jsize kGenerateIntCount = 13; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
@@ -274,7 +275,7 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
 
 /// `paths`: 8 UTF-8 byte[] (null = unused): model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm.
 /// `ints`: backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu, keep_clip_on_cpu,
-/// keep_vae_on_cpu, vae_decode_only, weight_type.
+/// keep_vae_on_cpu, vae_decode_only, weight_type, lora_apply_mode.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jobjectArray paths, jintArray ints,
                                                       jlongArray out_handle) {
     return jni_guard([&]() -> jint {
@@ -312,6 +313,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jobj
         p.keep_vae_on_cpu = v[7];
         p.vae_decode_only = v[8];
         p.weight_type = v[9];
+        p.lora_apply_mode = v[10];
 
         kggml_diffusion_context * context = nullptr;
         const kggml_status status = kggml_diffusion_context_create(&p, &context);
@@ -383,15 +385,22 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeVocabRegistered)(JNIEnv *, jclass, jint k
 /// txt2img, or image-to-image with `init_pixels` (+ inpainting with `mask_pixels`, #291). `ints`: width, height,
 /// sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels, mask width / height /
 /// channels. `floats`: cfg_scale, distilled_guidance, strength. The init / mask bytes are copied (GetByteArrayRegion)
-/// before the call. `listener` (a DiffusionProgressListener, may be null) receives every progress point on this
+/// before the call. `lora_paths` (UTF-8 byte[] each) and `lora_weights` are the request's LoRAs (#411), both null or
+/// of the same length. `listener` (a DiffusionProgressListener, may be null) receives every progress point on this
 /// thread. On OK, `out_dims` = width, height, channels and `out_pixels[0]` = a new byte[] with the RGB8 pixels.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong handle, jbyteArray prompt_utf8,
                                                  jbyteArray negative_utf8, jintArray ints, jfloatArray floats,
                                                  jlong seed, jbyteArray init_pixels, jbyteArray mask_pixels,
-                                                 jobject listener, jintArray out_dims, jobjectArray out_pixels) {
+                                                 jobjectArray lora_paths, jfloatArray lora_weights, jobject listener,
+                                                 jintArray out_dims, jobjectArray out_pixels) {
     return jni_guard([&]() -> jint {
         if (prompt_utf8 == nullptr || !has_length(env, ints, kGenerateIntCount) ||
             !has_length(env, floats, kGenerateFloatCount) || !image_out_arrays_valid(env, out_dims, out_pixels)) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const jsize lora_count = lora_paths != nullptr ? env->GetArrayLength(lora_paths) : 0;
+        if ((lora_paths == nullptr) != (lora_weights == nullptr) ||
+            (lora_weights != nullptr && env->GetArrayLength(lora_weights) != lora_count)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
         const Utf8Bytes prompt(env, prompt_utf8);
@@ -424,6 +433,21 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
         }
         p.init_image = init.view;
         p.mask_image = mask.view;
+        std::vector<Utf8Bytes> lora_path_bytes(static_cast<size_t>(lora_count));
+        std::vector<jfloat> lora_weight_values(static_cast<size_t>(lora_count));
+        std::vector<kggml_diffusion_lora> loras(static_cast<size_t>(lora_count));
+        if (lora_count > 0) {
+            env->GetFloatArrayRegion(lora_weights, 0, lora_count, lora_weight_values.data());
+        }
+        for (jsize i = 0; i < lora_count; ++i) {
+            auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(lora_paths, i));
+            lora_path_bytes[static_cast<size_t>(i)] = Utf8Bytes(env, element);
+            if (element != nullptr) env->DeleteLocalRef(element);
+            loras[static_cast<size_t>(i)] = kggml_diffusion_lora{lora_path_bytes[static_cast<size_t>(i)].c_str(),
+                                                                 lora_weight_values[static_cast<size_t>(i)]};
+        }
+        p.loras = loras.empty() ? nullptr : loras.data();
+        p.lora_count = static_cast<uint32_t>(lora_count);
 
         kggml_diffusion_context * context = from_handle(handle);
         return generate_with_listener(

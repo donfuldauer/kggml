@@ -70,7 +70,7 @@ flowchart TD
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp"]
     LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
-    LA["kggml-llama-agent<br/>chat parser: reasoning<br/>optional add-on"]
+    LA["kggml-llama-agent<br/>chat parser: reasoning, tool calls<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
     UP["kggml-upscaler<br/>ESRGAN, optional"]
@@ -100,7 +100,7 @@ flowchart TD
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
 | `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
-| `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
+| `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
@@ -167,7 +167,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
         implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
-        implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer (from 0.6.0 on)
+        implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
@@ -644,6 +644,7 @@ suspend fun think(engine: LlamaEngine) {
         when (event) {
             is ChatEvent.ReasoningDelta -> print(event.text) // the chain of thought, e.g. for a "Thinking" pane
             is ChatEvent.ContentDelta -> print(event.text) // the answer
+            is ChatEvent.ToolCallParsed -> Unit // only with ChatOptions.tools (below)
             is ChatEvent.Completed -> reply = event.reply
             is ChatEvent.Error -> throw event.exception
         }
@@ -657,6 +658,39 @@ suspend fun think(engine: LlamaEngine) {
     messages += ChatMessage.assistant("{\"prime\": ")
     val json = engine.chatReply(messages, GenerationOptions(maxTokens = 16), ChatOptions(reasoning = ChatReasoning.HIDE))
     println(json.message.content) // the whole message, "{\"prime\": " included
+}
+```
+
+Tool calling: give the model `ChatTool`s (a name, a description, a JSON Schema of the parameters) and it may answer
+with `ToolCall`s instead of text. The engine renders the tools with the model's chat template, constrains each call
+with llama.cpp's grammar for the model's format and parses it, through the `kggml-llama-agent` add-on; the app runs the
+tool and passes the result back as a `ChatMessage.tool` (experimental; see
+[`kggml-llama/README.md`, "Tool calling"](kggml-llama/README.md#tool-calling)):
+
+<!-- snippet: llama-tools -->
+```kotlin
+// Tool calling is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun umbrella(engine: LlamaEngine): String {
+    LlamaAgent.install() // tool calls are parsed by the kggml-llama-agent add-on
+    val weather = ChatTool(
+        name = "get_weather",
+        description = "The current weather in a city",
+        parametersJsonSchema = """{"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}""",
+    )
+    val options = ChatOptions(tools = listOf(weather)) // ToolChoice.Auto: the model answers or calls
+    val messages = mutableListOf(ChatMessage.user("Do I need an umbrella in Paris today?"))
+    repeat(4) {
+        val reply = engine.chatReply(messages, GenerationOptions(maxTokens = 512), options)
+        messages += reply.message
+        if (reply.message.toolCalls.isEmpty()) return reply.message.content
+        // Run each call (argumentsJson is the JSON object the model wrote) and hand its result back.
+        for (call in reply.message.toolCalls) {
+            val result = if (call.name == weather.name) """{"forecast": "rain", "celsius": 14}""" else "unknown tool"
+            messages += ChatMessage.tool(call.id, result)
+        }
+    }
+    error("no answer after four rounds of tool calls")
 }
 ```
 
@@ -807,6 +841,25 @@ suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage
             DiffusionGenerationParams(prompt = "a red sailboat", width = photo.width, height = photo.height, seed = 42),
             // photo: RGB, exactly width x height; mask: 1 channel, white (>= 128) = repaint, black = keep.
             DiffusionImageToImageParams(initImage = photo, mask = mask, strength = 0.75f),
+        )
+    }
+```
+
+LoRA adapters (styles, characters, LCM / Lightning speed-ups) apply per generation with
+`DiffusionGenerationParams.loras`; a file that does not fit the model throws `InvalidInputException`:
+
+<!-- snippet: diffusion-lora -->
+```kotlin
+// LoRA adapters are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun stylized(loraPath: String): DiffusionImage =
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+        engine.generateImage(
+            DiffusionGenerationParams(
+                prompt = "a lighthouse on a cliff, watercolor",
+                // A LoRA made for the model's family (SD 1.5, SDXL, ...); weight 0 leaves the model unchanged.
+                loras = listOf(DiffusionLora(loraPath, weight = 0.8f)),
+            ),
         )
     }
 ```

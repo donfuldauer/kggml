@@ -14,6 +14,7 @@ import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_delt
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_feed
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_free
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_init
+import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_json
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_message
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_prompt
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_templates_free
@@ -81,6 +82,7 @@ internal object AppleAgentBridge : LlamaAgentBridge {
             m.reasoning_len = (reasoning?.size ?: 0).convert()
         }
         val variables = request.variablesJson
+        val tools = request.toolsJson
         val out = alloc<CPointerVar<kggml_llama_agent_session>>()
         val promptLength = alloc<size_tVar>()
         val status = kggml_llama_agent_session_init(
@@ -91,6 +93,8 @@ internal object AppleAgentBridge : LlamaAgentBridge {
             request.enableThinking,
             variables?.let { bytes(it) },
             (variables?.size ?: 0).convert(),
+            tools?.let { bytes(it) },
+            (tools?.size ?: 0).convert(),
             out.ptr,
             promptLength.ptr,
         ).toInt()
@@ -136,6 +140,10 @@ internal object AppleAgentBridge : LlamaAgentBridge {
 
     override fun sessionMessage(session: Long, part: Int): ByteArray? = readBytes { buffer, capacity, length ->
         kggml_llama_agent_session_message(sessionPtr(session), part, buffer, capacity.convert(), length).toInt()
+    }
+
+    override fun sessionJson(session: Long, what: Int): ByteArray? = readBytes { buffer, capacity, length ->
+        kggml_llama_agent_session_json(sessionPtr(session), what, buffer, capacity.convert(), length).toInt()
     }
 
     /** Checks the linked engine (`kggml_llama_agent_check_engine`) and returns this bridge. */

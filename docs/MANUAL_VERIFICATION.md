@@ -396,6 +396,9 @@ when it has been run; a failed check becomes a new issue.
   ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
 - [ ] [#291] img2img + inpainting with SD-Turbo on desktop CPU, Android (Vulkan) and iPhone (Metal) —
   [`kggml-diffusion/README.md` ("Manual check: image to image and inpainting")](../kggml-diffusion/README.md#manual-check-image-to-image-and-inpainting-291)
+- [ ] [#411] LoRA adapters with a real SD 1.5 model and LoRA (weight 0 identical to no LoRA, weight 1 shows the style,
+  MERGE / RUNTIME, an SDXL LoRA fails typed, the showcase's LoRA field) on desktop, Android and iPhone —
+  [`kggml-diffusion/README.md` ("Manual check: LoRA adapters")](../kggml-diffusion/README.md#manual-check-lora-adapters-411)
 - [ ] [#292] ESRGAN x4 upscale of a 512 x 512 image with RealESRGAN_x4plus_anime_6B on desktop CPU, Android (Vulkan)
   and iPhone (Metal), incl. cancel mid-tiles —
   [`kggml-upscaler/README.md` ("Manual verification")](../kggml-upscaler/README.md#manual-verification)
@@ -419,6 +422,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#407] Reasoning separation and prefill with real reasoning models (Qwen3, DeepSeek-R1 distill, gpt-oss) on
   desktop, iPhone and Android, and the showcase's collapsible reasoning block —
   [`kggml-llama/README.md` ("Manual verification", step 13)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#408] Tool calling with real models (Qwen3, Llama 3.2, Mistral Nemo, gpt-oss) on desktop, iPhone and Android, and
+  the showcase's tools demo —
+  [`kggml-llama/README.md` ("Manual verification", step 14)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 - [ ] [#468] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #468's head `5011965f` never got a hosted runner and
   was cancelled after 15 min with no steps; the bug sweep touches Kotlin common code, the llama / mtmd, diffusion and
   upscaler native bridges incl. `AppleUpscalerBridge`, and the model-manager / audio Apple sources) —
