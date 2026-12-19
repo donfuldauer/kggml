@@ -233,7 +233,7 @@ private fun phaseText(row: CatalogRow): String = when (row.phase) {
 }
 
 private fun useLabel(kind: ModelKind): String = when (kind) {
-    ModelKind.WHISPER, ModelKind.VAD -> "Use in Whisper"
+    ModelKind.WHISPER, ModelKind.MOONSHINE, ModelKind.VAD -> "Use in Whisper"
     ModelKind.LLM, ModelKind.VISION_LLM -> "Use in Chat"
     ModelKind.VISION_PROJECTOR -> "Use as projector"
     ModelKind.DIFFUSION -> "Use in Diffusion"

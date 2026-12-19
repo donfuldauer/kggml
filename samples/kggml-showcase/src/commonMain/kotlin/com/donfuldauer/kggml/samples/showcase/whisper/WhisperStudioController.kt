@@ -366,6 +366,12 @@ class WhisperStudioController(
             val start = timeSource.markNow()
             val languages = loaded.detectLanguage(audio)
             val elapsed = start.elapsedNow()
+            if (!loaded.detectsLanguage) {
+                // The model only declares what it transcribes: no probabilities to rank.
+                val names = languages.joinToString { guess -> guess.name }
+                mutableState.update { it.copy(status = "This model does not detect languages; it transcribes $names") }
+                return@launchWork
+            }
             mutableState.update {
                 it.copy(
                     detectedLanguages = languages.take(DETECTED_LANGUAGES),
@@ -491,7 +497,8 @@ class WhisperStudioController(
         val profileChanged = loadedConfig?.useDeviceProfile != config.useDeviceProfile
         // The VAD model is loaded with the engine: Silero VAD on an engine opened without it (or with another file)
         // opens the model again. An engine that has one keeps it while Silero VAD is off.
-        val vadMissing = state.sileroVad && current?.vadModelPath != vadPath
+        // An engine without Silero VAD (Moonshine) ignores the toggle: never a reason to reload it.
+        val vadMissing = state.sileroVad && current?.supportsSileroVad != false && current?.vadModelPath != vadPath
         val reopen = profileChanged || vadMissing
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {

@@ -81,6 +81,9 @@ class FakeTranscriber(
     /** Speech regions a file transcription with Silero VAD reports. */
     var fileSpeechRegions: Int = 1,
 ) : Transcriber {
+    override var supportsSileroVad: Boolean = true
+    override var detectsLanguage: Boolean = true
+
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     val detectedFiles = mutableListOf<PcmAudio>()

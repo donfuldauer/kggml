@@ -24,8 +24,11 @@ import kotlinx.coroutines.test.runTest
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperStudioSileroVadTest {
-    private class Harness(scope: TestScope, files: Map<String, ByteArray> = emptyMap()) {
-        val factory = FakeTranscriberFactory()
+    private class Harness(
+        scope: TestScope,
+        files: Map<String, ByteArray> = emptyMap(),
+        val factory: FakeTranscriberFactory = FakeTranscriberFactory(),
+    ) {
         val capture = FakeAudioCapture()
         val controller = WhisperStudioController(
             // Not backgroundScope: advanceUntilIdle() only drives foreground tasks.
@@ -110,6 +113,21 @@ class WhisperStudioSileroVadTest {
         assertEquals(SileroVadOptions(), h.transcriber.transcribeOptions.last().vad)
         assertTrue("Silero VAD: 1 speech region(s)" in h.state.status.orEmpty(), h.state.status)
         assertNull(h.state.error)
+    }
+
+    @Test
+    fun sileroVadNeverReloadsAnEngineWithoutIt() = runTest {
+        // Moonshine (#402): the engine ignores the Silero VAD toggle.
+        val moonshineLike = FakeTranscriberFactory { it.supportsSileroVad = false }
+        val h = Harness(this, files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))), factory = moonshineLike)
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.controller.setSileroVad(true)
+        repeat(2) {
+            h.controller.transcribeFile()
+            advanceUntilIdle()
+        }
+        assertEquals(1, moonshineLike.opened.size, "the model is not loaded again for a VAD it cannot use")
     }
 
     @Test

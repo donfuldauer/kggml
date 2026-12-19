@@ -63,6 +63,7 @@ kotlin {
             implementation(project(":kggml-whisper"))
             implementation(project(":kggml-llama"))
             implementation(project(":kggml-diffusion"))
+            implementation(project(":kggml-transcribe"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }

@@ -6,8 +6,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 //   -Pkggml.requireNative=true  FAIL (instead of skip) when the host native builds are missing.
 //   -Pkggml.werror=true         Kotlin warnings are errors (issue #140; CI and scripts/ci-local.sh pass it).
 //
-// The host builds are produced by kggml-{runtime,whisper,llama,diffusion}/native/scripts/build-host.sh (CI runs them
-// as explicit steps before Gradle).
+// The host builds are produced by kggml-{runtime,whisper,llama,diffusion,transcribe}/native/scripts/build-host.sh (CI
+// runs them as explicit steps before Gradle).
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
@@ -21,10 +21,12 @@ val requireNative = providers.gradleProperty("kggml.requireNative").map(String::
 val fixtureSources: List<File> = listOf(
     "kggml-whisper/src/commonTest/kotlin/com/donfuldauer/kggml/whisper/TinyWhisperModel.kt",
     "kggml-llama/src/commonTest/kotlin/com/donfuldauer/kggml/llama/TinyLlamaModel.kt",
+    "kggml-transcribe/src/commonTest/kotlin/com/donfuldauer/kggml/transcribe/TinyMoonshineModel.kt",
 ).map { rootProject.layout.projectDirectory.file(it).asFile }
 val fixtureDir = layout.buildDirectory.dir("generated/engine-fixtures/kotlin")
 val syncEngineFixtures = tasks.register<Sync>("syncEngineFixtures") {
-    description = "Copies the engines' synthetic model fixtures (TinyWhisperModel, TinyLlamaModel) into this module's tests."
+    description =
+        "Copies the engines' synthetic model fixtures (TinyWhisperModel, TinyLlamaModel, TinyMoonshineModel) into this module's tests."
     from(fixtureSources)
     into(fixtureDir)
 }
@@ -49,6 +51,7 @@ kotlin {
                 implementation(project(":kggml-whisper"))
                 implementation(project(":kggml-llama"))
                 implementation(project(":kggml-diffusion"))
+                implementation(project(":kggml-transcribe"))
                 implementation(project(":kggml-audio"))
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.core)
@@ -57,8 +60,8 @@ kotlin {
     }
 }
 
-// Host runtime / engines built by build-host.sh: shared libraries land in build/native(-whisper|-llama|-diffusion)/lib,
-// except Windows DLLs (bin).
+// Host runtime / engines built by build-host.sh: shared libraries land in
+// build/native(-whisper|-llama|-diffusion|-transcribe)/lib, except Windows DLLs (bin).
 val hostLibSubdir: String = if (System.getProperty("os.name").lowercase().startsWith("windows")) "bin" else "lib"
 val rootBuild = rootProject.layout.projectDirectory.dir("build")
 val hostLibDirs: Map<String, Pair<File, String>> = mapOf(
@@ -66,6 +69,7 @@ val hostLibDirs: Map<String, Pair<File, String>> = mapOf(
     "kggml.whisper.native.path" to (rootBuild.dir("native-whisper/$hostLibSubdir").asFile to "kggml_whisper_jni"),
     "kggml.llama.native.path" to (rootBuild.dir("native-llama/$hostLibSubdir").asFile to "kggml_llama_jni"),
     "kggml.diffusion.native.path" to (rootBuild.dir("native-diffusion/$hostLibSubdir").asFile to "kggml_diffusion_jni"),
+    "kggml.transcribe.native.path" to (rootBuild.dir("native-transcribe/$hostLibSubdir").asFile to "kggml_transcribe_jni"),
 )
 
 tasks.named<Test>("jvmTest") {
@@ -78,6 +82,7 @@ tasks.named<Test>("jvmTest") {
             ":kggml-whisper:buildNativeHost",
             ":kggml-llama:buildNativeHost",
             ":kggml-diffusion:buildNativeHost",
+            ":kggml-transcribe:buildNativeHost",
         )
     }
     hostLibDirs.values.forEach { (dir, _) -> inputs.files(fileTree(dir)).withPropertyName("nativeLibs-${dir.parentFile.name}").optional() }

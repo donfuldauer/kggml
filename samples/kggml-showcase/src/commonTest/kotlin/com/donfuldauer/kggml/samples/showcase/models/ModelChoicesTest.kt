@@ -194,4 +194,19 @@ class ModelChoicesTest {
         assertTrue(ModelSlot.DIFFUSION.accepts("x.CKPT"))
         assertFalse(ModelSlot.DIFFUSION.accepts("x.gguf"), "a stray GGUF is offered to the LLM screen, not diffusion")
     }
+
+    @Test
+    fun moonshineModelsGoToTheWhisperStudioNeverToTheLlmScreen() {
+        // #402: Moonshine streaming GGUFs are speech models for kggml-transcribe.
+        assertTrue(ModelSlot.WHISPER.accepts("moonshine-streaming-small-F16.GGUF"))
+        assertFalse(ModelSlot.LLM.accepts("moonshine-streaming-tiny-Q8_0.gguf"))
+        assertTrue(isMoonshineFile("/m/Moonshine-Streaming-Tiny-Q8_0.gguf"))
+        assertFalse(isMoonshineFile("/m/moonshine.bin"), "a ggml .bin is whisper.cpp's")
+        val moonshine = model("moonshine", ModelKind.MOONSHINE, "moonshine-streaming-tiny-Q8_0.gguf")
+        val s = state(listOf(installed(whisper), installed(moonshine), installed(llm)))
+        assertEquals(listOf("whisper", "moonshine"), s.choicesFor(ModelSlot.WHISPER).ids())
+        assertEquals(listOf("llm"), s.choicesFor(ModelSlot.LLM).ids())
+        val catalog = DEFAULT_MODEL_CATALOG.single { it.kind == ModelKind.MOONSHINE }
+        assertTrue(isMoonshineFile(catalog.fileName), "the catalog's Moonshine model is routed to TranscribeEngine")
+    }
 }

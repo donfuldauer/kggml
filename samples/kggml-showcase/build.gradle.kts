@@ -35,6 +35,7 @@ val checkoutNativeBuilds = mapOf(
     "kggml.whisper.native.path" to "native-whisper",
     "kggml.llama.native.path" to "native-llama",
     "kggml.diffusion.native.path" to "native-diffusion",
+    "kggml.transcribe.native.path" to "native-transcribe",
 )
 val nativeLibSubdir = if (System.getProperty("os.name").startsWith("Windows")) "bin" else "lib"
 val isMacHost = System.getProperty("os.name").startsWith("Mac")
@@ -51,7 +52,7 @@ val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
         listOf(
             "kggml_runtime", "kggml_whisper", "kggml_llama", "kggml_llama_mtmd", "kggml_llama_agent", "kggml_diffusion",
             "kggml_diffusion_vocab_t5", "kggml_diffusion_vocab_umt5", "kggml_diffusion_vocab_qwen",
-            "kggml_diffusion_vocab_mistral",
+            "kggml_diffusion_vocab_mistral", "kggml_transcribe",
         )
             .map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
@@ -120,6 +121,7 @@ kotlin {
             implementation(libs.kggml.model.manager)
             implementation(libs.kggml.audio) // microphone capture for live dictation
             implementation(libs.kggml.upscaler) // ESRGAN upscaling of Diffusion Studio results
+            implementation(libs.kggml.transcribe) // Moonshine streaming speech-to-text in the Whisper Studio
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
@@ -179,7 +181,7 @@ compose.desktop {
     application {
         mainClass = "com.donfuldauer.kggml.samples.showcase.MainKt"
         // Native library directories (-Pkggml.whisper.native.path=...; in checkout mode the checkout's host builds).
-        listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
+        checkoutNativeBuilds.keys
             .forEach { prop -> nativePath(prop)?.let { jvmArgs += "-D$prop=$it" } }
         // Optional default model for the Whisper Studio: ./gradlew run -Pkggml.whisper.model=...
         providers.gradleProperty("kggml.whisper.model").orNull?.let { jvmArgs += "-Dkggml.whisper.model=$it" }
@@ -231,7 +233,7 @@ tasks.named<Test>("desktopTest") {
     systemProperty("kggml.test.requireRuntime", requireRuntime.toString())
     inputs.property("kggml.requireNative", requireNative)
     inputs.property("kggml.requireRuntime", requireRuntime)
-    listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
+    checkoutNativeBuilds.keys
         .forEach { prop ->
             nativePath(prop)?.let { path ->
                 systemProperty(prop, path)

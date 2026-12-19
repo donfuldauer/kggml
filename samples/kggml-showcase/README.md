@@ -9,7 +9,7 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | --- | --- | --- |
 | Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
-| **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
+| **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`, or with a Moonshine streaming model and `:kggml-transcribe`. |
 | **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, a tool-calling demo (calculator, clock), thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
 | **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`, plus **Upscale ×N** of the result with `:kggml-upscaler`. |
 
@@ -31,7 +31,8 @@ callback.
 
 ## Model Manager
 
-- **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Silero VAD v6.2.0 (whisper.cpp's `ggml-silero-v6.2.0.bin`, 0.9 MB,
+- **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Moonshine streaming tiny Q8_0 (transcribe.cpp's GGUF, 50 MB, MIT,
+  #402), Silero VAD v6.2.0 (whisper.cpp's `ggml-silero-v6.2.0.bin`, 0.9 MB,
   MIT), Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its `mmproj` projector, SD-Turbo Q8_0 and Stable
   Diffusion v1.5, all public files on Hugging Face, plus the **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B
   (17.9 MB, BSD-3-Clause), a `CatalogSource.Direct` GitHub release asset checked against its published SHA-256.
@@ -219,6 +220,15 @@ callback.
   (`TranscriptionOptions(vad = SileroVadOptions())`; the status line adds `Silero VAD: N speech region(s)`), and live
   dictation detects turns with `StreamingOptions(vad = VadConfig(detector = VadDetector.Silero()))` instead of the
   energy threshold, which holds up far better in background noise.
+- **Moonshine streaming** (#402, `:kggml-transcribe`, experimental API): a Moonshine streaming GGUF (the catalog's
+  **Moonshine streaming tiny Q8_0**, or any `.gguf` with `moonshine` in its name in the model folder) is opened with
+  `TranscribeEngine` instead of `WhisperEngine` (`SpeechTranscriberFactory`). Live dictation then streams into one
+  native stream per speech turn (`SpeechStreamOptions(vad = SpeechVadConfig())`): committed text appears while you
+  speak, not only after a pause. **Transcribe file** streams the file through the same gate, so a recording longer
+  than one Moonshine decode (81.92 s) works and its segments appear as they are decoded. Word timestamps, the fitted encoder window, Silero VAD, beam search and language
+  detection are Whisper features and are ignored (turning Silero VAD on never reloads a Moonshine model; Detect language
+  says that the model does not detect languages and names the one it transcribes, English); the iOS
+  background fallback is Whisper's only.
 
 ## Running
 
@@ -276,6 +286,7 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     vs. committed rendering, file transcription and its timing status (virtual clock), the detected language of the
     transcript and Detect language, model-load / microphone / in-band stream errors, background stress, Silero VAD
     (energy vs. Silero detector, `TranscriptionOptions.vad`, the toggle disabled without the VAD model).
+  - `SpeechTranscriberFactoryTest`: Moonshine GGUFs open `TranscribeEngine`, every other model `WhisperEngine` (#402).
   - `ModelManagerControllerTest` (`ModelFakes.kt`, an in-memory `ModelStore` with scripted `DownloadEvent`s): scan of
     installed / partial files, progress → verify → install → inspect, pause and resume from the `.part` file,
     SHA-256 mismatch, network failure, re-verification, delete / clear partials, "use", path inspection, manual and
@@ -428,6 +439,15 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 4. Expected: with the toggle on, each sentence's committed line appears noticeably sooner after the pause (the
    partial hypothesis lag is lower), and the committed text matches the run with the toggle off, with no repeated or
    invented words at the end of a sentence.
+
+### Live dictation with Moonshine streaming
+
+1. Run the showcase on a mid-range Android phone and an iPhone, download **Moonshine streaming tiny Q8_0** in the Model
+   Manager and press **Use in Whisper**.
+2. Press **Start dictation** and read a paragraph aloud, pausing after some sentences; then press **Stop**.
+3. Expected: committed text grows while you are still speaking (not only after a pause), the italic partial text
+   follows your voice, a pause commits the rest of the sentence, and **Stop** ends the stream at once with a
+   `Completed` status. Compare with `ggml-tiny.en.bin` on the same paragraph: the Moonshine text appears sooner.
 
 ### File transcription progress on a long recording
 

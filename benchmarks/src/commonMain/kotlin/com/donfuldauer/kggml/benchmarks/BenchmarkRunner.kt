@@ -5,6 +5,8 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.SpeechOptions
+import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
@@ -17,6 +19,8 @@ import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
+import com.donfuldauer.kggml.transcribe.TranscribeEngine
+import com.donfuldauer.kggml.transcribe.TranscribeEngineOptions
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
@@ -43,6 +47,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * @param readFile reads a whole file (the WAV input).
  * @param log receives progress lines.
  */
+@Suppress("TooManyFunctions") // One function per engine workload, plus the shared measuring helpers.
 internal class BenchmarkRunner(
     private val options: BenchmarkOptions,
     private val readFile: (String) -> ByteArray,
@@ -105,6 +110,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.LlamaGenerate -> llama(scenario)
         is BenchmarkScenario.LlamaSpeculative -> llamaSpeculative(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
+        is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -213,6 +219,65 @@ internal class BenchmarkRunner(
                 details = mapOf(
                     "audioMs" to JsonPrimitive(audio.durationMs),
                     "encoderWindow" to JsonPrimitive(if (scenario.fitAudio) "fit-audio" else "full"),
+                    "segments" to JsonPrimitive(segments.size),
+                    "transcriptChars" to JsonPrimitive(text.length),
+                    "wordErrorRate" to JsonPrimitive(WordErrorRate.of(BenchmarkScenario.WhisperStream.REFERENCE, text)),
+                ),
+            )
+        }
+    }
+
+    /** `TranscribeEngine` (#402): the whole clip at once, or streamed in 20 ms chunks into one native stream. */
+    @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine, SpeechStreamOptions (#402)
+    private suspend fun transcribe(scenario: BenchmarkScenario.TranscribeRun): Measurement {
+        val audio = WavReader.read(readFile(scenario.audioPath))
+        val config = options.backendConfig
+        val (engine, loads) = openMeasured {
+            TranscribeEngine(scenario.modelPath, config, TranscribeEngineOptions(allowBackendFallback = false))
+        }
+        return engine.closing {
+            val language = SpeechOptions(language = BenchmarkScenario.WhisperTranscribe.LANGUAGE)
+            // No partial hypotheses and no voice-activity gate: every repetition feeds the same native stream.
+            val streaming = SpeechStreamOptions(transcription = language, vad = null, partialIntervalMs = 0)
+            val chunk = audio.sampleRate / 1_000 * BenchmarkScenario.WhisperStream.CHUNK_MS
+            val chunks = (audio.samples.indices step chunk).map {
+                audio.samples.copyOfRange(it, minOf(audio.samples.size, it + chunk))
+            }
+
+            suspend fun once(): List<String> = if (scenario.stream) {
+                engine.transcribeStream(chunks.asFlow(), audio.sampleRate, 1, streaming)
+                    // A failed step ends the stream with an in-band Error: fail the scenario, never time a partial run.
+                    .onEach { if (it is TranscriptionEvent.Error) throw it.exception }
+                    .toList()
+                    .filterIsInstance<TranscriptionEvent.CommittedSegment>()
+                    .map { it.text }
+            } else {
+                listOf(engine.transcribe(audio.samples, audio.sampleRate, 1, language).text)
+            }
+
+            repeat(options.warmup) { val _ = once() }
+            var segments = emptyList<String>()
+            val times = List(options.repetitions) {
+                val mark = timeSource.markNow()
+                segments = once()
+                mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+            }
+            val text = segments.joinToString("")
+            Measurement(
+                backend = BackendSection(
+                    requested = options.backend.name,
+                    active = engine.activeBackend.name,
+                    threads = resolvedThreads(engine.backendConfig),
+                    flashAttention = null, // transcribe.cpp picks its attention kernels itself
+                ),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    (if (scenario.stream) "streamMs" else "transcribeMs") to times,
+                    "realTimeFactor" to times.map { it / audio.durationMs },
+                ),
+                details = mapOf(
+                    "audioMs" to JsonPrimitive(audio.durationMs),
+                    "family" to JsonPrimitive(engine.modelInfo.family),
                     "segments" to JsonPrimitive(segments.size),
                     "transcriptChars" to JsonPrimitive(text.length),
                     "wordErrorRate" to JsonPrimitive(WordErrorRate.of(BenchmarkScenario.WhisperStream.REFERENCE, text)),
@@ -531,6 +596,7 @@ internal class BenchmarkRunner(
                 is BenchmarkScenario.Noop -> emptyList()
                 is BenchmarkScenario.WhisperTranscribe -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
+                is BenchmarkScenario.TranscribeRun -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
                 is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)

@@ -466,6 +466,22 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    fun aModelThatDoesNotDetectLanguagesSaysSoInsteadOfRankingThem() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory { it.detectsLanguage = false },
+            files = mapOf("/audio/hallo.wav" to wavBytes(ShortArray(16_000))),
+        )
+        h.controller.setFilePath("/audio/hallo.wav")
+        h.controller.detectFileLanguage()
+        advanceUntilIdle()
+        assertTrue(h.state.detectedLanguages.isEmpty(), "no ranking for languages that were not detected")
+        assertEquals("This model does not detect languages; it transcribes german, english, dutch, french", h.state.status)
+        assertNull(h.state.error)
+        assertEquals(StudioActivity.IDLE, h.state.activity)
+    }
+
+    @Test
     fun detectLanguageFailuresAreReported() = runTest {
         val h = Harness(
             this,
