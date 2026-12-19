@@ -117,13 +117,12 @@ std::string write_file(const char * stem, const char * ext, const std::string & 
     return path;
 }
 
-std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
-    Writer w(options.omit_tensor);
-    gguf_context * g = w.gguf();
-    const std::string p = "stt.moonshine_streaming.";
+namespace {
+
+/// General keys: architecture, variant, languages, capabilities and the raw-audio front end.
+void write_general(gguf_context * g, const TinyMoonshineOptions & options) {
     const auto u32 = [&](const std::string & key, uint32_t v) { gguf_set_val_u32(g, key.c_str(), v); };
     const auto str = [&](const std::string & key, const char * v) { gguf_set_val_str(g, key.c_str(), v); };
-
     str("general.architecture", options.architecture.c_str());
     str("general.name", "kggml-transcribe-test-model");
     str("stt.variant", options.variant.c_str());
@@ -135,8 +134,12 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     gguf_set_val_bool(g, "stt.capability.streaming", options.streaming);
     str("stt.frontend.type", "raw");
     u32("stt.frontend.sample_rate", 16000);
+}
 
-    const std::vector<std::string> tokens = vocabulary();
+/// Byte-level BPE tokenizer over vocabulary() (3 control tokens, 256 byte tokens, a few words) with one merge.
+void write_tokenizer(gguf_context * g, const std::vector<std::string> & tokens) {
+    const auto u32 = [&](const std::string & key, uint32_t v) { gguf_set_val_u32(g, key.c_str(), v); };
+    const auto str = [&](const std::string & key, const char * v) { gguf_set_val_str(g, key.c_str(), v); };
     std::vector<const char *> token_ptrs;
     std::vector<int32_t> token_types;
     for (size_t i = 0; i < tokens.size(); ++i) {
@@ -154,7 +157,13 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     u32("tokenizer.ggml.bos_token_id", 1);
     u32("tokenizer.ggml.eos_token_id", 2);
     u32("tokenizer.ggml.padding_token_id", 0);
+}
 
+/// moonshine_streaming hyperparameters: one 8-wide encoder and decoder layer, sliding windows {16, 4}.
+void write_hparams(gguf_context * g, const TinyMoonshineOptions & options, size_t vocab_size) {
+    const std::string p = "stt.moonshine_streaming.";
+    const auto u32 = [&](const std::string & key, uint32_t v) { gguf_set_val_u32(g, key.c_str(), v); };
+    const auto str = [&](const std::string & key, const char * v) { gguf_set_val_str(g, key.c_str(), v); };
     u32(p + "encoder.n_layers", 1);
     u32(p + "encoder.d_model", static_cast<uint32_t>(kEncWidth));
     u32(p + "encoder.n_heads", static_cast<uint32_t>(kEncHeads));
@@ -173,7 +182,7 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     u32(p + "decoder.head_dim", static_cast<uint32_t>(kDecWidth / kDecHeads));
     u32(p + "decoder.ffn_dim", static_cast<uint32_t>(kDecFfn));
     str(p + "decoder.activation", "silu");
-    u32(p + "decoder.vocab_size", static_cast<uint32_t>(tokens.size()));
+    u32(p + "decoder.vocab_size", static_cast<uint32_t>(vocab_size));
     u32(p + "decoder.max_position_embeddings", options.max_position_embeddings);
     gguf_set_val_bool(g, (p + "decoder.tie_word_embeddings").c_str(), false);
     gguf_set_val_f32(g, (p + "partial_rotary_factor").c_str(), 0.8f);
@@ -185,8 +194,10 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     u32(p + "bos_token_id", 1);
     u32(p + "eos_token_id", 2);
     u32(p + "pad_token_id", 0);
+}
 
-    const auto vocab = static_cast<int64_t>(tokens.size());
+/// Random weights for every tensor the family loads (Writer skips TinyMoonshineOptions::omit_tensor).
+void write_tensors(Writer & w, const TinyMoonshineOptions & options, int64_t vocab) {
     const auto max_pos = static_cast<int64_t>(options.max_position_embeddings);
     w.tensor("enc.embedder.comp.log_k", {1}, 0.0f, 0.0f);
     w.tensor("enc.embedder.linear.weight", {kFrameLen, kEncWidth}, 0.2f);
@@ -221,6 +232,18 @@ std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
     w.tensor("dec.blocks.0.ffn.fc1.bias", {2 * kDecFfn}, 0.05f);
     w.tensor("dec.blocks.0.ffn.fc2.weight", {kDecFfn, kDecWidth}, 0.3f);
     w.tensor("dec.blocks.0.ffn.fc2.bias", {kDecWidth}, 0.05f);
+}
+
+} // namespace
+
+std::string write_tiny_moonshine(const TinyMoonshineOptions & options) {
+    Writer w(options.omit_tensor);
+    gguf_context * g = w.gguf();
+    const std::vector<std::string> tokens = vocabulary();
+    write_general(g, options);
+    write_tokenizer(g, tokens);
+    write_hparams(g, options, tokens.size());
+    write_tensors(w, options, static_cast<int64_t>(tokens.size()));
 
     const std::string path = temp_path("tiny-moonshine", ".gguf");
     w.write(path);

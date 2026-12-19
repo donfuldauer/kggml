@@ -14,6 +14,7 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -97,28 +98,33 @@ struct kggml_transcribe_context {
 
 namespace {
 
-kggml_status map_status(transcribe_status status, Phase phase) noexcept {
-    switch (status) {
-        case TRANSCRIBE_OK: return KGGML_STATUS_OK;
-        case TRANSCRIBE_ERR_OOM: return KGGML_STATUS_OUT_OF_MEMORY;
-        case TRANSCRIBE_ERR_BACKEND: return KGGML_STATUS_BACKEND_UNAVAILABLE;
-        case TRANSCRIBE_ERR_ABORTED: return KGGML_STATUS_CANCELLED;
-        case TRANSCRIBE_ERR_FILE_NOT_FOUND:
-        case TRANSCRIBE_ERR_GGUF:
-        case TRANSCRIBE_ERR_UNSUPPORTED_ARCH:
-        case TRANSCRIBE_ERR_UNSUPPORTED_VARIANT:
-        case TRANSCRIBE_ERR_UNSUPPORTED_ROLE: return KGGML_STATUS_MODEL_LOAD_FAILED;
-        case TRANSCRIBE_ERR_INVALID_ARG:
-        case TRANSCRIBE_ERR_NOT_IMPLEMENTED:
-        case TRANSCRIBE_ERR_UNSUPPORTED_LANGUAGE:
-        case TRANSCRIBE_ERR_UNSUPPORTED_TASK:
-        case TRANSCRIBE_ERR_UNSUPPORTED_TIMESTAMPS:
-        case TRANSCRIBE_ERR_BAD_STRUCT_SIZE:
-        case TRANSCRIBE_ERR_INPUT_TOO_LONG:
-        case TRANSCRIBE_ERR_INPUT_TOO_SHORT:
-            return phase == Phase::Load ? KGGML_STATUS_MODEL_LOAD_FAILED : KGGML_STATUS_INVALID_ARGUMENT;
-        default: return phase == Phase::Load ? KGGML_STATUS_MODEL_LOAD_FAILED : KGGML_STATUS_NATIVE_FAILURE;
+/// True when `status` is one of `candidates`.
+bool status_in(transcribe_status status, std::initializer_list<transcribe_status> candidates) noexcept {
+    for (const transcribe_status candidate : candidates) {
+        if (status == candidate) return true;
     }
+    return false;
+}
+
+/// Maps a transcribe.cpp status onto kggml_status. Load-phase failures are all MODEL_LOAD_FAILED except running out of
+/// memory or a missing backend; run-phase argument errors are INVALID_ARGUMENT, anything unexpected NATIVE_FAILURE.
+kggml_status map_status(transcribe_status status, Phase phase) noexcept {
+    if (status == TRANSCRIBE_OK) return KGGML_STATUS_OK;
+    if (status == TRANSCRIBE_ERR_OOM) return KGGML_STATUS_OUT_OF_MEMORY;
+    if (status == TRANSCRIBE_ERR_BACKEND) return KGGML_STATUS_BACKEND_UNAVAILABLE;
+    if (status == TRANSCRIBE_ERR_ABORTED) return KGGML_STATUS_CANCELLED;
+    if (phase == Phase::Load) return KGGML_STATUS_MODEL_LOAD_FAILED;
+    if (status_in(status, {TRANSCRIBE_ERR_FILE_NOT_FOUND, TRANSCRIBE_ERR_GGUF, TRANSCRIBE_ERR_UNSUPPORTED_ARCH,
+                           TRANSCRIBE_ERR_UNSUPPORTED_VARIANT, TRANSCRIBE_ERR_UNSUPPORTED_ROLE})) {
+        return KGGML_STATUS_MODEL_LOAD_FAILED;
+    }
+    if (status_in(status,
+                  {TRANSCRIBE_ERR_INVALID_ARG, TRANSCRIBE_ERR_NOT_IMPLEMENTED, TRANSCRIBE_ERR_UNSUPPORTED_LANGUAGE,
+                   TRANSCRIBE_ERR_UNSUPPORTED_TASK, TRANSCRIBE_ERR_UNSUPPORTED_TIMESTAMPS,
+                   TRANSCRIBE_ERR_BAD_STRUCT_SIZE, TRANSCRIBE_ERR_INPUT_TOO_LONG, TRANSCRIBE_ERR_INPUT_TOO_SHORT})) {
+        return KGGML_STATUS_INVALID_ARGUMENT;
+    }
+    return KGGML_STATUS_NATIVE_FAILURE;
 }
 
 /// Records "<what> failed: transcribe.cpp status <n> (<description>)" plus upstream's first error line.
