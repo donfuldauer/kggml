@@ -43,14 +43,15 @@
 # `on.pull_request` triggers at the PR head (types, branches, paths filters, `[skip ci]`; scripts/ci/pr_workflows.py),
 # and reports green only once each of them has a run on the head and every check is done. A workflow whose trigger
 # it cannot predict is not waited for; the green verdict names it. When the head commit message carries a skip-CI
-# marker, GitHub starts no workflow, and the green verdict says that CI did not run.
+# marker, GitHub starts no workflow, and the green verdict says that CI did not run. A run that lists no job yet is
+# pending, and the skipped runs a draft got never count for a workflow that marking the PR ready starts again (#494).
 #
 # Reads the PR with `gh pr view` / `gh pr checks` (GraphQL); when GraphQL is refused, as in Claude Code cloud
 # sessions, it reads the same over the REST API (`gh api`) for the repository in $GH_REPO or the `origin` remote.
 set -euo pipefail
 
 usage() {
-  sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'
   exit 3
 }
 
@@ -268,14 +269,15 @@ for run in runs:
         # the run's start when it has none): a long run whose final job just ended is not overdue. While one of its
         # jobs is pending, that job's own deadline applies, as for every check (a run with sequential jobs can take
         # longer than one job's deadline: ci.yml's ran 61 min on PR #481).
+        # A run that lists no job yet (just created, #494) is queued: the queued deadline applies.
         done = [j.get("completed_at") for j in jobs if j.get("completed_at")]
         since = max(done) if done else (run.get("run_started_at") or "")
         # Keyed by run, apart from the job-name grouping of duplicate runs: one run's record never hides another's.
         copies[("\0run", str(run.get("id")))] = [{
-            "name": f"{run['name']} (workflow run {status}, more jobs to come)",
+            "name": f"{run['name']} (workflow run {status}, {'more jobs to come' if jobs else 'no jobs yet'})",
             "bucket": "pending",
-            "state": status.upper(),
-            "startedAt": since if status == "in_progress" else "",
+            "state": status.upper() if jobs else "QUEUED",
+            "startedAt": since if status == "in_progress" and jobs else "",
             "link": run.get("html_url") or "",
         }]
     elif status == "completed" and not jobs and run.get("conclusion") not in (None, "success", "neutral", "skipped",
@@ -292,13 +294,13 @@ for run in runs:
         copies.setdefault((run["name"], entry["name"]), []).append(entry)
 
 def expectations(base):
-    """(workflow paths a push to the PR starts, {path: why unpredictable}, whether the head commit message skips CI),
-    from the workflows at the head."""
+    """(workflow paths a push to the PR starts, {path: why unpredictable}, whether the head commit message skips CI,
+    workflow paths that marking the PR ready starts again), from the workflows at the head."""
     cache = os.path.join(os.environ["WAIT_CACHE"], f"expected-{sha}-{re.sub(r'[^A-Za-z0-9._-]', '_', base)}.json")
     if os.path.exists(cache):
         with open(cache) as f:
             saved = json.load(f)
-        return saved["expected"], saved["unpredictable"], saved["skip_ci"]
+        return saved["expected"], saved["unpredictable"], saved["skip_ci"], saved["on_ready"]
     changed = []
     for page in range(1, 31):  # the API lists at most 3000 files
         batch = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}/files?per_page=100&page={page}"))
@@ -318,12 +320,38 @@ def expectations(base):
                                           "-H", "Accept: application/vnd.github.raw+json")
     expected, unpredictable = pr_workflows.expected_workflows(workflows, base, changed, message)
     skip_ci = pr_workflows.skips_ci(message)
+    on_ready = pr_workflows.reruns_when_ready(workflows)
     with open(cache, "w") as f:
-        json.dump({"expected": expected, "unpredictable": unpredictable, "skip_ci": skip_ci}, f)
-    return expected, unpredictable, skip_ci
+        json.dump({"expected": expected, "unpredictable": unpredictable, "skip_ci": skip_ci, "on_ready": on_ready}, f)
+    return expected, unpredictable, skip_ci, on_ready
 
-expected, unpredictable, skip_ci = expectations(pull["base"]["ref"])
-started = {(run.get("path") or "").split("@")[0] for run in runs}
+def run_path(run):
+    return (run.get("path") or "").split("@")[0]
+
+def ready_since():
+    """When the PR was last marked ready for review (an ISO timestamp), or None while it is a draft or never was one."""
+    if pull.get("draft"):
+        return None
+    latest = None
+    for page in range(1, 11):
+        batch = json.loads(gh("api", f"repos/{repo}/issues/{os.environ['PR']}/events?per_page=100&page={page}"))
+        for event in batch:
+            if event.get("event") == "ready_for_review" and (latest is None or event["created_at"] > latest):
+                latest = event["created_at"]
+        if len(batch) < 100:
+            break
+    return latest
+
+expected, unpredictable, skip_ci, on_ready = expectations(pull["base"]["ref"])
+# A draft PR's runs of a workflow that starts again on `ready_for_review` skip their jobs; marking the PR ready creates
+# a new run on the same head, which GitHub can list a few seconds late. A skipped run created before the PR was last
+# marked ready is superseded: it never counts as the workflow's run, so the workflow stays not started until the new
+# run is listed (#494).
+draft_skipped = [run for run in runs if run_path(run) in on_ready and run.get("status") == "completed"
+                 and run.get("conclusion") == "skipped"]
+ready_at = ready_since() if draft_skipped else None
+superseded = {run.get("id") for run in draft_skipped if ready_at and run.get("created_at") and run["created_at"] < ready_at}
+started = {run_path(run) for run in runs if run.get("id") not in superseded}
 missing = [path for path in expected if path not in started]
 
 for (_, name), cs in sorted(copies.items()):

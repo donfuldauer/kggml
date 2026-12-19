@@ -143,6 +143,15 @@ class ExpectedWorkflowsTest(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(pw.expected_workflows(self.workflows, "main", ["src/a.kt"], message), ([], {}))
 
+    def test_reruns_when_ready(self) -> None:
+        workflows = dict(self.workflows)
+        workflows[".github/workflows/e.yml"] = (
+            "on:\n  pull_request:\n    types: [opened, synchronize, ready_for_review]\n"
+        )
+        self.assertEqual(pw.reruns_when_ready(workflows), [".github/workflows/e.yml"])
+        ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertEqual(pw.reruns_when_ready({".github/workflows/ci.yml": ci}), [".github/workflows/ci.yml"])
+
     def test_repository_workflows(self) -> None:
         """Every workflow of this repository is readable, and the expectations match what GitHub starts."""
         workflows = {
