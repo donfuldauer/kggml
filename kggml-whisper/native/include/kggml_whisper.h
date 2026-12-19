@@ -563,7 +563,8 @@ typedef struct kggml_whisper_timings {
 
 /**
  * Timings of the last kggml_whisper_transcribe() on `context` (zero before the first one, and for a call that was
- * rejected, cancelled before it started or decoded nothing, e.g. no speech under a VAD).
+ * rejected, cancelled before it started or decoded nothing, e.g. no speech under a VAD). A call cancelled mid-run
+ * reports the partial counters of the work it did: check its status before reading them.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_get_timings(const kggml_whisper_context * context,
                                                          kggml_whisper_timings * out);

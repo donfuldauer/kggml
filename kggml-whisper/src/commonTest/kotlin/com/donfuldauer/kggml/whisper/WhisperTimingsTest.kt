@@ -1,10 +1,12 @@
 package com.donfuldauer.kggml.whisper
 
+import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -91,6 +93,24 @@ class WhisperTimingsTest {
     fun loadTimeIsMeasured() = runTest {
         openTestEngine(FakeWhisperBridge(), timeSource = clock).use { engine -> assertEquals(0.0, engine.loadMs) }
         openTestEngine(FakeWhisperBridge()).use { engine -> assertTrue(engine.loadMs >= 0.0) }
+    }
+
+    @Test
+    fun resultEqualityIgnoresTimingsButComparesEverythingElseLikeADataClass() {
+        val segment = WhisperSegment(0, "hi", 0, 1000, 0.1f)
+        val base = TranscriptionResult(listOf(segment), 1000, ComputeBackend.CPU_ONLY, "en", 0.5f)
+        val timed = base.copy(timings = InferenceTimings(encodeMs = 20.0, decodeMs = 30.0, totalMs = 60.0))
+        assertEquals(base, timed)
+        assertEquals(base.hashCode(), timed.hashCode())
+        assertNotEquals(base, base.copy(language = "de"))
+        assertNotEquals(base, base.copy(segments = emptyList()))
+
+        // languageProbability as Float.equals: NaN equals NaN, 0.0f differs from -0.0f; hashCode agrees.
+        val nan = base.copy(languageProbability = Float.NaN)
+        assertEquals(nan, nan.copy(timings = timed.timings))
+        assertEquals(nan.hashCode(), nan.copy().hashCode())
+        assertNotEquals(base.copy(languageProbability = 0.0f), base.copy(languageProbability = -0.0f))
+        assertNotEquals(base.copy(languageProbability = null), base.copy(languageProbability = 0.0f))
     }
 
     private fun speech(ms: Int) = FloatArray(ms * 16) { if (it % 2 == 0) 0.1f else -0.1f }

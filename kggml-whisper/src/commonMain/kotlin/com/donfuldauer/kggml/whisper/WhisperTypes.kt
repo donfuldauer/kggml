@@ -512,7 +512,8 @@ public data class WhisperSegment(
  *   results may change (#302). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
  *   constructor or `copy` uses experimental API.
  * @property timings how long the transcription took: encoder and decoder time, the call's engine time and the
- *   real-time factor (#413); `null` only for results built by hand. Experimental, like [speechRegions].
+ *   real-time factor (#413); `null` for results built by hand, and for an engine result whose native timing read
+ *   failed (the transcription itself is kept). Not part of [equals]. Experimental, like [speechRegions].
  */
 public data class TranscriptionResult(
     val segments: List<WhisperSegment>,
@@ -528,17 +529,17 @@ public data class TranscriptionResult(
         get() = segments.joinToString(separator = "") { it.text }.trim()
 
     /**
-     * Results are equal when every property but [timings] is equal: [timings] are not compared, so two runs of the same
-     * deterministic transcription give equal results.
+     * Results are equal when every property but [timings] is equal, as a data class compares them ([languageProbability]
+     * by `Float.equals`: `NaN` equals `NaN`, `0.0f` differs from `-0.0f`): [timings] are not compared, so two runs of the
+     * same deterministic transcription give equal results.
      */
-    override fun equals(other: Any?): Boolean =
-        other is TranscriptionResult && other.segments == segments && other.audioDurationMs == audioDurationMs &&
-            other.backend == backend && other.language == language && other.languageProbability == languageProbability &&
-            other.speechRegions == speechRegions
+    override fun equals(other: Any?): Boolean = other is TranscriptionResult && other.compared() == compared()
 
     /** Hash of every property but [timings], consistent with [equals]. */
-    override fun hashCode(): Int =
-        listOf(segments, audioDurationMs, backend, language, languageProbability, speechRegions).hashCode()
+    override fun hashCode(): Int = compared().hashCode()
+
+    // Boxed in a list, so the Float is compared by equals(), consistent with hashCode(), not by IEEE 754 `==`.
+    private fun compared(): List<Any?> = listOf(segments, audioDurationMs, backend, language, languageProbability, speechRegions)
 
     /** The result as transcription events: every segment as committed, followed by [TranscriptionEvent.Completed]. */
     public fun toEvents(): List<TranscriptionEvent> =
