@@ -61,7 +61,13 @@ for abi in "${abis[@]}"; do
   mkdir -p "${addon_out}"
   cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_mtmd.so" "${addon_out}/"
   cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_mtmd_jni.so" "${addon_out}/"
+  # So does the agent add-on (:kggml-llama-agent, #407).
+  agent_out="${REPO_ROOT}/build/native-android-llama-agent-jniLibs/${abi}"
+  mkdir -p "${agent_out}"
+  cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_agent.so" "${agent_out}/"
+  cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_agent_jni.so" "${agent_out}/"
 done
 
 echo "==> libkggml_llama.so + libkggml_llama_jni.so staged under ${REPO_ROOT}/build/native-android-llama-jniLibs"
 echo "==> libkggml_llama_mtmd.so + libkggml_llama_mtmd_jni.so staged under ${REPO_ROOT}/build/native-android-llama-multimodal-jniLibs"
+echo "==> libkggml_llama_agent.so + libkggml_llama_agent_jni.so staged under ${REPO_ROOT}/build/native-android-llama-agent-jniLibs"

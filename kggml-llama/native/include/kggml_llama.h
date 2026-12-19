@@ -712,12 +712,24 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_step(kggml_llama_speculativ
 #define KGGML_LLAMA_CHAT_ROLE_USER      1
 #define KGGML_LLAMA_CHAT_ROLE_ASSISTANT 2
 
-/** One message of a conversation. */
+/**
+ * One message of a conversation. `reasoning` (#407) is an assistant turn's reasoning (chain of thought), given to Jinja
+ * templates as the message's `reasoning_content` (the field llama.cpp's server uses), so a template that renders
+ * earlier reasoning, or drops it, can; NULL (or `reasoning_len` 0 with NULL) leaves the field out. Builtin formats
+ * ignore it.
+ */
 typedef struct kggml_llama_chat_message {
     int32_t role;         /* KGGML_LLAMA_CHAT_ROLE_*                                   */
     const char * content; /* UTF-8, `content_len` bytes, need not be NUL-terminated    */
     size_t content_len;
+    const char * reasoning; /* UTF-8, `reasoning_len` bytes, or NULL for none            */
+    size_t reasoning_len;
 } kggml_llama_chat_message;
+
+/** `add_generation_prompt` values of kggml_llama_chat_template_apply(). */
+#define KGGML_LLAMA_CHAT_GENERATION_NONE     0 /* the conversation as it is                        */
+#define KGGML_LLAMA_CHAT_GENERATION_PROMPT   1 /* end with the opening of a new assistant turn     */
+#define KGGML_LLAMA_CHAT_GENERATION_CONTINUE 2 /* continue the final assistant message (prefill)   */
 
 /** A parsed chat template (Jinja program or builtin format) plus the model's BOS / EOS texts. */
 typedef struct kggml_llama_chat_template kggml_llama_chat_template;
@@ -756,13 +768,18 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_is_jinja(const kggml_llam
 /**
  * Renders `n_messages` `messages` (any order of roles; the template decides what it accepts) and keeps the result in
  * `tmpl` until the next apply / free; `*out_length` = its size in bytes. Read it with
- * kggml_llama_chat_template_result(). `add_generation_prompt` = 1 ends the prompt with the opening of an assistant
- * turn. `enable_thinking` -1 = leave the variable undefined (the template's default), 0 / 1 = false / true.
+ * kggml_llama_chat_template_result(). `add_generation_prompt` is a KGGML_LLAMA_CHAT_GENERATION_* value: PROMPT (1)
+ * ends the prompt with the opening of an assistant turn; CONTINUE (2, #407) continues the final message, which must be
+ * an assistant message without reasoning, the way llama.cpp's server continues one (continue_final_message): the
+ * messages before it are rendered with the generation prompt and its content is appended, so the model goes on with
+ * that text inside the open turn instead of answering it. CONTINUE is INVALID_ARGUMENT when the final message is not an
+ * assistant message or has reasoning, and for a template that cannot continue: one whose rendering with the
+ * generation prompt equals the rendering without it (it opens no assistant turn). `enable_thinking` -1 = leave the variable undefined (the template's default), 0 / 1 = false / true.
  * `variables_json` (may be NULL; `variables_json_len` bytes) is a JSON object whose keys become extra template
  * variables, like llama-server's chat_template_kwargs; `messages`, `bos_token`, `eos_token`, `add_generation_prompt`
  * and a requested `enable_thinking` always take precedence over keys of the same name. Applies the system-role merge,
  * typed-content normalisation and BOS / EOS stripping described above. INVALID_ARGUMENT for an invalid role, a NULL
- * content with a non-zero length, `enable_thinking` outside -1..1, JSON that does not parse or is not an object, or a
+ * content or reasoning with a non-zero length, `add_generation_prompt` outside 0..2, `enable_thinking` outside -1..1, JSON that does not parse or is not an object, or a
  * template error (raise_exception(), an invalid operation), with the template's message; the stored result is then
  * empty.
  */

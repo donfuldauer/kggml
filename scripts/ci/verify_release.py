@@ -47,6 +47,7 @@ DEFAULT_LIBRARIES = [
     "kggml-whisper",
     "kggml-llama",
     "kggml-llama-multimodal",
+    "kggml-llama-agent",
     "kggml-diffusion-tokenizer-t5",
     "kggml-diffusion-tokenizer-umt5",
     "kggml-diffusion-tokenizer-qwen",
@@ -65,6 +66,7 @@ DEFAULT_APPLE_STATIC_LIBS = (
     "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-llama-multimodal:libkggml_llama_mtmd.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-llama-agent:libkggml_llama_agent.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-diffusion-tokenizer-t5:libkggml_diffusion_vocab_t5.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-diffusion-tokenizer-umt5:libkggml_diffusion_vocab_umt5.a:iosArm64+iosSimulatorArm64+macosArm64,"

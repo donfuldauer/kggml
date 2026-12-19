@@ -205,3 +205,30 @@ internal fun NativeLlamaBridge.piece(model: Long, token: Int, special: Boolean):
     check(result.status, "kggml_llama_token_to_piece")
     return result.bytes
 }
+
+/**
+ * Loads the KV cache of a restored [session] into sequence [SESSION_SEQ] of [context] ([LlamaEngine.restoreSession])
+ * and checks that it holds as many positions as the session's token history.
+ *
+ * @throws InvalidInputException if the native state does not match the token history.
+ */
+internal fun NativeLlamaBridge.loadSessionState(context: Long, session: SessionCodec.Session) {
+    check(stateLoad(context, SESSION_SEQ, session.nativeState), "kggml_llama_state_load")
+    val posMax = memorySeqPosMax(context, SESSION_SEQ)
+    check(posMax.status, "kggml_llama_memory_seq_pos_max")
+    if (posMax.value + 1 != session.tokens.size) {
+        throw InvalidInputException("session KV cache holds ${posMax.value + 1} positions, token history ${session.tokens.size}")
+    }
+}
+
+/**
+ * The tokens [LlamaEngine.embed] evaluates for [text] (BOS / EOS as the vocabulary asks, no special-token parsing).
+ *
+ * @throws InvalidInputException if [text] has no tokens or more than [limit] (`embeddingContextLength`).
+ */
+internal fun NativeLlamaBridge.embeddingTokens(model: Long, text: String, limit: Int): IntArray {
+    val tokens = tokenizeText(model, text, addSpecial = true, parseSpecial = false)
+    if (tokens.isEmpty()) throw InvalidInputException("text produced no tokens")
+    if (tokens.size > limit) throw InvalidInputException("text is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
+    return tokens
+}
