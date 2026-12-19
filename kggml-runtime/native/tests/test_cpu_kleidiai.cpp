@@ -14,11 +14,7 @@ using kggml::detail::backend_has_feature;
 
 TEST(CpuKleidiAiTest, FeatureListLookup) {
     const ggml_backend_feature features[] = {
-        {"DOTPROD", "1"},
-        {"KLEIDIAI", "1"},
-        {"SME", "0"},
-        {"SVE_CNT", "16"},
-        {nullptr, nullptr},
+        {"DOTPROD", "1"}, {"KLEIDIAI", "1"}, {"SME", "0"}, {"SVE_CNT", "16"}, {nullptr, nullptr},
     };
     EXPECT_TRUE(backend_has_feature(features, "KLEIDIAI"));
     EXPECT_TRUE(backend_has_feature(features, "DOTPROD"));
