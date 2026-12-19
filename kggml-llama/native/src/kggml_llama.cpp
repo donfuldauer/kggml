@@ -642,15 +642,16 @@ kggml_status validate_lazy_grammar(const kggml_llama_sampler_params & p, const l
         return fail(KGGML_STATUS_INVALID_ARGUMENT, message.c_str());
     };
     if (p.grammar_lazy < 0 || p.grammar_lazy > 1) return invalid("grammar_lazy must be 0 or 1");
-    const auto count_ok = [](int32_t n, const void * array, int32_t max) {
-        return n >= 0 && n <= max && (n == 0 || array != nullptr);
+    const auto count_ok = [](int32_t n, bool has_array, int32_t max) {
+        return n >= 0 && n <= max && (n == 0 || has_array);
     };
-    if (!count_ok(p.n_grammar_trigger_patterns, p.grammar_trigger_patterns, KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS) ||
-        !count_ok(p.n_grammar_trigger_tokens, p.grammar_trigger_tokens, KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS)) {
+    if (!count_ok(p.n_grammar_trigger_patterns, p.grammar_trigger_patterns != nullptr,
+                  KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS) ||
+        !count_ok(p.n_grammar_trigger_tokens, p.grammar_trigger_tokens != nullptr, KGGML_LLAMA_MAX_GRAMMAR_TRIGGERS)) {
         return invalid("n_grammar_trigger_patterns / n_grammar_trigger_tokens must be in 0..256, with a non-NULL array "
                        "when > 0");
     }
-    if (!count_ok(p.n_grammar_prefill, p.grammar_prefill, KGGML_LLAMA_MAX_GRAMMAR_PREFILL)) {
+    if (!count_ok(p.n_grammar_prefill, p.grammar_prefill != nullptr, KGGML_LLAMA_MAX_GRAMMAR_PREFILL)) {
         return invalid("n_grammar_prefill must be in 0..4096, with a non-NULL array when > 0");
     }
     for (int32_t i = 0; i < p.n_grammar_trigger_patterns; ++i) {

@@ -101,7 +101,7 @@ typedef struct kggml_llama_agent_session kggml_llama_agent_session;
 #define KGGML_LLAMA_AGENT_ROLE_TOOL 3
 
 /** Largest `tools_json_len` of kggml_llama_agent_session_init() (#408): 1 MiB. */
-#define KGGML_LLAMA_AGENT_MAX_TOOLS_JSON (1024 * 1024)
+#define KGGML_LLAMA_AGENT_MAX_TOOLS_JSON 1048576
 
 /** kggml_llama_agent_session_delta() / _message() parts. */
 #define KGGML_LLAMA_AGENT_REASONING 0 /* the reasoning (reasoning_content) */
