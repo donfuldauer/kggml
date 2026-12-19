@@ -27,6 +27,13 @@
 #include <utility>
 #include <vector>
 
+#if defined(__clang__) && !defined(__GNUC__)
+// Clang targeting the MSVC ABI (Windows arm64) defines no __GNUC__, so common.h's LLAMA_COMMON_ATTRIBUTE_FORMAT is
+// empty there and -Wmissing-format-attribute flags the vsnprintf calls below: redeclare it with the attribute.
+// NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/common.h declares.
+__attribute__((format(printf, 1, 2))) std::string string_format(const char * fmt, ...);
+#endif
+
 // common/common.cpp:464-477.
 // NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/common.h declares and the chat layer calls.
 std::string string_format(const char * fmt, ...) {
