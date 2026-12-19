@@ -27,6 +27,7 @@ import kotlin.concurrent.atomics.plusAssign
 import kotlin.jvm.JvmName
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
+import kotlin.time.measureTime
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -961,11 +962,7 @@ public class LlamaEngine internal constructor(
 
     internal suspend fun start() {
         try {
-            executor.execute {
-                val started = timeSource.markNow()
-                load()
-                loadTime.store(started.elapsedNow().toDouble(DurationUnit.MILLISECONDS))
-            }
+            executor.execute { loadTime.store(timeSource.measureTime { load() }.toDouble(DurationUnit.MILLISECONDS)) }
         } catch (failure: Throwable) {
             close()
             throw failure

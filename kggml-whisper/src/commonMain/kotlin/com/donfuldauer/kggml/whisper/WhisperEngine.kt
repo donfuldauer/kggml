@@ -81,7 +81,7 @@ public suspend fun WhisperEngine(
     options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
     modelPath = modelPath,
-    backendConfig = WhisperEngine.applyDeviceProfile(WhisperEngine.checkDtw(backendConfig, options)),
+    backendConfig = WhisperEngine.applyDeviceProfile(checkDtw(backendConfig, options)),
     options = options,
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
@@ -175,20 +175,6 @@ public class WhisperEngine internal constructor(
     /** The clock of [loadMs] and of every call's [InferenceTimings] (#413). */
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : InferenceEngine {
-
-    /** Configuration and outcome of the most recent successful model load. */
-    private class LoadState(
-        val config: BackendConfig,
-        val backend: ComputeBackend,
-        val usesGpu: Boolean,
-        val fallbackReason: String? = null,
-        val deviceName: String? = null,
-        /** `false` after [freeModel] until the next successful load. */
-        val loaded: Boolean = true,
-    )
-
-    /** Languages of the loaded model (fixed per model file, so they survive [reinitialize]). */
-    private class ModelLanguages(val count: Int, val multilingual: Boolean)
 
     /** Encoder window of the loaded model in frames (`kggml_whisper_n_audio_ctx`, fixed per model file, #399). */
     private val modelAudioContext = AtomicInt(FULL_WINDOW_FRAMES)
@@ -690,7 +676,7 @@ public class WhisperEngine internal constructor(
             )
             if (result.status == WhisperStatus.OK) {
                 adopt(bridge, result.handle, config, backend, fallback)
-                loadTime.store(started.elapsedNow().toDouble(DurationUnit.MILLISECONDS))
+                loadTime.store(started.elapsedMs())
                 return
             }
             val next = backend.fallback
@@ -811,8 +797,6 @@ public class WhisperEngine internal constructor(
         }
         val language = bridge.resultLanguage(current)
         bridge.check(language.status, "kggml_whisper_result_language")
-        val timings = bridge.timings(current)
-        bridge.check(timings.status, "kggml_whisper_get_timings")
         return TranscriptionResult(
             segments = segments,
             audioDurationMs = audioDurationMs,
@@ -820,7 +804,7 @@ public class WhisperEngine internal constructor(
             language = WhisperLanguages.CODES.getOrNull(language.id),
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
             speechRegions = speechRegions,
-            timings = speechTimings(timings, started.elapsedNow().toDouble(DurationUnit.MILLISECONDS), audioDurationMs),
+            timings = speechTimings(bridge.checkedTimings(current), started.elapsedMs(), audioDurationMs),
         )
     }
 
@@ -986,13 +970,8 @@ public class WhisperEngine internal constructor(
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
         val language = bridge.stateResultLanguage(stateHandle)
         bridge.check(language.status, "kggml_whisper_state_result_language")
-        val timings = bridge.stateTimings(stateHandle)
-        bridge.check(timings.status, "kggml_whisper_state_get_timings")
-        StreamedDecode(
-            segments,
-            WhisperLanguages.CODES.getOrNull(language.id),
-            StreamTimings(timings.encodeMs, timings.decodeMs, started.elapsedNow().toDouble(DurationUnit.MILLISECONDS)),
-        )
+        val timings = bridge.checkedStateTimings(stateHandle).streamTimings(started.elapsedMs())
+        StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id), timings)
     }
 
     /**
@@ -1068,17 +1047,6 @@ public class WhisperEngine internal constructor(
             hasCoreMl = bridge.hasCoreMl(),
         )
 
-        /**
-         * Rejects an explicit `useFlashAttention = true` together with DTW alignment heads (#303); returns [config].
-         */
-        internal fun checkDtw(config: BackendConfig, options: WhisperEngineOptions): BackendConfig {
-            require(options.alignmentHeads == WhisperAlignmentHeads.NONE || config.useFlashAttention != true) {
-                "WhisperEngineOptions.alignmentHeads (${options.alignmentHeads}) needs flash attention off: " +
-                    "leave BackendConfig.useFlashAttention null or set it to false"
-            }
-            return config
-        }
-
         /** [config] with this device's whisper profile applied ([DeviceProfiles.apply]). */
         internal fun applyDeviceProfile(config: BackendConfig): BackendConfig =
             DeviceProfiles.apply(DeviceProfiles.WHISPER, config)
@@ -1113,19 +1081,6 @@ public class WhisperEngine internal constructor(
             )
             engine.start()
             return engine
-        }
-
-        /** `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]. */
-        internal fun coreMlEncoderOf(modelPath: String): String =
-            modelPath.substringAfterLast('/').substringBeforeLast(".bin") + "-encoder.mlmodelc"
-
-        internal fun validateFormat(sampleRate: Int, channels: Int) {
-            if (channels !in 1..MAX_CHANNELS) {
-                throw InvalidInputException("channels must be in 1..$MAX_CHANNELS, was $channels")
-            }
-            if (sampleRate !in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE) {
-                throw InvalidInputException("sampleRate must be in $MIN_SAMPLE_RATE..$MAX_SAMPLE_RATE, was $sampleRate")
-            }
         }
     }
 }
@@ -1207,6 +1162,20 @@ internal class StreamSlot(
     fun onEngineClosed() = engineClosed()
 }
 
+/** Configuration and outcome of a WhisperEngine's most recent successful model load. */
+private class LoadState(
+    val config: BackendConfig,
+    val backend: ComputeBackend,
+    val usesGpu: Boolean,
+    val fallbackReason: String? = null,
+    val deviceName: String? = null,
+    /** `false` after `WhisperEngine.freeModel` until the next successful load. */
+    val loaded: Boolean = true,
+)
+
+/** Languages of the loaded model (fixed per model file, so they survive `WhisperEngine.reinitialize`). */
+private class ModelLanguages(val count: Int, val multilingual: Boolean)
+
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
 internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings)
 
@@ -1220,9 +1189,23 @@ internal data class StreamTimings(val encodeMs: Double = 0.0, val decodeMs: Doub
         InferenceTimings(encodeMs = encodeMs, decodeMs = decodeMs, totalMs = totalMs, audioDurationMs = audioDurationMs)
 }
 
+/** Milliseconds elapsed since this mark. */
+internal fun TimeMark.elapsedMs(): Double = elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+
+/** The native timings of the last transcription on context [handle] (#413), failing on a native error. */
+internal fun NativeWhisperBridge.checkedTimings(handle: Long): RawTimings =
+    timings(handle).also { check(it.status, "kggml_whisper_get_timings") }
+
+/** The native timings of the last decode on streaming [state] (#413), failing on a native error. */
+internal fun NativeWhisperBridge.checkedStateTimings(state: Long): RawTimings =
+    stateTimings(state).also { check(it.status, "kggml_whisper_state_get_timings") }
+
 /** The [InferenceTimings] of a transcription that took [totalMs] on the engine thread, with its native [timings]. */
 internal fun speechTimings(timings: RawTimings, totalMs: Double, audioDurationMs: Long): InferenceTimings =
-    StreamTimings(timings.encodeMs, timings.decodeMs, totalMs).toInferenceTimings(audioDurationMs)
+    timings.streamTimings(totalMs).toInferenceTimings(audioDurationMs)
+
+/** These native timings as the [StreamTimings] of a call that took [totalMs] on the engine thread. */
+internal fun RawTimings.streamTimings(totalMs: Double): StreamTimings = StreamTimings(encodeMs, decodeMs, totalMs)
 
 /**
  * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):
