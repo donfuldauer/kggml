@@ -16,6 +16,7 @@ the README and samples document (the docs audit checks every documented coordina
 | `com.donfuldauer:kggml-whisper` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; the AAR carries the whisper JNI libraries |
 | `com.donfuldauer:kggml-llama` | same; the AAR carries the llama JNI libraries |
 | `com.donfuldauer:kggml-llama-multimodal` | same; optional add-on of `kggml-llama` (libmtmd, #450): the AAR carries `libkggml_llama_mtmd(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_llama_mtmd.a` |
+| `com.donfuldauer:kggml-llama-agent` | same; optional add-on of `kggml-llama` (llama.cpp's chat parser, #407): the AAR carries `libkggml_llama_agent(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_llama_agent.a` |
 | `com.donfuldauer:kggml-diffusion` | same; the AAR carries the diffusion JNI libraries |
 | `com.donfuldauer:kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | same; optional tokenizer add-ons of `kggml-diffusion` (#450): each AAR carries `libkggml_diffusion_vocab_<name>(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_diffusion_vocab_<name>.a` |
 | `com.donfuldauer:kggml-upscaler` | same; optional ESRGAN upscaler: the AAR carries the upscaler JNI libraries, the `-jvm` jar its desktop libraries, the Apple klibs `libkggml_upscaler.a` |

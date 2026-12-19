@@ -55,7 +55,32 @@ internal data class ApplyCall(
     val addGenerationPrompt: Boolean,
     val enableThinking: Int,
     val variablesJson: String?,
-)
+    val generation: Int = LlamaChatAbi.GENERATION_PROMPT,
+    val reasonings: List<String?> = emptyList(),
+) {
+    /** Whether the call continues its final ASSISTANT message (prefill, #407). */
+    val continues: Boolean get() = generation == LlamaChatAbi.GENERATION_CONTINUE
+
+    /** Each message as the fake template renders it, `<role><think>reasoning</think>content</role>`, but the continued one. */
+    fun renderedTurns(roleNames: Map<Int, String>): List<String> = (0 until if (continues) roles.size - 1 else roles.size).map { i ->
+        val name = roleNames.getValue(roles[i])
+        "<$name>${reasonings[i]?.let { "<think>$it</think>" }.orEmpty()}${contents[i]}</$name>"
+    }
+
+    companion object {
+        /** The call [request] makes to [template], decoded. */
+        fun of(template: Long, request: RawChatRequest): ApplyCall = ApplyCall(
+            template,
+            request.roles.toList(),
+            request.contents.map { it.decodeToString() },
+            request.addGenerationPrompt,
+            request.enableThinking,
+            request.variablesJson?.decodeToString(),
+            request.generation,
+            request.reasonings.map { it?.decodeToString() },
+        )
+    }
+}
 
 internal data class ScoreCall(
     val context: Long,
@@ -227,13 +252,13 @@ internal class FakeLlamaBridge(
 
     fun kvLength(context: Long): Int = kv[context] ?: 0
 
-    private fun alloc(kind: String): Long {
+    fun alloc(kind: String): Long {
         val h = nextHandle.addAndFetch(1).toLong()
         liveRef.update { it + (h to kind) }
         return h
     }
 
-    private fun release(h: Long, kind: String) {
+    fun release(h: Long, kind: String) {
         if (h == 0L) return
         val m = liveRef.load()
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
@@ -247,7 +272,7 @@ internal class FakeLlamaBridge(
         frees.add(kind)
     }
 
-    private fun checkLive(h: Long, kind: String) = check(live[h] == kind) { "$kind $h is not live" }
+    fun checkLive(h: Long, kind: String) = check(live[h] == kind) { "$kind $h is not live" }
 
     override fun moduleVersion(): String = "1.0.0"
     override fun upstreamVersion(): String = "b12816"
@@ -603,6 +628,11 @@ internal class FakeLlamaBridge(
 
     override fun mtmdAvailable(): Boolean = multimodalInstalled
 
+    /** The agent add-on (#407), `null` when it counts as not installed. */
+    var agentBridge: LlamaAgentBridge? = null
+
+    override fun agent(): LlamaAgentBridge? = agentBridge
+
     // The add-on keeps its own last error natively; the fake shares one message for both.
     override fun mtmdLastError(): String = lastErrorText
 
@@ -745,10 +775,9 @@ internal class FakeLlamaBridge(
 
     override fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult {
         checkLive(template, "template")
-        val roles = request.roles
-        val texts = request.contents.map { it.decodeToString() }
-        val variables = request.variablesJson?.decodeToString()
-        applies.add(ApplyCall(template, roles.toList(), texts, request.addGenerationPrompt, request.enableThinking, variables))
+        val call = ApplyCall.of(template, request)
+        applies.add(call)
+        val variables = call.variablesJson
         if (variables != null && !variables.trim().startsWith("{")) {
             lastErrorText = "template variables must be a JSON object"
             return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
@@ -757,14 +786,15 @@ internal class FakeLlamaBridge(
             lastErrorText = applyError
             return RawBytesResult(applyStatus)
         }
+        if (call.continues && (call.roles.lastOrNull() != LlamaChatAbi.ROLE_ASSISTANT || call.reasonings.last() != null)) {
+            lastErrorText = "continuing a message needs a final assistant message without reasoning"
+            return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
+        }
         val rendered = buildString {
             append(templatePrefixes.getValue(template))
-            val parts = roles.indices.map { i ->
-                val name = ROLE_NAMES.getValue(roles[i])
-                "<$name>${texts[i]}</$name>"
-            }
-            renderOrder(parts).forEach { append(it) }
+            renderOrder(call.renderedTurns(ROLE_NAMES)).forEach { append(it) }
             if (request.addGenerationPrompt) append("<assistant>")
+            if (call.continues) append(call.contents.last())
         }
         return RawBytesResult(LlamaStatus.OK, rendered.encodeToByteArray())
     }

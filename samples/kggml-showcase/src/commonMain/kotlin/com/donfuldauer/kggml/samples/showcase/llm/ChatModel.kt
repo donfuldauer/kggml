@@ -6,13 +6,16 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatReply
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheConfig
 import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
+import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import com.donfuldauer.kggml.models.GgmlType
 import com.donfuldauer.kggml.models.ModelHeaderInfo
@@ -21,6 +24,7 @@ import com.donfuldauer.kggml.models.defaultModelFileSystem
 import com.donfuldauer.kggml.models.estimateLlmPeakRam
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /**
  * What to load: a GGUF model, an optional libmtmd projector, the compute configuration and the KV cache storage type
@@ -86,6 +90,31 @@ interface ChatModel : ReleasableEngine {
     fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent>
 
     /**
+     * Streams the reply like [chat], with a reasoning model's chain of thought separated from its answer
+     * (`LlamaEngine.chatEvents`, parsed by the kggml-llama-agent add-on). This default (test fakes) reports the whole
+     * [chat] reply as the answer.
+     */
+    @OptIn(ExperimentalKggmlApi::class)
+    fun chatEvents(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<ChatEvent> = flow {
+        val text = StringBuilder()
+        var tokens = 0
+        chat(messages, options, chatOptions).collect { event ->
+            when (event) {
+                is TokenEvent.Token -> {
+                    tokens++
+                    text.append(event.text)
+                    emit(ChatEvent.ContentDelta(event.text))
+                }
+                is TokenEvent.Completed -> {
+                    val reply = ChatReply(ChatMessage.assistant(text.toString()), event.stopReason, tokens, event.timings)
+                    emit(ChatEvent.Completed(reply))
+                }
+                is TokenEvent.Error -> emit(ChatEvent.Error(event.exception))
+            }
+        }
+    }
+
+    /**
      * Number of tokens the prompt [chat] renders for [messages] encodes to, for the prefill rate on the status line;
      * `null` when the model cannot tell.
      */
@@ -131,6 +160,8 @@ object LlamaChatModelFactory : ChatModelFactory {
         val projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() }
         // Image and audio prompts need the multimodal add-on (kggml-llama-multimodal), registered once before the engine loads.
         if (projectorPath != null) LlamaMultimodal.install()
+        // The chat splits a reasoning model's thinking from its answer with the agent add-on (kggml-llama-agent).
+        LlamaAgent.install()
         val options = LlamaEngineOptions(projectorPath = projectorPath)
         val engine = if (spec.kvCache == KvCacheType.F16) {
             LlamaEngine(modelPath = spec.modelPath, backendConfig = spec.config, options = options)
@@ -185,6 +216,10 @@ class LlamaChatModel(
     @OptIn(ExperimentalKggmlApi::class)
     override fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent> =
         engine.chat(messages, options, chatOptions)
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override fun chatEvents(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<ChatEvent> =
+        engine.chatEvents(messages, options, chatOptions)
 
     // The prompt chat evaluates, tokenized the way chat tokenizes it (BOS as the vocabulary requires, control tokens
     // parsed). With reusePromptCache a later turn only evaluates the suffix after the cached prefix, so the controller

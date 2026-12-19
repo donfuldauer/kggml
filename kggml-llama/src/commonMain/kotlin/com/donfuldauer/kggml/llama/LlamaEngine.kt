@@ -508,7 +508,7 @@ public class LlamaEngine internal constructor(
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun generate(prompt: String, options: GenerationOptions = GenerationOptions.DEFAULT): Flow<TokenEvent> =
-        generation(options, null) { PromptInput.raw(prompt, emptyList(), options).also { shifting.reset() } }
+        generation(options, null, ::tokenEvents) { PromptInput.raw(prompt, emptyList(), options).also { shifting.reset() } }
 
     /**
      * [generate] that shifts the context instead of stopping with [StopReason.CONTEXT_FULL], as [contextShift] says.
@@ -516,7 +516,7 @@ public class LlamaEngine internal constructor(
      */
     @ExperimentalKggmlApi
     public fun generate(prompt: String, options: GenerationOptions, contextShift: ContextShift): Flow<TokenEvent> =
-        generation(options, contextShift) { PromptInput.raw(prompt, emptyList(), options).also { shifting.reset() } }
+        generation(options, contextShift, ::tokenEvents) { PromptInput.raw(prompt, emptyList(), options).also { shifting.reset() } }
 
     /**
      * Streams the continuation of a multimodal [prompt] with in-memory [images], like [generate] without images.
@@ -580,7 +580,7 @@ public class LlamaEngine internal constructor(
         media: List<LlamaMedia>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
     ): Flow<TokenEvent> = media.toList().let { attached ->
-        generation(options, null) { PromptInput.raw(prompt, attached, options).also { shifting.reset() } }
+        generation(options, null, ::tokenEvents) { PromptInput.raw(prompt, attached, options).also { shifting.reset() } }
     }
 
     /**
@@ -596,9 +596,15 @@ public class LlamaEngine internal constructor(
      *   older assistant turns), or a reply whose text tokenizes differently from the sampled tokens, ends the shared
      *   prefix earlier: the rest is re-evaluated, which is correct, only slower. To continue later, [saveSession] after
      *   a turn, then [restoreSession] and call [chat] with the full history.
-     * - **Messages.** [messages] must not be empty and must end with a [ChatRole.USER] message; [ChatRole.SYSTEM]
-     *   messages are only allowed at the start. A template without a system role gets the system text merged into the
-     *   first user message.
+     * - **Messages.** [messages] must not be empty and must end with a [ChatRole.USER] message, or with a
+     *   [ChatRole.ASSISTANT] message to continue (#407, "prefill": the app starts the reply, e.g. `{"name": "`, and the
+     *   model continues it; the template's generation prompt is rendered, then the message's content, with no end of
+     *   turn). A template whose generation prompt is empty cannot continue a message ([InvalidInputException]), nor
+     *   can a continued message carry [ChatMessage.reasoning]. [ChatRole.SYSTEM] messages are only allowed at the
+     *   start. A template without a system role gets the system text merged into the first user message.
+     * - **Reasoning.** Everything the model writes is a [TokenEvent.Token], its reasoning (`<think>...</think>`, ...)
+     *   included; [ChatOptions.reasoning] is ignored. [chatEvents] separates reasoning from the answer.
+     *   [ChatMessage.reasoning] of earlier assistant messages is passed to the template as `reasoning_content`.
      * - **Stopping.** Generation stops on the model's end-of-generation tokens (every common end-of-turn token), which
      *   are not emitted; [GenerationOptions.stopSequences] still apply.
      * - **Special tokens.** The rendered prompt is tokenized with BOS as the vocabulary requires and with control-token
@@ -628,7 +634,7 @@ public class LlamaEngine internal constructor(
         chatOptions: ChatOptions = ChatOptions.DEFAULT,
     ): Flow<TokenEvent> {
         val conversation = messages.toList()
-        return generation(options, chatOptions.contextShift) { shifting.chatPrompt(conversation, options, chatOptions) }
+        return generation(options, chatOptions.contextShift, ::tokenEvents) { shifting.chatPrompt(conversation, options, chatOptions) }
     }
 
     /**
@@ -645,9 +651,58 @@ public class LlamaEngine internal constructor(
     ): GenerationResult = chat(messages, options, chatOptions).collectResult(options)
 
     /**
+     * Streams the assistant's reply to the conversation [messages] as [ChatEvent]s (#407): the model's reasoning
+     * ([ChatEvent.ReasoningDelta]) separated from its answer ([ChatEvent.ContentDelta]), then [ChatEvent.Completed] with
+     * the parsed [ChatReply] or [ChatEvent.Error]. Messages, history, the prompt cache, stopping, media, context shifting,
+     * cancellation and [close] behave as for [chat].
+     *
+     * [ChatOptions.reasoning] chooses the parsing:
+     * - [ChatReasoning.PARSE] (the default) and [ChatReasoning.HIDE] need the agent add-on
+     *   ([LlamaAddons.AGENT_COORDINATE], `LlamaAgent.install()`; without it a terminal [ChatEvent.Error] with
+     *   [InvalidInputException] names it). The conversation is then rendered by llama.cpp's chat layer (as llama-server
+     *   renders it), and the reply is parsed incrementally with the format that layer finds for the template (Qwen3 and
+     *   DeepSeek-R1 `<think>` blocks, gpt-oss channels, ...). A template with no reasoning markers gives only content.
+     *   [ChatTemplate.Builtin] formats are rendered by Kggml and not parsed: the reply is all content. Deltas are never
+     *   retracted, and the reasoning starts at its first non-whitespace character; [ChatEvent.Completed] carries the
+     *   authoritative message (a reply cut off inside its markers, by [GenerationOptions.maxTokens] or a stop sequence,
+     *   keeps what was parsed).
+     * - [ChatReasoning.RAW]: no parsing, as [chat]: every token's text is a [ChatEvent.ContentDelta].
+     *
+     * A continued ASSISTANT message (prefill) is part of the reply's [ChatMessage.content] but of no delta.
+     * Experimental: the chat API (#289) is new and may still change.
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public fun chatEvents(
+        messages: List<ChatMessage>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+        chatOptions: ChatOptions = ChatOptions.DEFAULT,
+    ): Flow<ChatEvent> {
+        val conversation = messages.toList()
+        val parse = chatOptions.reasoning != ChatReasoning.RAW
+        val sink = { out: ProducerScope<ChatEvent> -> ChatEventSink.of(bridges.get(), chatOptions, conversation, chatTemplates, out) }
+        return generation(options, chatOptions.contextShift, sink) { shifting.chatPrompt(conversation, options, chatOptions, parse) }
+    }
+
+    /**
+     * Runs [chatEvents] to completion and returns the parsed reply.
+     * Experimental: the chat API (#289) is new and may still change.
+     * @throws InferenceException for the failure a [ChatEvent.Error] would report.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun chatReply(
+        messages: List<ChatMessage>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+        chatOptions: ChatOptions = ChatOptions.DEFAULT,
+    ): ChatReply = chatEvents(messages, options, chatOptions).awaitReply()
+
+    /**
      * Returns the prompt [chat] would evaluate for [messages] (after BOS / EOS stripping, media markers in place),
      * without generating. Runs on the engine thread, serialized with every other call. Unlike [chat], the last message
-     * may have any role; [addGenerationPrompt] `false` renders without the template's generation prompt.
+     * may have any role; [addGenerationPrompt] `false` renders without the template's generation prompt. With it, a
+     * final ASSISTANT message is continued, as [chat] continues it. Rendered by Kggml's own renderer, as [chat] and
+     * [ChatReasoning.RAW] render (a parsed [chatEvents] renders with the agent add-on, as llama-server does).
      * Experimental: the chat API (#289) is new and may still change.
      * @throws InvalidInputException for the message and template failures [chat] reports.
      * @throws IllegalStateException if the engine is closed.
@@ -668,13 +723,16 @@ public class LlamaEngine internal constructor(
 
     /**
      * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
-     * failures are reported in-band. The decode reads a [snapshot] of [options], taken (and validated) here.
+     * failures are reported in-band. The decode reads a [snapshot] of [options], taken (and validated) here. The events
+     * go through the [TokenSink] that [sink] makes for the flow's channel on the engine thread ([tokenEvents] as they
+     * are; [chatEvents] parses them into [ChatEvent]s).
      */
-    private fun generation(
+    private fun <E> generation(
         options: GenerationOptions,
         contextShift: ContextShift?,
+        sink: (ProducerScope<E>) -> TokenSink,
         input: suspend (NativeLlamaBridge) -> PromptInput,
-    ): Flow<TokenEvent> {
+    ): Flow<E> {
         check(!isClosed) { "LlamaEngine is closed" }
         val snapshot = options.snapshot()
         return channelFlow {
@@ -683,7 +741,7 @@ public class LlamaEngine internal constructor(
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial(reconcile = false) { runGeneration(input, snapshot, contextShift, this@channelFlow) }
+                serial(reconcile = false) { runGeneration(input, snapshot, contextShift, sink(this@channelFlow)) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
@@ -761,12 +819,7 @@ public class LlamaEngine internal constructor(
      */
     public suspend fun embed(text: String, normalize: Boolean = true): FloatArray = serial {
         val bridge = bridges.get()
-        val tokens = bridge.tokenizeText(model, text, addSpecial = true, parseSpecial = false)
-        if (tokens.isEmpty()) throw InvalidInputException("text produced no tokens")
-        val limit = contextConfig.embeddingContextLength
-        if (tokens.size > limit) {
-            throw InvalidInputException("text is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
-        }
+        val tokens = bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength)
         val ctx = ensureEmbeddingContext(bridge)
         bridge.check(bridge.memoryClear(ctx), "kggml_llama_memory_clear")
         val status = abortable(bridge, ctx) { bridge.decode(ctx, tokens, 0, tokens.size, 0, 0, true) }
@@ -867,23 +920,11 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public suspend fun restoreSession(session: ByteArray): Unit = serial {
         val bridge = bridges.get()
-        val decoded = SessionCodec.decode(session)
-        if (decoded.fingerprint != fingerprint) {
-            throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
-        }
-        decoded.requireCacheTypes(SessionCodec.CacheTypes.of(kvCacheConfig), loras.digest)
-        if (decoded.tokens.size > contextLength) {
-            throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
-        }
+        val decoded = SessionCodec.decodeFor(session, fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), loras.digest, contextLength)
         shifting.reset()
         clearSessionOnThread(bridge)
         try {
-            bridge.check(bridge.stateLoad(context, SESSION_SEQ, decoded.nativeState), "kggml_llama_state_load")
-            val posMax = bridge.memorySeqPosMax(context, SESSION_SEQ)
-            bridge.check(posMax.status, "kggml_llama_memory_seq_pos_max")
-            if (posMax.value + 1 != decoded.tokens.size) {
-                throw InvalidInputException("session KV cache holds ${posMax.value + 1} positions, token history ${decoded.tokens.size}")
-            }
+            bridge.loadSessionState(context, decoded)
             this.session.set(decoded.tokens, decoded.tokens.size)
         } catch (failure: Throwable) {
             runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
@@ -1147,7 +1188,7 @@ public class LlamaEngine internal constructor(
         input: suspend (NativeLlamaBridge) -> PromptInput,
         options: GenerationOptions,
         contextShift: ContextShift?,
-        out: ProducerScope<TokenEvent>,
+        out: TokenSink,
     ) {
         val bridge = bridges.get()
         val clock = GenerationClock(timeSource)
@@ -1189,6 +1230,9 @@ public class LlamaEngine internal constructor(
         } finally {
             if (chunks != 0L) bridge.mtmdChunksFree(chunks)
             activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
+            out.release()
+            // Renderings during the generation (context-shift alignment) leave a parser session nobody takes.
+            if (!isClosed) chatTemplates.discardSession(bridge)
         }
     }
 

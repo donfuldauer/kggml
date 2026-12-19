@@ -726,7 +726,7 @@ jobs:
               macos-static) slice=macos-arm64 ;;
               *) echo "unknown Apple preset ${preset}" >&2; exit 1 ;;
             esac
-            for module in runtime whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler; do
+            for module in runtime whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler; do
               [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || apple_missing+=("${slice}/libkggml_${module}.a")
             done
           done
@@ -1303,9 +1303,12 @@ jobs:
             kggml_python scripts/ci/audit_pe_linkage.py "${engine}" "build/native-${engine}-windows-arm64/bin" \
               build/native-windows-arm64/bin --arch aarch64
           done
-          # kggml-llama-multimodal's library, built by llama's native project (issue #450).
-          kggml_python scripts/ci/audit_pe_linkage.py llama_mtmd build/native-llama-windows-arm64/bin \
-            build/native-windows-arm64/bin --arch aarch64
+          # The add-ons' libraries, built by llama's native project: kggml-llama-multimodal (issue #450) and
+          # kggml-llama-agent (issue #407).
+          for addon in llama_mtmd llama_agent; do
+            kggml_python scripts/ci/audit_pe_linkage.py "${addon}" build/native-llama-windows-arm64/bin \
+              build/native-windows-arm64/bin --arch aarch64
+          done
 
       - name: Print JVM crash reports on failure
         if: failure()

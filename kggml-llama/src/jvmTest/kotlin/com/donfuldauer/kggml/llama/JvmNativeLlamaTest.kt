@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -13,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -137,6 +139,27 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         engine.formatChat(messages, ChatOptions(ChatTemplate.Jinja(TinyLlamaModel.CHAT_TEMPLATE)))
         assertEquals(5, liveObjects(), "a new override replaces the previous one")
         assertEquals(emptySet(), entries() - before, "chat renders in memory, nothing is written to disk")
+        engine.close()
+        awaitLiveObjects(0)
+    }
+
+    @Test
+    fun agentTemplatesAndSessionsAreReleased() = runBlocking {
+        assumeTrue(KggmlLlamaJni.nativeTestHooksAvailable(), "host build without KGGML_LLAMA_TEST_HOOKS")
+        LlamaAgent.install()
+        assumeTrue(LlamaAddons.agent!!.testLiveObjects() >= 0, "agent add-on built without test hooks")
+        awaitLiveObjects(0)
+        val engine = chatEngine()
+        assertEquals(2, liveObjects(), "model + context")
+        val messages = listOf(ChatMessage.user("ab"))
+        val reply = engine.chatReply(messages, TWO_LETTERS, ChatOptions(THINKING))
+        assertEquals(3, liveObjects(), "+ the agent's templates (the engine renders nothing); the session ends with the reply")
+        engine.chatReply(messages + reply.message + ChatMessage.user("ba"), TWO_LETTERS, ChatOptions(THINKING))
+        assertEquals(3, liveObjects(), "the agent's templates are cached")
+        // A collection abandoned mid-reply frees its session too.
+        val first = engine.chatEvents(messages, ENDLESS, ChatOptions(THINKING)).first()
+        assertIs<ChatEvent.ReasoningDelta>(first)
+        assertEquals(3, liveObjects())
         engine.close()
         awaitLiveObjects(0)
     }
@@ -279,7 +302,8 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
      * (projectors, chunks) together, when the add-on is installed.
      */
     private fun liveObjects(): Long =
-        KggmlLlamaJni.nativeTestLiveObjects() + (LlamaAddons.multimodal?.testLiveObjects()?.coerceAtLeast(0L) ?: 0L)
+        KggmlLlamaJni.nativeTestLiveObjects() + (LlamaAddons.multimodal?.testLiveObjects()?.coerceAtLeast(0L) ?: 0L) +
+            (LlamaAddons.agent?.testLiveObjects()?.coerceAtLeast(0L) ?: 0L)
 
     private fun awaitLiveObjects(expected: Long) {
         val deadline = System.nanoTime() + 10_000_000_000L

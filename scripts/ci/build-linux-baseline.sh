@@ -106,10 +106,11 @@ cet=()
 # engine (readelf only: it reads ELF files of any architecture).
 if [[ ${engines} -eq 1 ]]; then
   lib="${REPO_ROOT}/build/native-release-install/lib"
-  # llama_mtmd: kggml-llama-multimodal's add-on library (issue #450), linking llama's library instead of the runtime;
+  # llama_mtmd / llama_agent: kggml-llama-multimodal's (issue #450) and kggml-llama-agent's (issue #407) add-on
+  # libraries, linking llama's library instead of the runtime;
   # diffusion_vocab_<name>: the tokenizer add-ons' data libraries, linking no Kggml or ggml library at all;
   # upscaler: kggml-upscaler (issue #292).
-  for engine in whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen \
+  for engine in whisper llama llama_mtmd llama_agent diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen \
     diffusion_vocab_mistral upscaler; do
     core="${lib}/libkggml_${engine}.so.0"
     jni="${lib}/libkggml_${engine}_jni.so"
@@ -119,7 +120,7 @@ if [[ ${engines} -eq 1 ]]; then
     }
     needed="$(readelf -d "${core}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p')"
     deps=(libggml-base.so libggml.so libkggml_runtime.so)
-    [[ "${engine}" != llama_mtmd ]] || deps=(libggml-base.so libkggml_llama.so)
+    [[ "${engine}" != llama_mtmd && "${engine}" != llama_agent ]] || deps=(libggml-base.so libkggml_llama.so)
     if [[ "${engine}" == diffusion_vocab_* ]]; then
       deps=()
       if grep -Eq '^lib(ggml|kggml_)' <<<"${needed}"; then

@@ -19,6 +19,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
 | Text generation, structured output, embeddings | `kggml-llama` |
 | Image understanding (vision-language models) | `kggml-llama`, `kggml-llama-multimodal` (call `LlamaMultimodal.install()` once) |
+| Reasoning models: the chain of thought separated from the answer | `kggml-llama`, `kggml-llama-agent` (call `LlamaAgent.install()` once) |
 | Text-to-image with SD 1.x / 2.x / XL | `kggml-diffusion` |
 | Text-to-image with SD3 / 3.5, FLUX.1, Chroma | `kggml-diffusion`, `kggml-diffusion-tokenizer-t5` |
 | Text-to-image with FLUX.2 | `kggml-diffusion`, `kggml-diffusion-tokenizer-mistral` |
@@ -72,6 +73,7 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-model-manager` | Downloads, SHA-256 verification, RAM estimates | shipped |
 | `kggml-audio` | Microphone capture as `Flow<FloatArray>` | shipped (0.5.0, [#287](https://github.com/donfuldauer/kggml/issues/287)) |
 | `kggml-llama-multimodal` | libmtmd: image input, audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)); later video input, realtime audio, text-to-speech | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
+| `kggml-llama-agent` | llama.cpp's chat layer: reasoning separated from the answer ([#407](https://github.com/donfuldauer/kggml/issues/407)); later tool calls | shipped (0.6.0, [#407](https://github.com/donfuldauer/kggml/issues/407)) |
 | `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2, ERNIE-Image | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
@@ -98,6 +100,7 @@ use (30.0; the published 0.4.0 AARs measure within a few percent of these). Ever
 | `kggml-whisper` | `libkggml_whisper` 0.56, JNI 0.07 | 0.63 | 0.67 | none worth splitting |
 | `kggml-llama` | `libkggml_llama` 4.79 (llama.cpp), JNI 0.07 | 4.86 | 5.26 | none worth splitting (libmtmd moved to `kggml-llama-multimodal` in 0.5.0; 7.18 MB before) |
 | `kggml-llama-multimodal` | `libkggml_llama_mtmd` 2.42 (libmtmd and its C ABI), JNI 0.04 | 2.46 | 2.75 | (an add-on) |
+| `kggml-llama-agent` | `libkggml_llama_agent` 2.30 (llama.cpp's chat parser, PEG parser and a private Jinja), JNI 0.04 | 2.34 | 2.50 | (an add-on) |
 | `kggml-diffusion` | `libkggml_diffusion` 3.65 (stable-diffusion.cpp + the CLIP vocabulary), JNI 0.04 | 3.70 | 4.08 | none worth splitting (the T5, UMT5, Qwen2 and Mistral vocabularies moved to the tokenizer add-ons in 0.5.0; 22.79 MB before) |
 | `kggml-diffusion-tokenizer-t5` | `libkggml_diffusion_vocab_t5` 2.43 (data), JNI 0.01 | 2.43 | 2.43 | (an add-on) |
 | `kggml-diffusion-tokenizer-umt5` | `libkggml_diffusion_vocab_umt5` 9.15 (data), JNI 0.01 | 9.16 | 9.16 | (an add-on) |

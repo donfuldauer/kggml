@@ -195,6 +195,7 @@ public object LlamaAddons {
     public const val MULTIMODAL_COORDINATE: String = "com.donfuldauer:kggml-llama-multimodal"
 
     private val multimodalBridge = AtomicReference<LlamaMultimodalBridge?>(null)
+    private val agentBridge = AtomicReference<LlamaAgentBridge?>(null)
 
     /** The multimodal add-on's bridge, or `null` when it is not installed. */
     public val multimodal: LlamaMultimodalBridge? get() = multimodalBridge.load()
@@ -202,6 +203,16 @@ public object LlamaAddons {
     /** Registers the multimodal add-on's [bridge]; returns `true` when this call registered it (a no-op otherwise). */
     @IgnorableReturnValue
     public fun registerMultimodal(bridge: LlamaMultimodalBridge): Boolean = multimodalBridge.compareAndSet(null, bridge)
+
+    /** Maven coordinate of the agent add-on, named in the error of reply parsing without it (#407). */
+    public const val AGENT_COORDINATE: String = "com.donfuldauer:kggml-llama-agent"
+
+    /** The agent add-on's bridge, or `null` when it is not installed. */
+    public val agent: LlamaAgentBridge? get() = agentBridge.load()
+
+    /** Registers the agent add-on's [bridge]; returns `true` when this call registered it (a no-op otherwise). */
+    @IgnorableReturnValue
+    public fun registerAgent(bridge: LlamaAgentBridge): Boolean = agentBridge.compareAndSet(null, bridge)
 
     /**
      * Loads `kggml-llama`'s native libraries (and the shared runtime) when they are not loaded yet: an add-on's native
@@ -212,6 +223,12 @@ public object LlamaAddons {
     public fun loadEngine() {
         val _ = LlamaBridgeHolder.platform.get() // loads on first use; the bridge itself is not needed here
     }
+
+    /** The error of [ChatReasoning.PARSE] / [ChatReasoning.HIDE] without the agent add-on. */
+    internal fun agentMissing(): InvalidInputException = InvalidInputException(
+        "ChatOptions.reasoning PARSE and HIDE need the agent add-on: add $AGENT_COORDINATE and call LlamaAgent.install() " +
+            "before chatting, or use ChatReasoning.RAW",
+    )
 
     /** The error of a projector, or a media prompt, without the multimodal add-on. */
     internal fun multimodalMissing(): InvalidInputException = InvalidInputException(

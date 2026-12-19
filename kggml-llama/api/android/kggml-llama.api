@@ -1,15 +1,68 @@
+public abstract interface class com/donfuldauer/kggml/llama/ChatEvent {
+}
+
+public final class com/donfuldauer/kggml/llama/ChatEvent$Completed : com/donfuldauer/kggml/llama/ChatEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatReply;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/llama/ChatReply;
+	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatReply;)Lcom/donfuldauer/kggml/llama/ChatEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatEvent$Completed;Lcom/donfuldauer/kggml/llama/ChatReply;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatEvent$Completed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReply ()Lcom/donfuldauer/kggml/llama/ChatReply;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/ChatEvent$ContentDelta : com/donfuldauer/kggml/llama/ChatEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatEvent$ContentDelta;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatEvent$ContentDelta;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatEvent$ContentDelta;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/ChatEvent$Error : com/donfuldauer/kggml/llama/ChatEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/core/InferenceException;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public final fun copy (Lcom/donfuldauer/kggml/core/InferenceException;)Lcom/donfuldauer/kggml/llama/ChatEvent$Error;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatEvent$Error;Lcom/donfuldauer/kggml/core/InferenceException;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatEvent$Error;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getException ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/ChatEvent$ReasoningDelta : com/donfuldauer/kggml/llama/ChatEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatEvent$ReasoningDelta;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatEvent$ReasoningDelta;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatEvent$ReasoningDelta;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/llama/ChatMessage {
 	public static final field Companion Lcom/donfuldauer/kggml/llama/ChatMessage$Companion;
 	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;)V
 	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/llama/ChatRole;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/lang/String;
 	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;)Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContent ()Ljava/lang/String;
 	public final fun getMedia ()Ljava/util/List;
+	public final fun getReasoning ()Ljava/lang/String;
 	public final fun getRole ()Lcom/donfuldauer/kggml/llama/ChatRole;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -17,6 +70,8 @@ public final class com/donfuldauer/kggml/llama/ChatMessage {
 
 public final class com/donfuldauer/kggml/llama/ChatMessage$Companion {
 	public final fun assistant (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public final fun assistant (Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public static synthetic fun assistant$default (Lcom/donfuldauer/kggml/llama/ChatMessage$Companion;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public final fun system (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public final fun user (Ljava/lang/String;Ljava/util/List;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public static synthetic fun user$default (Lcom/donfuldauer/kggml/llama/ChatMessage$Companion;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatMessage;
@@ -27,15 +82,21 @@ public final class com/donfuldauer/kggml/llama/ChatOptions {
 	public fun <init> ()V
 	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;)V
 	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;Lcom/donfuldauer/kggml/llama/ChatReasoning;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;Lcom/donfuldauer/kggml/llama/ChatReasoning;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/llama/ChatTemplate;
 	public final fun component2 ()Ljava/lang/Boolean;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Lcom/donfuldauer/kggml/llama/ContextShift;
+	public final fun component5 ()Lcom/donfuldauer/kggml/llama/ChatReasoning;
 	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;)Lcom/donfuldauer/kggml/llama/ChatOptions;
+	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;Lcom/donfuldauer/kggml/llama/ChatReasoning;)Lcom/donfuldauer/kggml/llama/ChatOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatOptions;Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatOptions;Lcom/donfuldauer/kggml/llama/ChatTemplate;Ljava/lang/Boolean;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/ContextShift;Lcom/donfuldauer/kggml/llama/ChatReasoning;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContextShift ()Lcom/donfuldauer/kggml/llama/ContextShift;
 	public final fun getEnableThinking ()Ljava/lang/Boolean;
+	public final fun getReasoning ()Lcom/donfuldauer/kggml/llama/ChatReasoning;
 	public final fun getTemplate ()Lcom/donfuldauer/kggml/llama/ChatTemplate;
 	public final fun getTemplateVariablesJson ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -44,6 +105,30 @@ public final class com/donfuldauer/kggml/llama/ChatOptions {
 
 public final class com/donfuldauer/kggml/llama/ChatOptions$Companion {
 	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/ChatOptions;
+}
+
+public final class com/donfuldauer/kggml/llama/ChatReasoning : java/lang/Enum {
+	public static final field HIDE Lcom/donfuldauer/kggml/llama/ChatReasoning;
+	public static final field PARSE Lcom/donfuldauer/kggml/llama/ChatReasoning;
+	public static final field RAW Lcom/donfuldauer/kggml/llama/ChatReasoning;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/ChatReasoning;
+	public static fun values ()[Lcom/donfuldauer/kggml/llama/ChatReasoning;
+}
+
+public final class com/donfuldauer/kggml/llama/ChatReply {
+	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;I)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public final fun component2 ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun component3 ()I
+	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;I)Lcom/donfuldauer/kggml/llama/ChatReply;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatReply;Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;IILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatReply;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMessage ()Lcom/donfuldauer/kggml/llama/ChatMessage;
+	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun getTokenCount ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/donfuldauer/kggml/llama/ChatRole : java/lang/Enum {
@@ -342,6 +427,10 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun abortActiveGeneration ()Z
 	public final fun chat (Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun chat$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun chatEvents (Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun chatEvents$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun chatReply (Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun chatReply$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun chatText (Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun chatText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ChatOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun clearSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

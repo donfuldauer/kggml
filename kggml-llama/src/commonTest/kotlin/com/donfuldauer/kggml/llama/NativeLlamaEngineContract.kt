@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import com.donfuldauer.kggml.llama.grammar.Json
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import kotlin.math.abs
@@ -736,6 +737,14 @@ abstract class NativeLlamaEngineContract {
             assertEquals(4, result.tokens.size)
             assertTrue(engine.sessionTokenCount >= TinyMmproj.IMAGE_TOKENS + 4, "session ${engine.sessionTokenCount}")
         }
+    }
+
+    // ---- reasoning (the agent add-on, #407) ---------------------------------------------------------------
+
+    @Test
+    fun reasoningIsParsedApartFromTheAnswerAndAFinalAssistantMessageIsContinued() = nativeTest {
+        LlamaAgent.install()
+        chatEngine().use { it.checkReasoning(TWO_LETTERS) }
     }
 
     protected companion object {
