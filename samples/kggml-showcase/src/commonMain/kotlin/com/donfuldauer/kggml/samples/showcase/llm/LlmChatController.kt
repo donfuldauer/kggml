@@ -444,9 +444,7 @@ class LlmChatController(
                 .streamInto(reply, reasoning, onMessage = { parsed = it }) { text, thinking ->
                     mutableState.update { it.copy(streaming = text.trim(), streamingReasoning = thinking?.trim()) }
                 }
-            // The engine's own timings (#413) when it reports them, else the wall clock around the collection.
-            val timing = (result.engineTimings?.generationLabel() ?: result.timing(promptTokens)?.label)
-                ?.let { " · $it" }.orEmpty()
+            val timing = result.timingLabel(promptTokens)
             val dropped = droppedLabel(model.chatDroppedMessages)
             mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
         } finally {
@@ -816,6 +814,10 @@ class LlmChatController(
         fun timing(promptTokens: Int?): GenerationTiming? = firstTokenAt?.let { first ->
             GenerationTiming(promptTokens, tokens, first, (lastTokenAt ?: first) - first)
         }
+
+        /** ` · <timing>` for the status line: the engine's own timings (#413), else the wall clock, else empty. */
+        fun timingLabel(promptTokens: Int?): String =
+            (engineTimings?.generationLabel() ?: timing(promptTokens)?.label)?.let { " · $it" }.orEmpty()
     }
 
     /**
