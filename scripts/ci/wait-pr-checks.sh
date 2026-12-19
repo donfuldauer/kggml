@@ -9,9 +9,12 @@
 #
 # Usage: scripts/ci/wait-pr-checks.sh <PR> [--poll SECONDS] [--queued-deadline MIN]
 #                                          [--running-deadline MIN] [--no-fail-fast] [--once] [--require-ci]
+#                                          [--head SHA]
 #
 # Exit codes:
-#   0  every check finished green (pass / skipped), and every workflow the push starts has a run
+#   0  every check finished green (pass / skipped), every workflow the push starts has a run, and every workflow run
+#      on the head is completed (a run's later jobs, such as ci.yml's OS jobs after `classify`, exist only once
+#      earlier ones finish)
 #   1  a check failed or was cancelled (with fail-fast, as soon as the first one does); a cancelled copy of a job
 #      that also passed in another run on the same head (a duplicate) does not count. Also: the PR has a merge
 #      conflict while a workflow it should start has no run (GitHub starts no pull_request run until it is resolved)
@@ -20,10 +23,20 @@
 #      infrastructure failure
 #   3  cannot query checks (no `gh`, not authenticated, PR not found): poll the check runs another way
 #      (e.g. GitHub MCP `pull_request_read` method `get_check_runs`) on a short tracked timer instead
-#   4  with --once: checks are still pending, or a workflow the push starts has no run yet
+#   4  with --once: checks are still pending, a workflow the push starts has no run yet, or the PR head is not yet
+#      the pushed commit
+#   5  the PR head did not become the pushed commit (below) within --queued-deadline: not a runner failure, and no
+#      check was read; the PR's checks describe another commit. Check what the branch holds and push again
 #
 # --once evaluates the checks a single time instead of polling (.github/workflows/auto-approve.yml runs it each time
 # a check finishes). --require-ci does not take a head whose commit message skips CI for green: exit 1 instead.
+# --head SHA waits for the PR head to be SHA (a full or abbreviated commit id) before reading any check.
+#
+# GitHub updates a PR's head a few seconds after a push, so right after `git push` the PR can still name the previous
+# head, whose checks may all be green (#490). Without --head, when this checkout is on the PR's branch and pushes it
+# to the PR's head repository, the commit it last pushed there (`@{push}`, else `<remote>/<branch>`) is waited for
+# while the PR head is any other commit this checkout knows (the previous head, also after a force-push back to an
+# ancestor). A head unknown here (someone else's newer push) is taken as it is; pass --head after a force-push.
 #
 # GitHub creates a push's workflow runs one by one, seconds apart, so the checks listed at first can all be green
 # while others do not exist yet. The script therefore works out which workflows the push starts, from their
@@ -37,7 +50,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
   exit 3
 }
 
@@ -50,6 +63,7 @@ RUNNING_DEADLINE=60
 FAIL_FAST=1
 ONCE=0
 REQUIRE_CI=0
+WANT_HEAD=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --poll)
@@ -75,6 +89,10 @@ while [[ $# -gt 0 ]]; do
     --require-ci)
       REQUIRE_CI=1
       shift
+      ;;
+    --head)
+      WANT_HEAD="$2"
+      shift 2
       ;;
     -h | --help) usage ;;
     *)
@@ -104,7 +122,7 @@ trap 'rm -rf "$ERR" "$WAIT_CACHE"' EXIT
 # when no other copy passed (a superseded or hand-cancelled duplicate does not fail the PR). Checks from apps that are
 # not Actions jobs are taken from `gh pr checks` as they are.
 collect_checks() {
-  PR="$PR" SCRIPT_DIR="$SCRIPT_DIR" WAIT_CACHE="$WAIT_CACHE" python3 - <<'PY'
+  PR="$PR" SCRIPT_DIR="$SCRIPT_DIR" WAIT_CACHE="$WAIT_CACHE" WANT_HEAD="$WANT_HEAD" python3 - <<'PY'
 import json, os, re, subprocess, sys
 
 sys.path.insert(0, os.environ["SCRIPT_DIR"])
@@ -180,6 +198,44 @@ else:
             "link": st.get("target_url") or "",
         })
 
+def git(*args):
+    p = subprocess.run(["git", *args], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+def awaited_head():
+    """The commit the PR head must become before its checks mean anything (#490), or None. GitHub moves the PR head
+    a few seconds after a push: until then the PR names the previous head, whose checks can all be green."""
+    want = os.environ.get("WANT_HEAD", "").strip().lower()
+    if want:
+        return None if sha.lower().startswith(want) else want
+    branch = git("symbolic-ref", "--short", "-q", "HEAD")
+    head = pull.get("head") or {}
+    if not branch or branch != head.get("ref"):
+        return None
+    # The remote-tracking ref of the branch's push destination, and only when that remote is the PR's head repository
+    # (a fork PR's branch can share its name with one of the base repository).
+    remote = git("for-each-ref", "--format=%(push:remotename)", f"refs/heads/{branch}") or "origin"
+    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", git("remote", "get-url", remote) or "")
+    if not m or f"{m.group(1)}/{m.group(2)}".lower() != ((head.get("repo") or {}).get("full_name") or "").lower():
+        return None
+    tracking = git("rev-parse", "--symbolic-full-name", "@{push}") or f"refs/remotes/{remote}/{branch}"
+    pushed = git("rev-parse", "--verify", "-q", f"{tracking}^{{commit}}")
+    if not pushed or pushed == sha:
+        return None
+    # Any other PR head this checkout knows is one it pushed or fetched before (an ordinary push, a rebase, a
+    # force-push back to an ancestor, with or without a reflog record of it): wait for the pushed commit exactly.
+    # Never accept a known head because it contains the pushed commit: after a rewind the old head does. Only a head
+    # unknown here (someone else's newer push, not fetched) is taken as it is; `--head <sha>` fences even that.
+    if git("cat-file", "-e", f"{sha}^{{commit}}") is None:
+        return None
+    return pushed
+
+awaited = awaited_head()
+if awaited:
+    print(json.dumps({"checks": [], "missing": [], "unpredictable": {}, "skip_ci": False, "conflict": False,
+                      "stale_head": {"pr": sha, "pushed": awaited}}))
+    sys.exit(0)
+
 runs = []
 for page in range(1, 11):
     batch = json.loads(gh("api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100&page={page}"))["workflow_runs"]
@@ -197,14 +253,43 @@ def bucket(job):
 copies = {}
 for run in runs:
     jobs = json.loads(gh("api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"))["jobs"]
-    for job in jobs:
-        copies.setdefault((run["name"], job["name"]), []).append({
-            "name": job["name"],
-            "bucket": bucket(job),
-            "state": (job["conclusion"] or job["status"] or "").upper(),
-            "startedAt": job.get("started_at") or "",
-            "link": job.get("html_url") or "",
+    entries = [{
+        "name": job["name"],
+        "bucket": bucket(job),
+        "state": (job["conclusion"] or job["status"] or "").upper(),
+        "startedAt": job.get("started_at") or "",
+        "link": job.get("html_url") or "",
+    } for job in jobs]
+    status = run.get("status") or "completed"
+    if status != "completed" and not any(e["bucket"] == "pending" for e in entries):
+        # Every job listed so far is done, but the run is not: it creates further jobs once earlier ones finish
+        # (ci.yml's OS jobs after `classify`, a report job after them), and the jobs API can list them late. The run
+        # itself stays pending until it completes (#490). Its running deadline counts from its last finished job (from
+        # the run's start when it has none): a long run whose final job just ended is not overdue. While one of its
+        # jobs is pending, that job's own deadline applies, as for every check (a run with sequential jobs can take
+        # longer than one job's deadline: ci.yml's ran 61 min on PR #481).
+        done = [j.get("completed_at") for j in jobs if j.get("completed_at")]
+        since = max(done) if done else (run.get("run_started_at") or "")
+        # Keyed by run, apart from the job-name grouping of duplicate runs: one run's record never hides another's.
+        copies[("\0run", str(run.get("id")))] = [{
+            "name": f"{run['name']} (workflow run {status}, more jobs to come)",
+            "bucket": "pending",
+            "state": status.upper(),
+            "startedAt": since if status == "in_progress" else "",
+            "link": run.get("html_url") or "",
+        }]
+    elif status == "completed" and not jobs and run.get("conclusion") not in (None, "success", "neutral", "skipped",
+                                                                              "cancelled", "stale"):
+        # A run that failed before creating any job (an invalid workflow file: startup_failure) is a failure.
+        entries.append({
+            "name": f"{run['name']} (workflow run)",
+            "bucket": "fail",
+            "state": (run.get("conclusion") or "").upper(),
+            "startedAt": run.get("run_started_at") or "",
+            "link": run.get("html_url") or "",
         })
+    for entry in entries:
+        copies.setdefault((run["name"], entry["name"]), []).append(entry)
 
 def expectations(base):
     """(workflow paths a push to the PR starts, {path: why unpredictable}, whether the head commit message skips CI),
@@ -303,13 +388,22 @@ for c in checks:
         pending.append(label)
         check_state = (c.get("state") or "").upper()  # not `state`: that is the parsed CHECKS_JSON
         run_min = started_min(c)
-        if check_state in ("QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED") or run_min is None:
+        queued = check_state in ("QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED", "ACTION_REQUIRED")
+        if queued or run_min is None:
             if waited_min >= queued_deadline:
                 stale.append(f"queued >= {queued_deadline:.0f} min: {label}")
         elif run_min >= running_deadline:
             stale.append(f"running {run_min:.0f} min >= {running_deadline:.0f} min: {label}")
 
 stamp = time.strftime("%H:%M:%S")
+stale_head = state.get("stale_head")
+if stale_head:
+    print(f"[{stamp}] PR head {stale_head['pr'][:12]} is not yet the pushed commit {stale_head['pushed'][:12]}",
+          file=sys.stderr)
+    if waited_min >= queued_deadline:
+        print(f"HEAD MISMATCH\nthe PR head is still {stale_head['pr']} {queued_deadline:.0f} min after start, "
+              f"not the pushed commit {stale_head['pushed']}"); sys.exit(5)
+    sys.exit(10)  # keep waiting
 not_started = f", {len(missing)} workflow(s) not started" if missing else ""
 print(f"[{stamp}] {len(checks)} checks: {len(pending)} pending, {len(failed)} failed{not_started}", file=sys.stderr)
 if failed and (fail_fast or (not pending and not missing)):

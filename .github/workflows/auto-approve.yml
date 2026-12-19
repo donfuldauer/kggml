@@ -8,7 +8,9 @@ name: Auto-approve the owner's green PRs
 #
 # workflow_run lists every workflow a pull request starts (scripts/tests/test_pr_workflows.py keeps the list complete);
 # check_suite (other apps' check suites; GitHub Actions' own do not trigger workflows) and status cover the checks that
-# are not Actions workflows, such as CodeRabbit's.
+# are not Actions workflows, such as CodeRabbit's. A cancelled run also re-evaluates: when a superseded duplicate on the
+# same head is the last run to finish, no other event follows it, and the waiter still decides (a cancelled job counts
+# as green only when another copy of it passed).
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs only default-branch code; the PR head is read over the API, never checked out
     workflows:
@@ -38,7 +40,7 @@ jobs:
       (github.event_name == 'workflow_run' &&
         github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
-        contains(fromJSON('["success", "skipped", "neutral"]'), github.event.workflow_run.conclusion)) ||
+        contains(fromJSON('["success", "skipped", "neutral", "cancelled"]'), github.event.workflow_run.conclusion)) ||
       (github.event_name == 'check_suite' &&
         github.event.check_suite.app.slug != 'github-actions' &&
         contains(fromJSON('["success", "skipped", "neutral"]'), github.event.check_suite.conclusion)) ||
