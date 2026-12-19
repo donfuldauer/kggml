@@ -7,6 +7,18 @@
 #include <string>
 #include <vector>
 
+// LeakSanitizer is on in the Linux ASan builds (scripts/ci/sanitizers/env.sh; Apple's has none).
+#if defined(__linux__) && defined(__SANITIZE_ADDRESS__)
+#    define KGGML_TEST_LSAN 1
+#elif defined(__linux__) && defined(__has_feature)
+#    if __has_feature(address_sanitizer)
+#        define KGGML_TEST_LSAN 1
+#    endif
+#endif
+#ifdef KGGML_TEST_LSAN
+#    include <sanitizer/lsan_interface.h>
+#endif
+
 using namespace kggml::test;
 
 namespace {
@@ -295,9 +307,6 @@ TEST_F(LlamaSamplerTest, LazyGrammarParametersAreValidated) {
     p.grammar_trigger_patterns = null_pattern;
     invalid.push_back(p);
     p = lazy();
-    p.grammar_trigger_patterns = broken;
-    invalid.push_back(p);
-    p = lazy();
     p.n_grammar_trigger_patterns = -1;
     invalid.push_back(p);
     p = lazy();
@@ -323,6 +332,24 @@ TEST_F(LlamaSamplerTest, LazyGrammarParametersAreValidated) {
         kggml_llama_sampler * s = nullptr;
         EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &invalid[i], &s), KGGML_STATUS_INVALID_ARGUMENT) << i;
         EXPECT_EQ(s, nullptr) << i;
+    }
+    {
+        // An invalid trigger pattern: llama.cpp's llama_sampler_init_grammar_impl news its context, then
+        // llama_grammar_init_impl throws std::regex_error and the context is never freed (pinned b12816), which
+        // kggml_llama.cpp cannot reach. LeakSanitizer ignores only the allocations of this one call (#482), so any
+        // other grammar sampler leak still fails the ASan run.
+        p = lazy();
+        p.grammar_trigger_patterns = broken;
+#ifdef KGGML_TEST_LSAN
+        __lsan_disable();
+#endif
+        kggml_llama_sampler * s = nullptr;
+        const auto status = kggml_llama_sampler_create(model_.get(), &p, &s);
+#ifdef KGGML_TEST_LSAN
+        __lsan_enable();
+#endif
+        EXPECT_EQ(status, KGGML_STATUS_INVALID_ARGUMENT) << "an invalid trigger pattern";
+        EXPECT_EQ(s, nullptr);
     }
     EXPECT_NE(make(lazy()), nullptr);
 }

@@ -20,12 +20,19 @@
 #include <cstdarg>
 #include <cstdio>
 #include <limits>
-#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+
+#if defined(__clang__) && !defined(__GNUC__)
+// Clang targeting the MSVC ABI (Windows arm64) defines no __GNUC__, so common.h's LLAMA_COMMON_ATTRIBUTE_FORMAT is
+// empty there and -Wmissing-format-attribute flags the vsnprintf calls below: redeclare it with the attribute.
+// NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/common.h declares.
+__attribute__((format(printf, 1, 2))) std::string string_format(const char * fmt, ...);
+#endif
 
 // common/common.cpp:464-477.
 // NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/common.h declares and the chat layer calls.
@@ -63,10 +70,19 @@ void string_replace_all(std::string & s, const std::string & search, const std::
     s = std::move(builder);
 }
 
-// common/common.cpp:545-548.
+// common/common.cpp:545-548, without <regex>: upstream replaces every match of "[.^$|()*+?\\[\\]{}\\\\]" with "\\$&",
+// i.e. puts a backslash before each of those characters, which this loop does byte by byte. Building a std::regex here
+// made GCC 15's -Wmaybe-uninitialized fire inside libstdc++'s <regex> (std::function moves in _NFA) under ASan and
+// -Werror (#482), and the chat layer needs only the escaped string.
 std::string regex_escape(const std::string & s) {
-    static const std::regex special_chars("[.^$|()*+?\\[\\]{}\\\\]");
-    return std::regex_replace(s, special_chars, "\\$&");
+    static constexpr std::string_view special_chars = ".^$|()*+?[]{}\\";
+    std::string escaped;
+    escaped.reserve(s.size());
+    for (const char c : s) {
+        if (special_chars.find(c) != std::string_view::npos) escaped.push_back('\\');
+        escaped.push_back(c);
+    }
+    return escaped;
 }
 
 // common/common.cpp:550-559.
