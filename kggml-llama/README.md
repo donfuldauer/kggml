@@ -472,6 +472,24 @@ println(alm.chatText(listOf(question), GenerationOptions(maxTokens = 96)).text)
   Realtime) or a voice reference for speech output (TTS, Moshi): their projectors report `supportsAudio == false`.
   Audio generation is not supported.
 
+## Timing statistics
+
+Every generation reports how long it took (experimental, #413): `TokenEvent.Completed.timings` and
+`GenerationResult.timings` (`InferenceTimings` of `:kggml-core-api`) hold
+
+- `promptTokens` / `promptMs`: the prompt tokens this call evaluated and the time it took to prepare (template,
+  tokenization) and evaluate them. A prefix reused from the KV cache (`GenerationOptions.reusePromptCache`, a chat's
+  earlier turns) is not evaluated again and not counted; for a multimodal prompt it counts its KV-cache positions;
+- `generatedTokens` / `generationMs`: the emitted tokens and the time from the end of the prompt evaluation to the end
+  of the generation (sampling, decoding, detokenizing; with a draft model, its proposals too);
+- `timeToFirstTokenMs`, `totalMs` and the derived `promptTokensPerSecond` / `generationTokensPerSecond`.
+
+They are measured with a monotonic clock on the engine's thread, from the start of the call's work there: time the
+call waited for the engine (another call running) and time the engine waited for a slow collector of `generate` /
+`chat` are not included, unlike wall-clock time around the call. `LlamaEngine.loadMs` is how long loading the model,
+its context, projector and draft model took. `GenerationResult` equality ignores `timings`, so two runs of a
+deterministic generation still compare equal; `TokenEvent.Completed` is a data class and compares them.
+
 ## Backends
 
 `BackendConfig` is applied when the model is loaded: `CPU_ONLY` hands llama.cpp an empty device list (no GPU backend

@@ -141,15 +141,18 @@ public final class com/donfuldauer/kggml/llama/ChatReasoning : java/lang/Enum {
 }
 
 public final class com/donfuldauer/kggml/llama/ChatReply {
-	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;I)V
+	public fun <init> (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;ILcom/donfuldauer/kggml/core/InferenceTimings;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;ILcom/donfuldauer/kggml/core/InferenceTimings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public final fun component2 ()Lcom/donfuldauer/kggml/core/StopReason;
 	public final fun component3 ()I
-	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;I)Lcom/donfuldauer/kggml/llama/ChatReply;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatReply;Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;IILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatReply;
+	public final fun component4 ()Lcom/donfuldauer/kggml/core/InferenceTimings;
+	public final fun copy (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;ILcom/donfuldauer/kggml/core/InferenceTimings;)Lcom/donfuldauer/kggml/llama/ChatReply;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatReply;Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/core/StopReason;ILcom/donfuldauer/kggml/core/InferenceTimings;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatReply;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getMessage ()Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun getTimings ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun getTokenCount ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -323,18 +326,24 @@ public final class com/donfuldauer/kggml/llama/GenerationResult {
 	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)V
 	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;Lcom/donfuldauer/kggml/core/InferenceTimings;)V
+	public synthetic fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;Lcom/donfuldauer/kggml/core/InferenceTimings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()[I
 	public final fun component3 ()Lcom/donfuldauer/kggml/core/StopReason;
 	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;Lcom/donfuldauer/kggml/core/InferenceTimings;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;Lcom/donfuldauer/kggml/core/InferenceTimings;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getLogprobs ()Ljava/util/List;
 	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
 	public final fun getText ()Ljava/lang/String;
+	public final fun getTimings ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun getTokens ()[I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -508,6 +517,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getContextConfig ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
 	public final fun getContextLength ()I
 	public final fun getKvCacheConfig ()Lcom/donfuldauer/kggml/llama/KvCacheConfig;
+	public final fun getLoadMs ()D
 	public final fun getLoraScales ()Ljava/util/List;
 	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
 	public final fun getModelPath ()Ljava/lang/String;

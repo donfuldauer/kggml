@@ -217,7 +217,7 @@ abstract class NativeLlamaEngineContract {
             val events = engine.generate("ab", GenerationOptions.GREEDY.copy(maxTokens = 12)).toList()
             val completed = assertIs<TokenEvent.Completed>(events.last())
             val tokens = events.filterIsInstance<TokenEvent.Token>()
-            assertEquals(completed.tokenCount, tokens.size)
+            engine.checkGenerationTimings(completed, tokens.size) // the token count and timings (#413)
             assertEquals(tokens.indices.toList(), tokens.map { it.index })
             assertTrue(tokens.all { it.tokenId in 0 until TinyLlamaModel.VOCAB })
             assertEquals(engine.greedy("ab", 12, reuse = false), engine.greedy("ab", 12, reuse = false))

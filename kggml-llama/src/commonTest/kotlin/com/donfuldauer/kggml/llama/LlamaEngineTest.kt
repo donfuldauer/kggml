@@ -238,7 +238,8 @@ class LlamaEngineTest {
             val events = engine.events("hi")
             assertEquals(4, events.size)
             assertEquals(TokenEvent.Token(0, FakeLlamaBridge.tokensOf("o").single(), "o"), events[0])
-            assertEquals(TokenEvent.Completed(3, StopReason.END_OF_GENERATION), events.last())
+            val completed = assertIs<TokenEvent.Completed>(events.last())
+            assertEquals(TokenEvent.Completed(3, StopReason.END_OF_GENERATION), completed.copy(timings = null))
             assertEquals("ok!", events.text())
             // Prompt = BOS + "hi" in one batch with logits for the last token, then one decode per emitted token
             // (the end-of-generation token is never evaluated).

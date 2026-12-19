@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatRole
@@ -161,5 +162,20 @@ class LlmChatTimingTest {
         val instant = GenerationTiming(promptTokens = 7, generatedTokens = 3, timeToFirstToken = Duration.ZERO, decodeSpan = Duration.ZERO)
         assertNull(instant.prefillTokensPerSecond, "no rate over zero time")
         assertEquals("prefill 7 tok in 0.0 s · TTFT 0.0 s", instant.label)
+    }
+
+    @Test
+    fun engineTimingsLabelPromptDecodeAndTimeToFirstToken() {
+        val timings = InferenceTimings(
+            promptTokens = 512,
+            promptMs = 900.0,
+            generatedTokens = 383,
+            generationMs = 10_000.0,
+            timeToFirstTokenMs = 960.0,
+            totalMs = 10_900.0,
+        )
+        assertEquals("prompt 512 tok in 0.9 s (568.9 tok/s) · decode 38.3 tok/s · TTFT 1.0 s", timings.generationLabel())
+        // A reused prompt with nothing generated: only what was measured.
+        assertEquals("", InferenceTimings(totalMs = 1.0).generationLabel())
     }
 }

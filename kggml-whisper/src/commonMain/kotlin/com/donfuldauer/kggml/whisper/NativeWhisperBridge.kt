@@ -110,6 +110,12 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_state_result_language()`: language of the last decode on [state]. */
     fun stateResultLanguage(state: Long): RawLanguageResult
 
+    /** `kggml_whisper_get_timings()`: where the last transcription on [handle] spent its time (#413). */
+    fun timings(handle: Long): RawTimings
+
+    /** `kggml_whisper_state_get_timings()`: where the last decode on [state] spent its time (#413). */
+    fun stateTimings(state: Long): RawTimings
+
     // ---- streaming states (whisper_init_state / whisper_full_with_state / whisper_free_state) ----
 
     /** `kggml_whisper_state_create()`: a separately allocated whisper_state on context [handle]. */
@@ -259,6 +265,20 @@ internal class RawDetectionResult(
 
 /** `kggml_whisper_result_language()`: language [id] (`-1` = none) and its detection [probability] (`< 0` = given). */
 internal data class RawLanguageResult(val status: Int, val id: Int, val probability: Float)
+
+/**
+ * `kggml_whisper_timings` (#413): milliseconds in the log-mel spectrogram, the encoder (with language detection), the
+ * decoder and sampling; encoder passes and sampled tokens. All zero unless [status] is OK.
+ */
+internal data class RawTimings(
+    val status: Int,
+    val melMs: Double = 0.0,
+    val encodeMs: Double = 0.0,
+    val decodeMs: Double = 0.0,
+    val sampleMs: Double = 0.0,
+    val encodes: Int = 0,
+    val decodedTokens: Int = 0,
+)
 
 /** A status code plus token ids (empty unless [status] is OK). */
 internal class RawTokensResult(val status: Int, val tokens: IntArray = IntArray(0))

@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -104,6 +105,26 @@ abstract class NativeWhisperEngineContract {
     }
 
     @Test
+    fun transcriptionsReportTheirTimings() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            assertTrue(engine.loadMs > 0.0, "load: ${engine.loadMs}")
+            val result = engine.transcribe(noise(32_000))
+            val timings = assertNotNull(result.timings)
+            assertEquals(2_000L, timings.audioDurationMs)
+            val encodeMs = assertNotNull(timings.encodeMs)
+            val decodeMs = assertNotNull(timings.decodeMs)
+            assertTrue(encodeMs > 0.0 && decodeMs >= 0.0, "$timings")
+            assertTrue(timings.totalMs >= encodeMs + decodeMs, "$timings")
+            assertTrue(assertNotNull(timings.realTimeFactor) > 0.0, "$timings")
+            assertEquals(timings, assertIs<Completed>(result.toEvents().last()).timings)
+            val events = engine.transcribeStream(chunked(speech(2_000), silence(1_000))).toList()
+            val streamed = assertNotNull(assertIs<Completed>(events.last()).timings)
+            assertEquals(3_000L, streamed.audioDurationMs)
+            assertTrue(streamed.totalMs > 0.0 && assertNotNull(streamed.encodeMs) > 0.0, "$streamed")
+        }
+    }
+
+    @Test
     fun beamSearchAndGreedyBestOfOneDecode() = nativeTest {
         WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
             for (decoding in listOf(WhisperDecoding.BeamSearch(beamSize = 5), WhisperDecoding.Greedy(bestOf = 1))) {
@@ -184,12 +205,14 @@ abstract class NativeWhisperEngineContract {
             assertEquals(progress.distinct().sorted(), progress, "progress strictly increases")
             assertEquals(100, progress.last())
             assertEquals(expected.segments.map { it.toEvent() }, events.filterIsInstance<CommittedSegment>())
-            assertEquals(Completed(expected.segments.size, 40_000), events.last())
+            val completed = assertIs<Completed>(events.last())
+            assertEquals(Completed(expected.segments.size, 40_000), completed.copy(timings = null))
+            assertNotNull(completed.timings?.encodeMs, "the engine reports its timings with the events (#413)")
             assertEquals(1, events.count { it is Completed })
 
             // 16-bit input at 48 kHz stereo is converted natively like transcribe's.
             val pcm16 = engine.transcribeEvents(ShortArray(96_000), sampleRate = 48_000, channels = 2).toList()
-            assertEquals(Completed(engine.transcribe(ShortArray(96_000), 48_000, 2).segments.size, 1000), pcm16.last())
+            assertEquals(Completed(engine.transcribe(ShortArray(96_000), 48_000, 2).segments.size, 1000), pcm16.last().untimed())
         }
     }
 
@@ -242,7 +265,7 @@ abstract class NativeWhisperEngineContract {
                 assertEquals(emptyList(), result.speechRegions)
                 assertTrue(result.segments.isEmpty(), "${result.segments}")
                 val events = engine.transcribeStream(chunked(speech(2_000), silence(1_000)), options = sileroStream).toList()
-                assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events)
+                assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events.untimed())
             }
             assertFailsWith<ModelLoadException> {
                 WhisperEngine(modelPath, BackendConfig.CPU, WhisperEngineOptions(vadModelPath = "$never.missing"))

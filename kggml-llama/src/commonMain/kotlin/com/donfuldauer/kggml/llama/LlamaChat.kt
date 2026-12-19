@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.StopReason
 
 /**
@@ -338,9 +339,16 @@ public enum class ChatReasoning {
  *   A continued message (prefill) is included: its text starts the content. Append it to the history as it is.
  * @property stopReason why generation stopped.
  * @property tokenCount the number of tokens generated.
+ * @property timings where the generation spent its time (#413): the generation's
+ *   [com.donfuldauer.kggml.core.TokenEvent.Completed.timings], `null` when it reported none.
  */
 @ExperimentalKggmlApi
-public data class ChatReply(val message: ChatMessage, val stopReason: StopReason, val tokenCount: Int)
+public data class ChatReply(
+    val message: ChatMessage,
+    val stopReason: StopReason,
+    val tokenCount: Int,
+    val timings: InferenceTimings? = null,
+)
 
 /**
  * An event of [LlamaEngine.chatEvents] (#407): the reply streamed as reasoning and answer, then [Completed] or [Error].

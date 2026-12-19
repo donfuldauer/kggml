@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
@@ -407,6 +408,15 @@ class WhisperStudioControllerTest {
         assertEquals("Transcribed 2.0 s in 3.00 s (RTF 1.50)", transcriptionTiming(2_000, 3.seconds))
         assertEquals("Transcribed 1.5 s in 0.00 s (RTF 0.00)", transcriptionTiming(1_500, Duration.ZERO))
         assertEquals("Transcribed 0.0 s in 0.01 s", transcriptionTiming(0, 5.milliseconds), "no RTF without audio")
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
+    fun engineTimingsShowTheRealTimeFactorAndTheEncoderAndDecoderTime() {
+        val timings = InferenceTimings(encodeMs = 100.0, decodeMs = 200.0, totalMs = 500.0, audioDurationMs = 2_000)
+        assertEquals("Transcribed 2.0 s in 0.50 s (RTF 0.25 · encode 0.10 s · decode 0.20 s)", transcriptionTiming(timings))
+        assertEquals(" · RTF 0.25", streamTiming(TranscriptionEvent.Completed(1, 2_000, timings)))
+        assertEquals("", streamTiming(TranscriptionEvent.Completed(1, 2_000)))
     }
 
     @Test

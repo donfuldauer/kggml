@@ -37,6 +37,7 @@ internal suspend fun LlamaEngine.checkForcedOpenThinkingIsReasoning(twoLetters: 
     val parse = ChatOptions(THINKING)
     val events = engine.chatEvents(messages, twoLetters, parse).toList()
     val reply = assertIs<ChatEvent.Completed>(events.last()).reply
+    assertEquals(reply.tokenCount, assertNotNull(reply.timings).generatedTokens) // #413
     assertEquals(StopReason.END_OF_GENERATION, reply.stopReason)
     assertEquals(2, reply.tokenCount)
     val reasoning = assertNotNull(reply.message.reasoning)
