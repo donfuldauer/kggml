@@ -107,7 +107,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(bench.validate_manifest(manifest), [])
         self.assertEqual(
             [m["id"] for m in bench.select_models(manifest, "ci", None)],
-            ["whisper-tiny-en-q8", "llama-qwen05-q4km", "diffusion-sdxs-512"],
+            ["whisper-tiny-en-q8", "moonshine-streaming-tiny-q8", "llama-qwen05-q4km", "diffusion-sdxs-512"],
         )
         self.assertEqual(len(bench.select_models(manifest, "extended", None)), len(manifest["models"]))
         self.assertEqual(
@@ -125,6 +125,8 @@ class ManifestTest(unittest.TestCase):
                 ("whisper-tiny-en-q8", "transcribe"),
                 ("whisper-tiny-en-q8-stream", "stream"),
                 ("whisper-tiny-en-q8-stream-fit-audio", "stream-fit-audio"),
+                ("moonshine-streaming-tiny-q8", "transcribe"),
+                ("moonshine-streaming-tiny-q8-stream", "stream"),
                 ("llama-qwen05-q4km", None),
                 ("diffusion-sdxs-512", None),
             ],
@@ -142,6 +144,13 @@ class ManifestTest(unittest.TestCase):
         )
         with self.assertRaises(bench.BenchmarkError):
             bench.select_models(manifest, "ci", ["llama-qwen05-q4km-stream"])
+        # #402: a transcribe model streams, but has no encoder window to fit.
+        self.assertEqual(
+            [m["id"] for m in bench.select_models(manifest, "ci", ["moonshine-streaming-tiny-q8-stream"])],
+            ["moonshine-streaming-tiny-q8"],
+        )
+        with self.assertRaises(bench.BenchmarkError):
+            bench.select_models(manifest, "ci", ["moonshine-streaming-tiny-q8-stream-fit-audio"])
 
     def test_child_args_pass_the_workload(self) -> None:
         args = bench.child_args(

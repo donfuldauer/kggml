@@ -6,6 +6,9 @@ import com.donfuldauer.kggml.models.HuggingFaceFile
 /** What a catalog model is used for (decides which screen can use it). */
 enum class ModelKind(val label: String) {
     WHISPER("Speech (whisper.cpp)"),
+
+    /** A Moonshine streaming model for `kggml-transcribe` (#402): the Whisper Studio runs it with `TranscribeEngine`. */
+    MOONSHINE("Speech (transcribe.cpp, Moonshine streaming)"),
     LLM("LLM (llama.cpp)"),
     VISION_LLM("Vision LLM (llama.cpp + libmtmd)"),
     VISION_PROJECTOR("Vision projector (libmtmd mmproj)"),
@@ -105,6 +108,22 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         approxSizeBytes = 77_704_715L,
         license = "MIT",
         sha256 = "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+    ),
+    // Moonshine streaming tiny (Useful Sensors, MIT; English) converted by transcribe.cpp, Q8_0, pinned to the commit
+    // `main` pointed to on 2026-12-19: live dictation that commits text while you speak (kggml-transcribe, #402).
+    CatalogModel(
+        id = "moonshine-streaming-tiny-q8",
+        displayName = "Moonshine streaming tiny Q8_0 (English)",
+        kind = ModelKind.MOONSHINE,
+        source = hub(
+            repo = "handy-computer/moonshine-streaming-tiny-gguf",
+            path = "moonshine-streaming-tiny-Q8_0.gguf",
+            commit = "4125c28c22a76494162094ab3566387cd92fb2f5",
+        ),
+        fileName = "moonshine-streaming-tiny-Q8_0.gguf",
+        approxSizeBytes = 50_462_816L,
+        license = "MIT",
+        sha256 = "930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e",
     ),
     // Silero VAD v6.2.0 (snakers4/silero-vad, MIT) converted for whisper.cpp; pinned to the commit `main` pointed to on
     // 2026-12-13. Loaded next to the Whisper model for the Whisper Studio's Silero VAD toggle (#302).

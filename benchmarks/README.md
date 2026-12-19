@@ -1,7 +1,7 @@
 # benchmarks
 
 Performance regression suite (unpublished, issue #288). It drives the **public engine APIs**, `WhisperEngine`,
-`LlamaEngine` and `DiffusionEngine`, so what it measures is what an SDK user gets: the Kotlin generation loop, the
+`LlamaEngine`, `DiffusionEngine` and `TranscribeEngine`, so what it measures is what an SDK user gets: the Kotlin generation loop, the
 `Flow` plumbing and the JNI boundary included. It runs on pinned, SHA-256-verified models, writes a machine-readable
 report, and a nightly workflow keeps a history and flags regressions.
 
@@ -33,6 +33,9 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `whisper-distil-large-v35-f16` | distil-large-v3.5 `ggml-model.bin`, F16 (extended; English-only training, multilingual vocabulary, #400) | as above | as above |
 | `whisper-<model>-stream` | each Whisper model above, same set | `WhisperEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks, language `en`, greedy, no partial hypotheses (`partialStepMs = 0`), `WhisperEncoderWindow.Full` | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
 | `whisper-<model>-stream-fit-audio` | as above | as above with `WhisperEncoderWindow.FitAudio()` (#399) | as above |
+| `moonshine-streaming-tiny-q8` | `moonshine-streaming-tiny-Q8_0.gguf` (ci, #402) | `TranscribeEngine.transcribe` of `jfk.wav`, language `en` | `loadMs`, `transcribeMs`, `realTimeFactor`, `peakRssMb` |
+| `moonshine-streaming-small-q8` | `moonshine-streaming-small-Q8_0.gguf` (extended, #402) | as above | as above |
+| `moonshine-streaming-<model>-stream` | each Moonshine model above, same set | `TranscribeEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks as one native stream: no voice-activity gate, no partial hypotheses (`partialIntervalMs = 0`) | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` (extended) | as above | as above |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` (extended) | as above | as above |
@@ -44,6 +47,10 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 committed transcript's `details.wordErrorRate` against the clip's known text (word-level edit distance after lower-casing
 and dropping punctuation; above 1 when the model repeats or invents words), `details.segments` and
 `details.encoderWindow`, so a faster window that costs accuracy shows up next to its speed-up.
+
+**Moonshine streaming workloads (#402).** Each `transcribe` model runs `transcribe` (the plain id) and `stream`. Both
+record `details.wordErrorRate` of the transcript against the same known text, `details.segments` and `details.family`,
+so Moonshine's speed and accuracy sit next to the Whisper scenarios on the same clip.
 
 **Speculative decoding workload (#299, report-only).** A llama entry of `models.json` with `"draft": "<llama id>"`
 adds the scenario `<id>-speculative` (the driver passes `--workload speculative --draft <draft file>`; Android:
@@ -81,7 +88,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
-adds about 3.1 GB.
+adds about 3.3 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a
@@ -128,6 +135,7 @@ The JVM benchmark measures this checkout's native code: it loads the Release hos
 ./kggml-whisper/native/scripts/build-host.sh --no-tests
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 ./kggml-diffusion/native/scripts/build-host.sh --no-tests
+./kggml-transcribe/native/scripts/build-host.sh --no-tests
 ./scripts/ci/setup/linux.sh --bench          # Linux only: GNU time (/usr/bin/time); macOS has it
 python3 -I scripts/ci/benchmark.py fetch-models --set ci
 python3 -I scripts/ci/benchmark.py run --set ci
@@ -146,7 +154,7 @@ com.donfuldauer.kggml.benchmarks.BenchmarkMainKt`. `./scripts/ci-local.sh --only
 
 ### Windows
 
-Build the four host natives with the `windows-x64` preset (`build-host.sh` from Git Bash in an MSVC developer
+Build the five host natives (runtime, whisper, llama, diffusion, transcribe) with the `windows-x64` preset (`build-host.sh` from Git Bash in an MSVC developer
 environment; the libraries land in `build/native*/bin`), then run `python -I scripts/ci/benchmark.py run --set ci`.
 Windows has no `/usr/bin/time`, so `peakRssMb` is not measured there; every timing metric is.
 
@@ -241,7 +249,7 @@ Results are compared only within one **fingerprint** (SHA-256 of `os`, `arch`, `
   "host": { "os": "linux", "arch": "x86_64", "cpuModel": "...", "logicalCores": 4, "memoryMb": 16384,
             "runner": "ubuntu-latest | macos-latest | local | android:<model>", "fingerprint": "<sha256-12>" },
   "runtime": { "ggmlCommit": "...", "whisperCommit": "...", "llamaCommit": "...", "diffusionCommit": "...",
-               "cpuBackendVariant": "..." },
+               "transcribeCommit": "...", "cpuBackendVariant": "..." },
   "scenarios": [
     { "id": "llama-qwen05-q4km", "model": "llama-qwen05-q4km", "status": "ok | invalid | failed",
       "backend": { "requested": "CPU_ONLY", "active": "CPU_ONLY", "threads": 4, "flashAttention": true },
