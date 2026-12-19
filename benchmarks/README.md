@@ -34,7 +34,8 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `whisper-<model>-stream` | each Whisper model above, same set | `WhisperEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks, language `en`, greedy, no partial hypotheses (`partialStepMs = 0`), `WhisperEncoderWindow.Full` | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
 | `whisper-<model>-stream-fit-audio` | as above | as above with `WhisperEncoderWindow.FitAudio()` (#399) | as above |
 | `moonshine-streaming-tiny-q8` | `moonshine-streaming-tiny-Q8_0.gguf` (ci, #402) | `TranscribeEngine.transcribe` of `jfk.wav`, language `en` | `loadMs`, `transcribeMs`, `realTimeFactor`, `peakRssMb` |
-| `moonshine-streaming-tiny-q8-stream` | as above | `TranscribeEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks as one native stream: no voice-activity gate, no partial hypotheses (`partialIntervalMs = 0`) | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
+| `moonshine-streaming-small-q8` | `moonshine-streaming-small-Q8_0.gguf` (extended, #402) | as above | as above |
+| `moonshine-streaming-<model>-stream` | each Moonshine model above, same set | `TranscribeEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks as one native stream: no voice-activity gate, no partial hypotheses (`partialIntervalMs = 0`) | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` (extended) | as above | as above |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` (extended) | as above | as above |
@@ -87,7 +88,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
-adds about 3.1 GB.
+adds about 3.3 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a

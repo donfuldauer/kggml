@@ -53,6 +53,7 @@ The benchmark suite (`:benchmarks`, unpublished; driven by `scripts/ci/benchmark
 | `whisper-base-en-q8` | `ggml-base.en-q8_0.bin` | https://huggingface.co/ggerganov/whisper.cpp @ `5359861c739e955e79d9a303bcbc70fb988958b1` | MIT | extended |
 | `whisper-distil-large-v35-f16` | `ggml-model.bin` | https://huggingface.co/distil-whisper/distil-large-v3.5-ggml @ `960ecb5c2ecfba3ebb9ebe485c1032ec266cf436` | MIT | extended |
 | `moonshine-streaming-tiny-q8` | `moonshine-streaming-tiny-Q8_0.gguf` | https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf @ `4125c28c22a76494162094ab3566387cd92fb2f5` | MIT | ci |
+| `moonshine-streaming-small-q8` | `moonshine-streaming-small-Q8_0.gguf` | https://huggingface.co/handy-computer/moonshine-streaming-small-gguf @ `e53f28b0cb90308390c852068b950a1aadd238b0` | MIT | extended |
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF @ `9217f5db79a29953eb74d5343926648285ec7e67` | Apache-2.0 | ci |
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF @ `9217f5db79a29953eb74d5343926648285ec7e67` | Apache-2.0 | extended |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` | https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF @ `91cad51170dc346986eccefdc2dd33a9da36ead9` | Apache-2.0 | extended |
