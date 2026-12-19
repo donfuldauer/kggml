@@ -100,8 +100,8 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> =
  * detects ends the native stream (its remaining text is committed) and starts a new one, which bounds the decode cost
  * that grows with the transcript; without it the stream runs until the audio ends. One native stream covers at most
  * 81.92 s (Moonshine's position table): a longer turn, or a stream without the gate, continues in a new native stream
- * there. When the model revises text it already committed (punctuation or casing), the rest of that native stream stays
- * a partial hypothesis until the stream ends. A model that does not stream is transcribed turn by turn
+ * there. When the model revises text it already committed (punctuation or casing), the committed text keeps its first
+ * form and the stream keeps committing the words after it. A model that does not stream is transcribed turn by turn
  * ([SpeechStreamOptions.vad], or the default gate).
  *
  * **Cancellation**: cancelling the caller (or [abortActiveTranscription] / [close]) latches the native abort flag,
