@@ -185,9 +185,10 @@ engine.generate(params).collect { event ->
 
 - `everySteps` (`1..10000`, default `1`): a preview every *n* denoising steps. `denoised = false` previews the noisy
   latent the sampler works on instead of its denoised estimate.
-- Every preview is `width` × `height` RGB like the final image. It arrives just before the `Progress` of its step.
+- Every preview is `width` × `height` RGB like the final image. It is emitted before the `Progress` of its step.
   Previews never slow the sampler down on the Kotlin side: when the collector is slower than the previews, older ones
-  are dropped and only the newest is delivered (progress events are never dropped).
+  are dropped and only the newest is delivered (progress events are never dropped), so the frame received may be of a
+  later step than the `Progress` events around it. Use `Preview.step` to tell which step a frame shows.
 - With a `taesdPath`, stable-diffusion.cpp decodes the **final** image with TAESD too. To keep the full VAE for the
   final image and use TAESD only for previews, load with `DiffusionEngineOptions(previewTaesdOnly = true)`.
 - Cancellation is unchanged: `abortActiveGeneration()` and a cancelled collector stop the generation at the next step.
@@ -257,6 +258,11 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   `KGGML_DIFFUSION_NATIVE_PATH`, then the runtime's `kggml.native.path`, then the jar's `/kggml/native/<os>-<arch>/`
   (`index-diffusion.txt`, #389), then `java.library.path`. With `-Pkggml.bundleNative=true` the AAR bundles
   `libkggml_diffusion(+_jni).so` and the JVM jar the release desktop libraries.
+  The jar, `kggml_diffusion_jni` and `kggml_diffusion` are one matched set of the same Kggml version: the JNI arrays
+  and the C parameter structs grow with new options (e.g. #410's previews, #411's LoRAs) under the same entry points,
+  so a native override path must hold the libraries built from the same version as the jar. An older pair ignores the
+  new options (a generation with `preview` then sends no previews), and an older caller of a newer
+  `kggml_diffusion` passes structs too small for it.
 - **iOS**: cinterop (`src/nativeInterop/cinterop/kggmlDiffusion.def`); the klib embeds the static
   `libkggml_diffusion.a`, which the Kotlin/Native final link resolves against the runtime's ggml. The
   progress listener reaches the C callback through a `StableRef`, and the image is copied and freed in a `finally`.
@@ -356,16 +362,18 @@ With an SD 1.5 model (e.g. `v1-5-pruned-emaonly.safetensors`) and an SD 1.5 LoRA
 With SD-Turbo (`sd_turbo-f16-q8_0.gguf`) and an SD 1.5 checkpoint, on the desktop, an Android phone and an iPhone:
 
 1. `generate(DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", sampleSteps = 20, seed = 42,
-   preview = DiffusionPreview()))`: a `Preview` arrives before each `DENOISING` `Progress` from step 1 on, each
-   512×512; written out as PPMs (`P6 512 512 255\n` + `pixels`), the frames show the composition sharpening towards the
+   preview = DiffusionPreview()))` with a collector that only stores each frame (writing files in the collector
+   makes it lag, and lagging previews are dropped): `Preview` events arrive from step 1 on with increasing `step`
+   numbers, at most one per step and normally one for every step, each 512×512; written out afterwards as PPMs (`P6 512 512 255\n` + `pixels`), the frames show the composition sharpening towards the
    final image (blurry, approximate colours) and the last one resembles it.
 2. With the same seed and no `preview`, the final image is identical to the one with previews.
 3. Load with `DiffusionModelFiles(modelPath = ..., taesdPath = "taesd.safetensors")` and
    `DiffusionEngineOptions(previewTaesdOnly = true)`, generate with `DiffusionPreview(DiffusionPreviewMode.TAESD,
-   everySteps = 5)`: four previews close to the final picture, and the final image is the full-VAE one (identical to
-   step 2's). `VAE` mode gives the same number of previews, each about as slow as the final decode.
+   everySteps = 5)`: previews only at steps 5, 10, 15 and 20 (fewer if the collector lags), close to the final picture,
+   and the final image is the full-VAE one (identical to step 2's). `VAE` mode previews the same steps with the full
+   VAE (visibly sharper than TAESD's), each about as slow as the final decode.
 4. Cancel after the third preview: no further preview or progress arrives after the step in flight.
-5. In the showcase's Diffusion Studio, "Live preview while denoising" shows the forming picture above the progress bar
+5. In the showcase's Diffusion Studio, "Live preview while denoising" shows the forming picture below the progress bar
    and the result replaces it when the generation finishes.
 
 ### Manual check: OpenCL on an Adreno phone

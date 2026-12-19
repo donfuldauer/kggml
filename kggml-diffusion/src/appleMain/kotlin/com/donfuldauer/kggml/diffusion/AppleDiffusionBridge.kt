@@ -275,7 +275,8 @@ private val previewCallback = staticCFunction {
     ->
     val forward = userData?.asStableRef<ProgressForward>()?.get()
     val view = frame?.pointed?.takeIf { it.channels.toInt() == PREVIEW_CHANNELS }
-    val pixels = view?.let { copyPreviewPixels(it) }
+    // A frame that cannot be copied (e.g. no memory for it) is skipped; only a throwing listener aborts.
+    val pixels = view?.let { runCatching { copyPreviewPixels(it) }.getOrNull() }
     if (forward != null && view != null && pixels != null) {
         try {
             forward.listener.onPreview(step, total, view.width.toInt(), view.height.toInt(), pixels)

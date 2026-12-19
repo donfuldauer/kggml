@@ -268,7 +268,8 @@ and the context is left in a state that broke the next generation. Two guards:
 - `kggml_diffusion_context_params.tae_preview_only = 1` (with `taesd_path`) loads TAESD for previews only and keeps
   the full VAE for the final decode. The patch also fixes upstream's loading of that mode, which registered the
   wrong tensors (`get_param_tensors_p(first_stage_model, ...)` instead of the preview VAE's) and failed with
-  "tensor ... not in model file".
+  "tensor ... not in model file". With both decoders loaded, upstream also decoded `_VAE` previews with the TAESD; the patched
+  `preview_image()` uses the full VAE for them and the TAESD only for `_TAE`.
 - JNI: `DiffusionProgressListener.onPreview(step, totalSteps, width, height, pixels)` (`(IIII[B)V`), the frame copied
   once into a new `byte[]`; the Kotlin/Native bridge copies it with `readBytes`.
 

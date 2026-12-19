@@ -71,7 +71,8 @@
 # kggml_sd_preview_scope so the tiles of a preview's own VAE decode are not reported as progress. Upstream's
 # tae_preview_only also registered the full VAE's tensors a second time under a "vae." prefix instead of the preview
 # TAESD's under "tae.", so every such load failed ("tensor 'vae.…' not in model file"); the patched copy registers the
-# preview TAESD's tensors. Without a preview request every result is exactly as before.
+# preview TAESD's tensors, and its preview_image() decoded VAE previews with that TAESD too; the patched copy uses the
+# full VAE for them. Without a preview request every result is exactly as before.
 #
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
@@ -327,6 +328,11 @@ function(_kggml_sd_patch_previews content_var)
         [=[get_param_tensors_p(first_stage_model, vae_mmap, "vae");]=]
         [=[get_param_tensors_p(preview_vae, vae_mmap, "tae");  // kggml #410: upstream registered the VAE again]=]
         "#410 tae_preview_only tensors"
+    )
+    _kggml_sd_replace_once(_content
+        "            if (preview_vae) {\n                vae_latents = preview_vae->diffusion_to_vae_latents(latents);\n"
+        "            if (preview_vae && preview_mode == PREVIEW_TAE) {  // kggml #410: VAE previews use the full VAE\n                vae_latents = preview_vae->diffusion_to_vae_latents(latents);\n"
+        "#410 preview decoder selection"
     )
     cmake_path(SET _kggml_sd_preview_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_preview.hpp")
     set(${content_var}

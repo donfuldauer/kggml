@@ -485,6 +485,7 @@ class DiffusionStudioController(
                 val seed = request.seed
                 mutableState.update {
                     it.copy(
+                        preview = null,
                         result = GeneratedImage(
                             event.image,
                             seed,

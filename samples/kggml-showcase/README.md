@@ -154,7 +154,7 @@ callback.
 - **Generate** streams `DiffusionEvent.Progress` into a progress bar (`Denoising step n / N`, seconds per step) and
   renders the final RGB image. With **Live preview while denoising** (on by default, #410) it asks for
   `DiffusionPreview(DiffusionPreviewMode.PROJECTION)` and shows each step's `DiffusionEvent.Preview` (the picture
-  forming, blurry and colour-approximate) above the progress bar until the result replaces it. **Cancel** stops the
+  forming, blurry and colour-approximate) below the progress bar until the result replaces it. **Cancel** stops the
   generation at the next step boundary; the engine stays loaded.
 - **Upscale ×N** (#292, `:kggml-upscaler`): once an upscaler model is installed (the catalog's Real-ESRGAN x4plus
   anime 6B, or a `.pth` in the model folder; **Use for upscaling** in the Model Manager picks one), the result gets an

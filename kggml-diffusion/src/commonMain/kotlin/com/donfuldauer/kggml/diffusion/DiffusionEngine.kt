@@ -212,9 +212,10 @@ public class DiffusionEngine internal constructor(
      *   ([DiffusionPhase.DENOISING]); with [DiffusionGenerationParams.vaeTiling] the VAE tiles follow
      *   ([DiffusionPhase.VAE_TILES]). Progress is buffered, so a slow collector never stalls the sampler.
      * - [DiffusionEvent.Preview] — only with [DiffusionGenerationParams.preview]: the picture forming, every
-     *   [DiffusionPreview.everySteps] denoising steps, just before that step's progress. A collector slower than the
-     *   previews gets only the newest one (older ones are dropped, never queued), so they never stall the sampler or
-     *   pile up in memory.
+     *   [DiffusionPreview.everySteps] denoising steps, emitted before that step's progress. A collector slower than
+     *   the previews gets only the newest one (older ones are dropped, never queued), so they never stall the sampler
+     *   or pile up in memory; the frame it then receives may be of a later step than the progress events around it
+     *   ([DiffusionEvent.Preview.step] names the step it shows).
      * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage].
      * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory, a LoRA that cannot be
      *   used, reported as [com.donfuldauer.kggml.core.InvalidInputException] naming the file ([DiffusionLora]),

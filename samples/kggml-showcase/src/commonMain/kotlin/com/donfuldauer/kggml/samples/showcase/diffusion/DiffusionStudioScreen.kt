@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.samples.showcase.BackendChips
 import com.donfuldauer.kggml.samples.showcase.DeviceProfileToggle
@@ -252,7 +254,9 @@ fun DiffusionStudioContent(
                 checked = state.livePreview,
                 onCheckedChange = actions::setLivePreview,
                 enabled = editable,
-                modifier = Modifier.testTag(DiffusionStudioTags.LIVE_PREVIEW),
+                // The label is a sibling Text: name the switch itself for screen readers.
+                modifier = Modifier.semantics { contentDescription = "Live preview while denoising" }
+                    .testTag(DiffusionStudioTags.LIVE_PREVIEW),
             )
             Text("Live preview while denoising")
         }

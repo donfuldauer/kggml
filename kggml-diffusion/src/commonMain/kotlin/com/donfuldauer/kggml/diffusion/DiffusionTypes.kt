@@ -547,8 +547,9 @@ public sealed interface DiffusionEvent {
 
     /**
      * A live preview of the picture forming ([DiffusionGenerationParams.preview]), emitted only when previews were
-     * requested. It arrives just before the [Progress] of the same denoising step; when the collector lags, older
-     * previews are dropped and only the newest one is delivered, so its [step] may be ahead of the last [Progress].
+     * requested. It is emitted before the [Progress] of the same denoising step. When the collector lags, older
+     * previews are dropped and only the newest one is delivered, in the place of the oldest undelivered one: its [step]
+     * may then be ahead of the [Progress] events around it, so pair a preview with a step by [step], not by order.
      * No preview follows [Completed] or [Error].
      *
      * Experimental: new in 0.6.0. A `when` over [DiffusionEvent] needs a branch for it (or `else`).

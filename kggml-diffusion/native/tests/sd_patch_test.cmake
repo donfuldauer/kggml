@@ -48,6 +48,7 @@ foreach(
     "if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {"
     "bool is_noisy) {\n        kggml_sd_preview_scope kggml_preview;"
     "get_param_tensors_p(preview_vae, vae_mmap, \"tae\");"
+    "if (preview_vae && preview_mode == PREVIEW_TAE) {"
 )
     string(FIND "${_patched}" "${_needle}" _position)
     if(_position EQUAL -1)
