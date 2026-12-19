@@ -72,6 +72,19 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate_phases(
     void * user_data, int32_t fault_at_step, int32_t fault, kggml_diffusion_image * out_image);
 
 /**
+ * kggml_diffusion_test_simulate_generate_phases() driven by a full request (#410): reads `params->sample_steps`, width,
+ * height and the live-preview fields (validated like kggml_diffusion_generate() does, including PREVIEW_TAE on a
+ * context without TAESD). Before reporting each denoising step it asks the per-thread preview hooks of src/sd_preview.hpp
+ * exactly as the patched sampler does (noisy input first, then the denoised estimate) and hands a latent-resolution
+ * (width / 8 x height / 8) frame with pixel (x, y) = {step & 255, x & 255, y & 255} to upstream's preview path; the
+ * dispatcher scales it up to width x height. `params->preview_cb` receives `user_data`.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate_params(
+    kggml_diffusion_context * context, const kggml_diffusion_generate_params * params, int32_t encode_tiles,
+    int32_t decode_tiles, kggml_diffusion_progress_callback progress_cb, kggml_diffusion_abort_callback abort_cb,
+    void * user_data, kggml_diffusion_image * out_image);
+
+/**
  * Makes a STUB context (no model) accept init images as a context created with vae_decode_only = 0 does
  * (`vae_encoder` != 0), or reject them again (0, the default), and report it in kggml_diffusion_context_info (#291).
  * Returns KGGML_STATUS_INVALID_ARGUMENT for a context with a model.

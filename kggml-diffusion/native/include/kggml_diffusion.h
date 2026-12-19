@@ -148,6 +148,13 @@ typedef struct kggml_diffusion_context_params {
      * Default: KGGML_DIFFUSION_LORA_APPLY_AUTO.
      */
     int32_t lora_apply_mode;
+    /**
+     * Live previews (#410). 1 = load the TAESD of `taesd_path` for KGGML_DIFFUSION_PREVIEW_TAE previews only, while the
+     * final image still uses the full VAE (stable-diffusion.cpp tae_preview_only); 0 = a `taesd_path` replaces the VAE
+     * for the final decode too (default). Ignored without `taesd_path`. Always start from
+     * kggml_diffusion_context_default_params(): fields appended here are defaulted there.
+     */
+    int32_t tae_preview_only;
 } kggml_diffusion_context_params;
 
 /* LoRA apply modes (kggml_diffusion_context_params.lora_apply_mode, stable-diffusion.cpp lora_apply_mode_t). */
@@ -250,6 +257,23 @@ typedef struct kggml_diffusion_lora {
     const char * path; /* UTF-8, required                                                              */
     float weight;      /* multiplier of the LoRA's delta, finite (0 = no effect, negative subtracts it) */
 } kggml_diffusion_lora;
+/* Live preview modes (#410), stable-diffusion.cpp preview_t. */
+#define KGGML_DIFFUSION_PREVIEW_NONE (0) /* no previews (default)                                                 */
+#define KGGML_DIFFUSION_PREVIEW_PROJ (1) /* cheap linear latent-to-RGB projection (no extra weights)               */
+#define KGGML_DIFFUSION_PREVIEW_TAE  (2) /* TAESD decode; needs a context created with taesd_path                  */
+#define KGGML_DIFFUSION_PREVIEW_VAE  (3) /* full VAE decode (slow: about one final decode per preview)              */
+
+/**
+ * Live preview callback (#410), invoked on the thread that called kggml_diffusion_generate(), only for THIS call:
+ * `step` is the denoising step (1..`total_steps`) the preview shows, `frame` the borrowed RGB8 picture, valid only
+ * during the callback (copy it out). The frame is always `width` x `height` of the request: a projection preview
+ * (computed at latent resolution) is scaled up with nearest-neighbour sampling. `is_noisy` is 1 for the noisy input
+ * of the step (preview_noisy = 1), 0 for its denoised estimate. Must not throw: a throwing callback is treated as an
+ * abort request (the generation stops at its next progress point).
+ */
+typedef void (*kggml_diffusion_preview_callback)(int32_t step, int32_t total_steps,
+                                                 const kggml_diffusion_image_view * frame, int32_t is_noisy,
+                                                 void * user_data);
 
 typedef struct kggml_diffusion_generate_params {
     const char * prompt;          /* required, UTF-8 (may be "")                                               */
@@ -274,10 +298,16 @@ typedef struct kggml_diffusion_generate_params {
        distinct paths. Applied as the context's lora_apply_mode says; see kggml_diffusion_generate(). */
     const kggml_diffusion_lora * loras;
     uint32_t lora_count;
+    /* Live previews (#410). preview_cb == NULL or preview_mode == KGGML_DIFFUSION_PREVIEW_NONE: none (default).
+       preview_cb receives kggml_diffusion_generate()'s user_data. */
+    int32_t preview_mode;     /* KGGML_DIFFUSION_PREVIEW_*                                              */
+    int32_t preview_interval; /* a preview every this many denoising steps (1..10000), default 1        */
+    int32_t preview_noisy;    /* 1 = preview the noisy input of a step, 0 = its denoised estimate (default) */
+    kggml_diffusion_preview_callback preview_cb;
 } kggml_diffusion_generate_params;
 
 /** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
-    strength 0.75, no LoRAs). */
+    strength 0.75, no LoRAs, no previews). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
@@ -340,6 +370,11 @@ typedef struct kggml_diffusion_image {
  * (vae_decode_only = 1), an init image that is not 3 channels or not exactly width x height, a mask without an init
  * image, a mask that is not 1 channel or not the init image's size, or a strength outside (0, 1] (NaN included).
  * A non-tiled VAE encode is one graph and cannot be aborted midway, like a non-tiled decode.
+ * Live previews (#410): `params->preview_cb` receives a frame every `preview_interval` denoising steps, on the calling
+ * thread and only for this call (stable-diffusion.cpp's preview hook is process-wide; the wrapper routes it per thread
+ * like the progress hook). Also KGGML_STATUS_INVALID_ARGUMENT for a preview_mode outside KGGML_DIFFUSION_PREVIEW_*, a
+ * preview_interval outside [1, 10000] with previews on, and KGGML_DIFFUSION_PREVIEW_TAE on a context created without
+ * taesd_path. A TAE / VAE preview decode is one graph (several with vae_tiling) and cannot be aborted midway.
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
  *
  * LoRAs (#411): every entry of `loras` is checked before any stable-diffusion.cpp work. KGGML_STATUS_INVALID_ARGUMENT
