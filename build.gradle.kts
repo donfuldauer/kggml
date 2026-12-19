@@ -253,6 +253,15 @@ subprojects {
         // (IgnoredReturnValue, UnsafeCallOnNullableType, InjectDispatcher, RedundantSuspendModifier, ...) only run
         // here. Findings that predate #204 are in detekt-baseline-main.xml (same rules as detekt-baseline.xml).
         tasks.named("check") { dependsOn(tasks.matching { it.name == "detektMainJvm" }) }
+        // Detekt's IntelliJ core needs idea.config.path set in the daemon before it starts, or ktlint (Spotless, same JVM)
+        // can leave it unset (gradle.properties, issue #486): fail at once instead of crashing now and then.
+        tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+            doFirst {
+                check(System.getProperty("idea.config.path") != null) {
+                    "systemProp.idea.config.path is missing from this build's gradle.properties (issue #486)"
+                }
+            }
+        }
     }
 }
 
