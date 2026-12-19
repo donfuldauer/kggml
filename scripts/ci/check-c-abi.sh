@@ -6,7 +6,8 @@
 # host builds) are filtered out.
 #
 # Expects the host builds (./kggml-runtime/native/scripts/build-host.sh and each engine's build-host.sh) in
-# build/native, build/native-whisper, build/native-llama, build/native-diffusion and build/native-upscaler.
+# build/native, build/native-whisper, build/native-llama, build/native-diffusion, build/native-upscaler and
+# build/native-transcribe.
 # Shared by CI (.github/workflows/ci.yml, Linux native step) and ./scripts/ci-local.sh (native step).
 #
 # Usage: scripts/ci/check-c-abi.sh [--update] [--build-root DIR] [--abi-root DIR] [--modules "MODULE ..."]
@@ -41,7 +42,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -79,6 +80,7 @@ targets=(
   "kggml-llama native-llama kggml_llama kggml_llama_jni kggml_llama_mtmd kggml_llama_mtmd_jni kggml_llama_agent kggml_llama_agent_jni"
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni kggml_diffusion_vocab_t5 kggml_diffusion_vocab_t5_jni kggml_diffusion_vocab_umt5 kggml_diffusion_vocab_umt5_jni kggml_diffusion_vocab_qwen kggml_diffusion_vocab_qwen_jni kggml_diffusion_vocab_mistral kggml_diffusion_vocab_mistral_jni"
   "kggml-upscaler native-upscaler kggml_upscaler kggml_upscaler_jni"
+  "kggml-transcribe native-transcribe kggml_transcribe"
 )
 
 # Every --modules name must be a target: a typo (or a Gradle path) would otherwise check nothing and pass.
@@ -88,7 +90,7 @@ for wanted in ${modules}; do
     if [[ "${entry%% *}" == "${wanted}" ]]; then known=true; fi
   done
   if [[ "${known}" != true ]]; then
-    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion kggml-upscaler)" >&2
+    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion kggml-upscaler kggml-transcribe)" >&2
     exit 2
   fi
 done

@@ -37,6 +37,7 @@ build_dir() {
     kggml-llama) echo "build/native-llama" ;;
     kggml-diffusion) echo "build/native-diffusion" ;;
     kggml-upscaler) echo "build/native-upscaler" ;;
+    kggml-transcribe) echo "build/native-transcribe" ;;
     *) return 1 ;;
   esac
 }
