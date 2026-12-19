@@ -249,15 +249,18 @@ is cached in `build/native`, so each configure names it), then run the same scen
 ./kggml-llama/native/scripts/build-host.sh --no-tests
 scenarios=llama-qwen05-q4km,llama-qwen05-q40,whisper-tiny-en-q8
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=ON && cmake --build build/native
+grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib   # the CPU backend lists the KLEIDIAI feature
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-kleidiai
 cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
+! grep -aq KLEIDIAI build/native/lib/libggml-cpu.dylib # and now does not
 python3 -I scripts/ci/benchmark.py run --scenarios "${scenarios}" --backends cpu --out build/bench-no-kleidiai
 python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
   --current build/bench-kleidiai/report.json
 ```
 
-`compare` flags a speed change only beyond its own 15 % threshold, so read the percentages it prints and check each
-against this check's 3 % limit yourself.
+`compare` flags a speed change only beyond its own 15 % threshold and does not count a missing or failed scenario
+as a regression, so its exit status decides nothing here: every scenario must have a result in both reports, and
+each percentage it prints is checked against this check's 3 % limit by hand.
 
 On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh` on a connected device,
 or the Sauce Labs real-device run, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) once with natives
