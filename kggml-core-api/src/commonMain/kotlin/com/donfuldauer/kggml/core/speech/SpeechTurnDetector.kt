@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.core.speech
 
 import com.donfuldauer.kggml.core.InternalKggmlApi
 import com.donfuldauer.kggml.core.SpeechToTextEngine
+import com.donfuldauer.kggml.core.SpeechVadConfig
 import kotlin.math.sqrt
 
 /** State of a [SpeechTurnDetector]. */
@@ -107,8 +108,9 @@ public class EnergyFrameClassifier(override val frameSamples: Int, private val t
  * @property minSpeechMs consecutive speech needed to start a turn, `>= 0`.
  * @property trailingSilenceMs consecutive silence after speech that ends the turn, `>= 0`.
  * @property preRollMs audio before the speech onset that is prepended to a turn, `>= 0`.
- * @property maxTurnMs longest turn before it is split, `> 0`; the pre-roll, the onset rounded up to whole frames (at
- *   least one) and one more frame must fit in it (checked by [SpeechTurnDetector]).
+ * @property maxTurnMs longest turn before it is split, `> 0` and at most [SpeechVadConfig.MAX_TURN_MS]; the pre-roll,
+ *   the onset rounded up to whole frames (at least one) and one more frame must fit in it (checked by
+ *   [SpeechTurnDetector]).
  * @property minTurnSamples length every emitted turn is zero-padded to, `>= 0`.
  */
 @InternalKggmlApi
@@ -138,8 +140,9 @@ public data class TurnLimits(
  * - [VadState.SPEECH]: the frame is appended; an unvoiced frame → [VadState.TRAILING_PAUSE].
  * - [VadState.TRAILING_PAUSE]: the frame is appended; a voiced frame → [VadState.SPEECH]; [TurnLimits.trailingSilenceMs]
  *   of unvoiced frames commits the turn ([TurnEndReason.PAUSE]).
- * - A turn that cannot take another frame without exceeding [TurnLimits.maxTurnMs] is committed ([TurnEndReason.MAX_LENGTH]); if
- *   the next frame is voiced it immediately starts the next turn.
+ * - A turn that cannot take another frame without exceeding [TurnLimits.maxTurnMs] is committed
+ *   ([TurnEndReason.MAX_LENGTH]). After a split in [VadState.SPEECH] a voiced next frame immediately starts the next
+ *   turn; after a split in [VadState.TRAILING_PAUSE] the next turn needs a new onset.
  * - [VadState.TURN_COMMITTED]: reported after each commit until the next frame is processed.
  *
  * Every emitted [SpeechTurn] is zero-padded to [TurnLimits.minTurnSamples] (Whisper: its 1,000 ms window floor); no shorter
@@ -174,18 +177,25 @@ public class SpeechTurnDetector(
     private val voiced = BooleanArray(batchFrames)
     private var batchFill = 0
 
-    // Pre-roll + onset history while in SILENCE (circular).
-    private val historyCapacity = samplesForMs(limits.preRollMs) + onsetFrames * frameSamples
-    private val history = FloatArray(historyCapacity)
-    private var historyEnd = 0L // total samples ever appended to history since it was last cleared
-
-    private val turn = FloatArray(samplesForMs(limits.maxTurnMs))
+    // Sizes in Long first: limits near Int.MAX_VALUE ms must be rejected, never wrap into small buffers.
+    private val historySamples = samplesForMs(limits.preRollMs) + onsetFrames.toLong() * frameSamples
+    private val turnSamples = samplesForMs(limits.maxTurnMs)
 
     init {
-        require(historyCapacity.toLong() + frameSamples <= turn.size) {
+        require(turnSamples <= MAX_TURN_SAMPLES) {
+            "maxTurnMs (${limits.maxTurnMs} ms) is longer than a turn buffer can hold ($MAX_TURN_SAMPLES samples)"
+        }
+        require(historySamples + frameSamples <= turnSamples) {
             "preRollMs + minSpeechMs rounded up to whole frames + one frame must fit in maxTurnMs (${limits.maxTurnMs} ms)"
         }
     }
+
+    // Pre-roll + onset history while in SILENCE (circular); fits in Int, checked above.
+    private val historyCapacity = historySamples.toInt()
+    private val history = FloatArray(historyCapacity)
+    private var historyEnd = 0L // total samples ever appended to history since it was last cleared
+
+    private val turn = FloatArray(turnSamples.toInt())
     private var turnFill = 0
     private var turnStart = 0L
 
@@ -193,7 +203,7 @@ public class SpeechTurnDetector(
     private var pauseCount = 0
     private var continueAfterSplit = false
 
-    /** Samples processed into complete frames since construction or [reset]. */
+    /** Samples processed since construction or [reset]: complete frames, plus the partial frame [flush] consumes. */
     public var streamPosition: Long = 0L
         private set
 
@@ -293,7 +303,10 @@ public class SpeechTurnDetector(
         return emitted
     }
 
-    /** Discards all buffered audio and state without emitting anything, and restarts [streamPosition] at 0. */
+    /**
+     * Discards all buffered audio and segmentation state without emitting anything, and restarts [streamPosition] at
+     * 0. The classifier's own state (e.g. Silero's hysteresis) is kept: an unrelated stream needs a new classifier.
+     */
     public fun reset() {
         batchFill = 0
         toSilence()
@@ -422,15 +435,19 @@ public class SpeechTurnDetector(
     }
 
     private companion object {
+        const val MS_PER_SECOND = 1_000L
+
         /** Number of 16 kHz samples in [ms] milliseconds (`ms >= 0`). */
-        fun samplesForMs(ms: Int): Int = (ms.toLong() * SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND).toInt()
+        fun samplesForMs(ms: Int): Long = ms.toLong() * SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
+
+        /** Longest turn buffer: [SpeechVadConfig.MAX_TURN_MS] (5 minutes) of 16 kHz audio. */
+        const val MAX_TURN_SAMPLES: Long = SpeechVadConfig.MAX_TURN_MS.toLong() * SpeechToTextEngine.SAMPLE_RATE /
+            MS_PER_SECOND
 
         /** Frames of [frameSamples] covering [ms] (at least one), computed in `Long` so a huge [ms] cannot wrap. */
         fun framesForMs(ms: Int, frameSamples: Int): Int {
             val samples = ms.toLong() * SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
             return ((samples + frameSamples - 1) / frameSamples).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         }
-
-        const val MS_PER_SECOND = 1_000L
     }
 }

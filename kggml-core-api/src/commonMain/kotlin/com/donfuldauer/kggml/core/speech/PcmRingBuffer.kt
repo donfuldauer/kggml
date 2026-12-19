@@ -66,7 +66,11 @@ public class PcmRingBuffer(
     private val writePos = AtomicLong(0L)
     private val dropped = AtomicLong(0L)
 
-    /** Total samples ever accepted into the buffer (including ones later discarded by [OverflowPolicy.DROP_OLDEST]). */
+    /**
+     * The ring's write coordinate: total samples ever stored into the buffer, including ones later discarded by
+     * [OverflowPolicy.DROP_OLDEST]. Samples skipped at the start of a single write larger than [capacity] were never
+     * stored and are not counted here (they are in [droppedSamples]).
+     */
     public val writePosition: Long
         get() = writePos.load()
 

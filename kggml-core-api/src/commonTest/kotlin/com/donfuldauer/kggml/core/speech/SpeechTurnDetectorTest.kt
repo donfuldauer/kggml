@@ -80,6 +80,19 @@ class SpeechTurnDetectorTest {
     }
 
     @Test
+    fun limitsThatLeaveExactlyOneFrameAreAccepted() {
+        val turns = mutableListOf<SpeechTurn>()
+        // 10 ms pre-roll + 20 ms onset + one 10 ms frame = 40 ms.
+        val vad = detector(turns, preRollMs = 10, minSpeechMs = 20, maxTurnMs = 40)
+        vad.accept(speech(6))
+        assertTrue(vad.flush())
+        assertTrue(turns.all { it.audioSamples <= 4 * frame })
+        assertEquals(6 * frame, turns.sumOf { it.audioSamples })
+        // The longest turn shared by every engine (5 minutes) is accepted.
+        detector(turns, maxTurnMs = 300_000)
+    }
+
+    @Test
     fun resetDiscardsTheTurnInProgress() {
         val turns = mutableListOf<SpeechTurn>()
         val vad = detector(turns)
@@ -100,6 +113,11 @@ class SpeechTurnDetectorTest {
         assertFailsWith<IllegalArgumentException> { detector(turns, maxTurnMs = 0) }
         // Pre-roll + onset + one frame must fit in the longest turn.
         assertFailsWith<IllegalArgumentException> { detector(turns, preRollMs = 100, maxTurnMs = 100) }
+        // Huge limits are rejected instead of wrapping into small buffers.
+        assertFailsWith<IllegalArgumentException> { detector(turns, preRollMs = 268_435_456, maxTurnMs = 300_000) }
+        assertFailsWith<IllegalArgumentException> { detector(turns, minSpeechMs = 268_435_460, maxTurnMs = 300_000) }
+        assertFailsWith<IllegalArgumentException> { detector(turns, maxTurnMs = Int.MAX_VALUE) }
+        assertFailsWith<IllegalArgumentException> { detector(turns, maxTurnMs = 300_001) }
         assertFailsWith<IllegalStateException> { SpeechTurn(FloatArray(4), 0, 0, TurnEndReason.PAUSE) }
     }
 }
