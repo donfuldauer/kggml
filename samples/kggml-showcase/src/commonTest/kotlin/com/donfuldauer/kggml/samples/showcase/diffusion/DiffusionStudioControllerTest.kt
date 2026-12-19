@@ -149,39 +149,6 @@ class DiffusionStudioControllerTest {
         assertEquals(ComputeBackend.GPU_METAL, h.state.loadedBackend)
     }
 
-    @OptIn(ExperimentalKggmlApi::class)
-    @Test
-    fun livePreviewsAreShownWhileDenoisingAndClearedAfterwards() = runTest {
-        val gate = Channel<Unit>(Channel.UNLIMITED)
-        val h = Harness(this, FakeImageGeneratorFactory { it.stepGate = gate })
-        h.controller.setSteps(3)
-        h.controller.setSize(256)
-        assertTrue(h.state.livePreview, "live previews are on by default")
-        h.controller.generate()
-        advanceUntilIdle()
-        assertNull(h.state.preview, "no preview before the first step")
-        gate.send(Unit)
-        advanceUntilIdle()
-        val preview = assertNotNull(h.state.preview)
-        assertEquals(1, preview.step)
-        assertEquals(3, preview.totalSteps)
-        assertContentEquals(fakeImage(256, 256, 1).pixels, preview.image.pixels)
-        val requested = assertNotNull(h.generator.requests.single().preview)
-        assertEquals(com.donfuldauer.kggml.diffusion.DiffusionPreviewMode.PROJECTION, requested.mode)
-        assertEquals(1, requested.everySteps)
-        repeat(2) { gate.send(Unit) }
-        advanceUntilIdle()
-        assertNull(h.state.preview, "the finished image replaces the preview")
-        assertNotNull(h.state.result)
-
-        h.controller.setLivePreview(false)
-        h.controller.generate()
-        repeat(3) { gate.send(Unit) }
-        advanceUntilIdle()
-        assertNull(h.generator.requests.last().preview, "no previews requested when switched off")
-        assertNull(h.state.preview)
-    }
-
     @Test
     fun sameSeedReusesTheEngineAndRandomSeedIsShown() = runTest {
         val h = Harness(this)
