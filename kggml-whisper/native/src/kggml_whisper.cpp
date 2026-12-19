@@ -1314,21 +1314,23 @@ kggml_status read_timings(const whisper_state * state, kggml_whisper_timings * o
     return KGGML_STATUS_OK;
 }
 
-/// Resets the counters of `state` (#413) and, when it goes out of scope, copies them into `target`: the timings of
-/// one transcription, unaffected by any later work on the state (a language detection, a warm-up).
+/// Resets the counters of the state in `slot` (#413) and, when it goes out of scope, copies them into `target`: the
+/// timings of one transcription, unaffected by any later work on the state (a language detection, a warm-up). It holds
+/// the slot, not the state: a failed KV cache growth replaces (or loses) the state mid-call (rebuild_state()), and the
+/// snapshot then reads the fresh state's zeros (or zeros for a lost one), never the freed state.
 class TimingsSnapshot {
 public:
-    TimingsSnapshot(whisper_state * state, kggml_whisper_timings & target) : state_(state), target_(target) {
-        if (state_ != nullptr) kggml_upstream_state_reset_timings(state_);
+    TimingsSnapshot(whisper_state * const & slot, kggml_whisper_timings & target) : slot_(slot), target_(target) {
+        if (slot_ != nullptr) kggml_upstream_state_reset_timings(slot_);
     }
-    ~TimingsSnapshot() { static_cast<void>(read_timings(state_, &target_)); } // never fails: target is not NULL
+    ~TimingsSnapshot() { static_cast<void>(read_timings(slot_, &target_)); } // never fails: target is not NULL
     TimingsSnapshot(const TimingsSnapshot &) = delete;
     TimingsSnapshot & operator=(const TimingsSnapshot &) = delete;
     TimingsSnapshot(TimingsSnapshot &&) = delete;
     TimingsSnapshot & operator=(TimingsSnapshot &&) = delete;
 
 private:
-    whisper_state * state_;
+    whisper_state * const & slot_;
     kggml_whisper_timings & target_;
 };
 

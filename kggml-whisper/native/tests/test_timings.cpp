@@ -117,6 +117,76 @@ TEST(Timings, TheLoadTimeWarmUpIsNotATranscription) {
     EXPECT_EQ(t.n_encode, 0);
     EXPECT_EQ(t.n_decode, 0);
 }
+
+/// Arms `n` KV-cache allocation failures for its lifetime (always disarmed afterwards, also on a failed assertion).
+class FailKvAllocs {
+public:
+    explicit FailKvAllocs(int32_t n) { kggml_whisper_test_fail_kv_allocs(n); }
+    ~FailKvAllocs() { kggml_whisper_test_fail_kv_allocs(0); }
+    FailKvAllocs(const FailKvAllocs &) = delete;
+    FailKvAllocs & operator=(const FailKvAllocs &) = delete;
+    FailKvAllocs(FailKvAllocs &&) = delete;
+    FailKvAllocs & operator=(FailKvAllocs &&) = delete;
+};
+
+kggml_whisper_transcribe_params beam_params() {
+    auto p = fast_params();
+    p.decoding = KGGML_WHISPER_DECODING_BEAM_SEARCH;
+    p.beam_size = 5;
+    return p;
+}
+
+// A failed KV cache growth replaces the state mid-call (rebuild_state()), or loses it when the rebuild fails too
+// (3 failures): the call's timings snapshot then reads the fresh state's zeros, or zeros for a lost state, never the
+// freed state (a use-after-free that ASan reports).
+class TimingsAfterAFailedKvCacheGrowth : public ::testing::TestWithParam<int32_t> {
+protected:
+    /// A rebuilt state reports the fresh state's zeros; a lost one (3 failures) reports OUT_OF_MEMORY, like every
+    /// other getter on it.
+    static void expect_zero_or_lost(kggml_status status, const kggml_whisper_timings & t) {
+        if (GetParam() == 3) {
+            EXPECT_EQ(status, KGGML_STATUS_OUT_OF_MEMORY);
+            return;
+        }
+        ASSERT_EQ(status, KGGML_STATUS_OK) << kggml_whisper_last_error();
+        EXPECT_EQ(t.n_encode, 0);
+        EXPECT_EQ(t.n_decode, 0);
+        EXPECT_EQ(t.encode_ms, 0.0);
+    }
+};
+
+TEST_P(TimingsAfterAFailedKvCacheGrowth, OnTheContextAreZero) {
+    auto ctx = english();
+    ASSERT_NE(ctx, nullptr);
+    const auto pcm = sawtooth();
+    const auto beam = beam_params();
+    {
+        const FailKvAllocs failing(GetParam());
+        EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &beam), KGGML_STATUS_OUT_OF_MEMORY);
+    }
+    kggml_whisper_timings t{-1.0, -1.0, -1.0, -1.0, -1, -1};
+    expect_zero_or_lost(kggml_whisper_get_timings(ctx.get(), &t), t);
+}
+
+TEST_P(TimingsAfterAFailedKvCacheGrowth, OnAStreamingStateAreZero) {
+    auto ctx = english();
+    ASSERT_NE(ctx, nullptr);
+    kggml_whisper_state * raw = nullptr;
+    ASSERT_EQ(kggml_whisper_state_create(ctx.get(), &raw), KGGML_STATUS_OK) << kggml_whisper_last_error();
+    StatePtr state(raw, kggml_whisper_state_free);
+    const auto pcm = sawtooth();
+    const auto beam = beam_params();
+    {
+        const FailKvAllocs failing(GetParam());
+        EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), state.get(), pcm.data(), pcm.size(), &beam, nullptr, 0,
+                                                      nullptr, nullptr),
+                  KGGML_STATUS_OUT_OF_MEMORY);
+    }
+    kggml_whisper_timings t{-1.0, -1.0, -1.0, -1.0, -1, -1};
+    expect_zero_or_lost(kggml_whisper_state_get_timings(state.get(), &t), t);
+}
+
+INSTANTIATE_TEST_SUITE_P(RebuiltAndLost, TimingsAfterAFailedKvCacheGrowth, ::testing::Values(1, 3));
 #endif
 
 TEST(Timings, StateTranscriptionReportsItsOwnCounters) {
