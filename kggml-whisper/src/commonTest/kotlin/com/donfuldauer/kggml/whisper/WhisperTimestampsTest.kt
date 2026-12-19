@@ -219,9 +219,9 @@ class WhisperTimestampsTest {
         assertFailsWith<IllegalArgumentException> {
             WhisperEngine("/models/ggml-tiny.bin", BackendConfig(useFlashAttention = true), dtw)
         }
-        assertEquals(BackendConfig.CPU, checkDtw(BackendConfig.CPU, dtw))
-        checkDtw(BackendConfig(useFlashAttention = false), dtw)
-        checkDtw(BackendConfig(useFlashAttention = true), WhisperEngineOptions())
+        assertEquals(BackendConfig.CPU, WhisperEngine.checkDtw(BackendConfig.CPU, dtw))
+        WhisperEngine.checkDtw(BackendConfig(useFlashAttention = false), dtw)
+        WhisperEngine.checkDtw(BackendConfig(useFlashAttention = true), WhisperEngineOptions())
 
         val bridge = FakeWhisperBridge()
         val engine = openTestEngine(bridge, options = dtw)

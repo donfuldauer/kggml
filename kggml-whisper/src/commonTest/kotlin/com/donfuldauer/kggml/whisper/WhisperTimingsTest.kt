@@ -24,8 +24,16 @@ import kotlinx.coroutines.withTimeout
 class WhisperTimingsTest {
     private val clock = TestTimeSource()
 
-    /** A bridge whose every decode takes [DECODE_MS] on the test clock and reports encode 20 ms / decode 30 ms. */
-    private fun timedBridge() = FakeWhisperBridge().apply { onTranscribe = { clock += DECODE_MS.milliseconds } }
+    /**
+     * A bridge whose every decode takes [DECODE_MS] on the test clock (advanced when the engine reads its timings) and
+     * reports encode 20 ms / decode 30 ms.
+     */
+    private fun timedBridge() = FakeWhisperBridge().apply {
+        timings = {
+            clock += DECODE_MS.milliseconds
+            FAKE_TIMINGS
+        }
+    }
 
     @Test
     fun transcriptionReportsEncoderDecoderAndRealTimeFactor() = runTest {
@@ -44,7 +52,7 @@ class WhisperTimingsTest {
 
     @Test
     fun aFailedTimingsReadFailsTheCall() = runTest {
-        val bridge = timedBridge().apply { timings = RawTimings(WhisperStatus.NATIVE_FAILURE) }
+        val bridge = timedBridge().apply { timings = { RawTimings(WhisperStatus.NATIVE_FAILURE) } }
         openTestEngine(bridge, timeSource = clock).use { engine ->
             assertFailsWith<NativeFailureException> { engine.transcribe(FloatArray(16_000)) }
         }

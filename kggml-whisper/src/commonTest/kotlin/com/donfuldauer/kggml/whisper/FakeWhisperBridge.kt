@@ -49,6 +49,9 @@ internal fun TranscriptionEvent.untimed(): TranscriptionEvent =
 /** These events without their timings (#413). */
 internal fun List<TranscriptionEvent>.untimed(): List<TranscriptionEvent> = map { it.untimed() }
 
+/** The fake's native timings (#413): encode 20 ms, decode 30 ms. */
+internal val FAKE_TIMINGS = RawTimings(WhisperStatus.OK, 1.0, 20.0, 30.0, 2.0, encodes = 1, decodedTokens = 5)
+
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(
     val modelPath: String,
@@ -164,11 +167,8 @@ internal class FakeWhisperBridge(
         }
     }
 
-    /** What `kggml_whisper_get_timings` / `kggml_whisper_state_get_timings` report (#413). */
-    var timings: RawTimings = RawTimings(WhisperStatus.OK, 1.0, 20.0, 30.0, 2.0, encodes = 1, decodedTokens = 5)
-
-    /** Runs at the start of every `transcribe` / `transcribeWithState` (e.g. to advance a test clock, #413). */
-    var onTranscribe: () -> Unit = {}
+    /** What `kggml_whisper_get_timings` / `kggml_whisper_state_get_timings` report (#413), read once per decode. */
+    var timings: () -> RawTimings = { FAKE_TIMINGS }
 
     /** Status of every detection (after the gate); OK by default. */
     var detectStatus: Int = WhisperStatus.OK
@@ -334,7 +334,6 @@ internal class FakeWhisperBridge(
 
     override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int {
         checkAlive(handle)
-        onTranscribe()
         transcribes.add(TranscribeCall(handle, samples, count, params))
         if (abortRequested(handle)) {
             lastErrorMessage = "transcription cancelled before it started"
@@ -407,15 +406,9 @@ internal class FakeWhisperBridge(
         return RawLanguageResult(WhisperStatus.OK, id, probability)
     }
 
-    override fun timings(handle: Long): RawTimings {
-        checkAlive(handle)
-        return timings
-    }
+    override fun timings(handle: Long): RawTimings = timings().also { checkAlive(handle) }
 
-    override fun stateTimings(state: Long): RawTimings {
-        checkStateAlive(state)
-        return timings
-    }
+    override fun stateTimings(state: Long): RawTimings = timings().also { checkStateAlive(state) }
 
     override fun stateResultLanguage(state: Long): RawLanguageResult {
         checkStateAlive(state)
@@ -501,7 +494,6 @@ internal class FakeWhisperBridge(
         checkAlive(handle)
         checkStateAlive(state)
         check(liveStates.items.first { it.first == state }.second == handle) { "state $state used with foreign context" }
-        onTranscribe()
         check(promptCount in 0..promptTokens.size) { "promptCount $promptCount out of range" }
         val call = StateTranscribeCall(
             ordinal = stateCallOrdinal.fetchAndAdd(1),

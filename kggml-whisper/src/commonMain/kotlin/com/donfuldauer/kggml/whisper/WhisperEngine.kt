@@ -81,7 +81,7 @@ public suspend fun WhisperEngine(
     options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
     modelPath = modelPath,
-    backendConfig = WhisperEngine.applyDeviceProfile(checkDtw(backendConfig, options)),
+    backendConfig = WhisperEngine.applyDeviceProfile(WhisperEngine.checkDtw(backendConfig, options)),
     options = options,
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
@@ -175,6 +175,20 @@ public class WhisperEngine internal constructor(
     /** The clock of [loadMs] and of every call's [InferenceTimings] (#413). */
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : InferenceEngine {
+
+    /** Configuration and outcome of the most recent successful model load. */
+    private class LoadState(
+        val config: BackendConfig,
+        val backend: ComputeBackend,
+        val usesGpu: Boolean,
+        val fallbackReason: String? = null,
+        val deviceName: String? = null,
+        /** `false` after [freeModel] until the next successful load. */
+        val loaded: Boolean = true,
+    )
+
+    /** Languages of the loaded model (fixed per model file, so they survive [reinitialize]). */
+    private class ModelLanguages(val count: Int, val multilingual: Boolean)
 
     /** Encoder window of the loaded model in frames (`kggml_whisper_n_audio_ctx`, fixed per model file, #399). */
     private val modelAudioContext = AtomicInt(FULL_WINDOW_FRAMES)
@@ -863,29 +877,7 @@ public class WhisperEngine internal constructor(
         current: Long,
         noinline abort: (NativeWhisperBridge, Long) -> Unit = CONTEXT_ABORT,
         call: () -> T,
-    ): T {
-        val job = currentCoroutineContext().job
-        // Drop a stale request before arming: one that fires after this point stays latched through native entry.
-        if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
-        // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
-        abortAction.store(abort)
-        abortGate.arm(current)
-        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
-        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
-        if (isClosed) abort(bridge, current)
-        // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
-        // completion handler would only run after the job completes, i.e. after whisper finished).
-        @OptIn(InternalCoroutinesApi::class)
-        val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-            if (cause != null) abortActiveTranscription()
-        }
-        try {
-            return call()
-        } finally {
-            registration.dispose()
-            abortGate.disarm()
-        }
-    }
+    ): T = abortGate.armedFor(bridge, current, abort, abortAction, { isClosed }, { abortActiveTranscription() }, call)
 
     // ------------------------------------------------------------------------------------------------------
     // Streaming support (used by WhisperStream; every native call runs on the executor)
@@ -1047,6 +1039,17 @@ public class WhisperEngine internal constructor(
             hasCoreMl = bridge.hasCoreMl(),
         )
 
+        /**
+         * Rejects an explicit `useFlashAttention = true` together with DTW alignment heads (#303); returns [config].
+         */
+        internal fun checkDtw(config: BackendConfig, options: WhisperEngineOptions): BackendConfig {
+            require(options.alignmentHeads == WhisperAlignmentHeads.NONE || config.useFlashAttention != true) {
+                "WhisperEngineOptions.alignmentHeads (${options.alignmentHeads}) needs flash attention off: " +
+                    "leave BackendConfig.useFlashAttention null or set it to false"
+            }
+            return config
+        }
+
         /** [config] with this device's whisper profile applied ([DeviceProfiles.apply]). */
         internal fun applyDeviceProfile(config: BackendConfig): BackendConfig =
             DeviceProfiles.apply(DeviceProfiles.WHISPER, config)
@@ -1081,6 +1084,19 @@ public class WhisperEngine internal constructor(
             )
             engine.start()
             return engine
+        }
+
+        /** `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]. */
+        internal fun coreMlEncoderOf(modelPath: String): String =
+            modelPath.substringAfterLast('/').substringBeforeLast(".bin") + "-encoder.mlmodelc"
+
+        internal fun validateFormat(sampleRate: Int, channels: Int) {
+            if (channels !in 1..MAX_CHANNELS) {
+                throw InvalidInputException("channels must be in 1..$MAX_CHANNELS, was $channels")
+            }
+            if (sampleRate !in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE) {
+                throw InvalidInputException("sampleRate must be in $MIN_SAMPLE_RATE..$MAX_SAMPLE_RATE, was $sampleRate")
+            }
         }
     }
 }
@@ -1162,19 +1178,41 @@ internal class StreamSlot(
     fun onEngineClosed() = engineClosed()
 }
 
-/** Configuration and outcome of a WhisperEngine's most recent successful model load. */
-private class LoadState(
-    val config: BackendConfig,
-    val backend: ComputeBackend,
-    val usesGpu: Boolean,
-    val fallbackReason: String? = null,
-    val deviceName: String? = null,
-    /** `false` after `WhisperEngine.freeModel` until the next successful load. */
-    val loaded: Boolean = true,
-)
-
-/** Languages of the loaded model (fixed per model file, so they survive `WhisperEngine.reinitialize`). */
-private class ModelLanguages(val count: Int, val multilingual: Boolean)
+/**
+ * The body of `WhisperEngine.abortable`: runs [call] on [current] with this gate armed for it, [abort] as the engine's
+ * [action], and the calling coroutine's job wired to [cancel].
+ */
+private suspend inline fun <T> AbortGate.armedFor(
+    bridge: NativeWhisperBridge,
+    current: Long,
+    noinline abort: (NativeWhisperBridge, Long) -> Unit,
+    action: AtomicReference<(NativeWhisperBridge, Long) -> Unit>,
+    closed: () -> Boolean,
+    crossinline cancel: () -> Unit,
+    call: () -> T,
+): T {
+    val job = currentCoroutineContext().job
+    // Drop a stale request before arming: one that fires after this point stays latched through native entry.
+    if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
+    // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
+    action.store(abort)
+    arm(current)
+    // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+    // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+    if (closed()) abort(bridge, current)
+    // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
+    // completion handler would only run after the job completes, i.e. after whisper finished).
+    @OptIn(InternalCoroutinesApi::class)
+    val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+        if (cause != null) cancel()
+    }
+    try {
+        return call()
+    } finally {
+        registration.dispose()
+        disarm()
+    }
+}
 
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
 internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings)

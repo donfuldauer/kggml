@@ -470,8 +470,7 @@ public class LlamaEngine internal constructor(
      * Experimental (#413): timing statistics may change.
      */
     @ExperimentalKggmlApi
-    public val loadMs: Double
-        get() = loadTime.load()
+    public val loadMs: Double get() = loadTime.load()
 
     /** Resets [speculativeStats] to zero; a no-op without a draft model. Any thread. Experimental (#299). */
     @ExperimentalKggmlApi
@@ -1222,8 +1221,7 @@ public class LlamaEngine internal constructor(
                     clock.promptEvaluated(evaluated)
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
-                val speculate = draft.active && prompt.media.isEmpty()
-                TokenLoop(loopHost, bridge, sampler, options, shift, speculate, clock).run(out)
+                TokenLoop(loopHost, bridge, sampler, options, shift, draft.active && prompt.media.isEmpty(), clock).run(out)
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e))
@@ -1284,25 +1282,8 @@ public class LlamaEngine internal constructor(
      * [abortActiveGeneration] / [close]) makes llama.cpp stop at its next abort poll. The abort latch is cleared once
      * on entry and stays armed for the whole call, so an abort landing between two decodes is not lost.
      */
-    private suspend inline fun <T> abortable(bridge: NativeLlamaBridge, ctx: Long, call: () -> T): T {
-        val job = currentCoroutineContext().job
-        bridge.clearAbort(ctx)
-        abortGate.arm(ctx)
-        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
-        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
-        if (isClosed) bridge.requestAbort(ctx)
-        // onCancelling = true: the handler must run while this thread is still blocked in native code.
-        @OptIn(InternalCoroutinesApi::class)
-        val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-            if (cause != null) abortActiveGeneration()
-        }
-        try {
-            return call()
-        } finally {
-            registration.dispose()
-            abortGate.disarm()
-        }
-    }
+    private suspend inline fun <T> abortable(bridge: NativeLlamaBridge, ctx: Long, call: () -> T): T =
+        abortGate.armedFor(bridge, ctx, { isClosed }, { abortActiveGeneration() }, call)
 
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
@@ -1462,4 +1443,34 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
         logprobs,
         timings,
     )
+}
+
+/**
+ * The body of `LlamaEngine.abortable`: runs [call] on context [ctx] with this gate armed for it and the calling
+ * coroutine's job wired to [abort]. The abort latch is cleared once on entry and stays armed for the whole call.
+ */
+private suspend inline fun <T> AbortGate.armedFor(
+    bridge: NativeLlamaBridge,
+    ctx: Long,
+    closed: () -> Boolean,
+    crossinline abort: () -> Unit,
+    call: () -> T,
+): T {
+    val job = currentCoroutineContext().job
+    bridge.clearAbort(ctx)
+    arm(ctx)
+    // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+    // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+    if (closed()) bridge.requestAbort(ctx)
+    // onCancelling = true: the handler must run while this thread is still blocked in native code.
+    @OptIn(InternalCoroutinesApi::class)
+    val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+        if (cause != null) abort()
+    }
+    try {
+        return call()
+    } finally {
+        registration.dispose()
+        disarm()
+    }
 }

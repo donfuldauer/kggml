@@ -217,7 +217,7 @@ abstract class NativeLlamaEngineContract {
             val events = engine.generate("ab", GenerationOptions.GREEDY.copy(maxTokens = 12)).toList()
             val completed = assertIs<TokenEvent.Completed>(events.last())
             val tokens = events.filterIsInstance<TokenEvent.Token>()
-            assertEquals(completed.tokenCount, tokens.size)
+            engine.checkGenerationTimings(completed, tokens.size) // the token count and timings (#413)
             assertEquals(tokens.indices.toList(), tokens.map { it.index })
             assertTrue(tokens.all { it.tokenId in 0 until TinyLlamaModel.VOCAB })
             assertEquals(engine.greedy("ab", 12, reuse = false), engine.greedy("ab", 12, reuse = false))
@@ -632,31 +632,6 @@ abstract class NativeLlamaEngineContract {
             assertEquals(StopReason.END_OF_GENERATION, completed.stopReason, "a completed grammar admits only </s>")
             assertEquals(2, events.filterIsInstance<TokenEvent.Token>().size)
             assertTrue(events.filterIsInstance<TokenEvent.Token>().none { it.tokenId == TinyLlamaModel.EOS })
-        }
-    }
-
-    @Test
-    fun generationsReportTheirTimings() = nativeTest {
-        cpuEngine().use { engine ->
-            assertTrue(engine.loadMs > 0.0, "load: ${engine.loadMs}")
-            val result = engine.greedy("ab z ab", 6, reuse = false)
-            val timings = assertNotNull(result.timings)
-            assertEquals(result.tokens.size, timings.generatedTokens)
-            assertTrue(timings.promptTokens > 0, "$timings")
-            assertTrue(timings.promptMs > 0.0 && timings.generationMs > 0.0, "$timings")
-            assertEquals(timings.promptMs + timings.generationMs, timings.totalMs, 1e-6)
-            val firstToken = assertNotNull(timings.timeToFirstTokenMs)
-            assertTrue(firstToken > timings.promptMs && firstToken <= timings.totalMs, "$timings")
-            assertNotNull(timings.generationTokensPerSecond)
-            val events = engine.generate("ab", GenerationOptions.GREEDY.copy(maxTokens = 3)).toList()
-            val completed = assertIs<TokenEvent.Completed>(events.last())
-            assertEquals(events.count { it is TokenEvent.Token }, assertNotNull(completed.timings).generatedTokens)
-        }
-        chatEngine().use { engine ->
-            val reply = engine.chatText(listOf(ChatMessage.user("ab")), TWO_LETTERS)
-            val timings = assertNotNull(reply.timings)
-            assertEquals(reply.tokens.size, timings.generatedTokens)
-            assertTrue(timings.promptTokens > 0 && timings.totalMs > 0.0, "$timings")
         }
     }
 

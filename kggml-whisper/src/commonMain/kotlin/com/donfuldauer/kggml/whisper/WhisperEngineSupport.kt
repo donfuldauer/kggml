@@ -1,6 +1,5 @@
 package com.donfuldauer.kggml.whisper
 
-import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
@@ -97,34 +96,9 @@ internal inline fun <T> AtomicReference<T>.update(transform: (T) -> T) {
     }
 }
 
-/** Rejects an explicit `useFlashAttention = true` together with DTW alignment heads (#303); returns [config]. */
-internal fun checkDtw(config: BackendConfig, options: WhisperEngineOptions): BackendConfig {
-    require(options.alignmentHeads == WhisperAlignmentHeads.NONE || config.useFlashAttention != true) {
-        "WhisperEngineOptions.alignmentHeads (${options.alignmentHeads}) needs flash attention off: " +
-            "leave BackendConfig.useFlashAttention null or set it to false"
-    }
-    return config
-}
-
-/** `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]. */
-internal fun coreMlEncoderOf(modelPath: String): String =
-    modelPath.substringAfterLast('/').substringBeforeLast(".bin") + "-encoder.mlmodelc"
-
-/** Rejects a channel count or sample rate outside the accepted ranges. */
-internal fun validateFormat(sampleRate: Int, channels: Int) {
-    if (channels !in 1..WhisperEngine.MAX_CHANNELS) {
-        throw InvalidInputException("channels must be in 1..${WhisperEngine.MAX_CHANNELS}, was $channels")
-    }
-    if (sampleRate !in WhisperEngine.MIN_SAMPLE_RATE..WhisperEngine.MAX_SAMPLE_RATE) {
-        throw InvalidInputException(
-            "sampleRate must be in ${WhisperEngine.MIN_SAMPLE_RATE}..${WhisperEngine.MAX_SAMPLE_RATE}, was $sampleRate",
-        )
-    }
-}
-
 /** The frame count of [size] interleaved samples, after checking the format. */
 internal fun validateShape(size: Int, sampleRate: Int, channels: Int): Int {
-    validateFormat(sampleRate, channels)
+    WhisperEngine.validateFormat(sampleRate, channels)
     if (size % channels != 0) {
         throw InvalidInputException("sample count $size is not a multiple of channels ($channels)")
     }
