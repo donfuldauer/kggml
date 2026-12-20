@@ -26,6 +26,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
 | Streaming speech-to-text with Moonshine | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) | `kggml-transcribe` |
+| Speech-to-text with NVIDIA Nemotron 3.5 ASR streaming and Parakeet TDT v3 | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)'s FastConformer family | `kggml-transcribe` + `kggml-transcribe-fastconformer` |
 
 Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper on iOS, the Neural Engine through
 Core ML. Model files are not bundled: your app downloads them (the optional `kggml-model-manager` module does
@@ -106,6 +107,7 @@ flowchart TD
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-transcribe` | Optional, experimental. `TranscribeEngine`: transcribe.cpp streaming speech-to-text with Moonshine models (MIT, English), committed and partial text as the audio arrives, the same `SpeechToTextEngine` API as `WhisperEngine` (from 0.6.0 on). |
+| `kggml-transcribe-fastconformer` | Optional, experimental add-on: transcribe.cpp's FastConformer family for `TranscribeEngine`, which runs NVIDIA's Nemotron 3.5 ASR streaming (OpenMDW-1.1, cache-aware streaming with a choice of chunk sizes) and Parakeet TDT v3 (CC-BY-4.0: apps must credit it) models. Add it and call `FastConformer.install()` once (from 0.6.0 on); [models and licenses](kggml-transcribe-fastconformer/README.md#models). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
 | `kggml-audio` | Optional, experimental. `MicrophoneCapture`: the platform microphone (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream`. Pure Kotlin. |

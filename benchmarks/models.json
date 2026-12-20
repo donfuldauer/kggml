@@ -52,6 +52,26 @@
       "set": "extended"
     },
     {
+      "id": "nemotron35-asr-streaming-q4km",
+      "engine": "transcribe",
+      "url": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/53ce288f69326b415aeef030cfcb02a08a8096dd/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+      "sha256": "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+      "sizeBytes": 495831520,
+      "license": "OpenMDW-1.1",
+      "licenseUrl": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/blob/53ce288f69326b415aeef030cfcb02a08a8096dd/LICENSE",
+      "set": "extended"
+    },
+    {
+      "id": "parakeet-tdt-v3-q4km",
+      "engine": "transcribe",
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+      "sha256": "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
+      "sizeBytes": 485425504,
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/blob/d8d8c32cb2017c57e5307767343e97870f8a7f53/LICENSE",
+      "set": "extended"
+    },
+    {
       "id": "llama-qwen05-q4km",
       "engine": "llama",
       "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",

@@ -53,8 +53,19 @@ class TranscribeStreamTest {
         val begin = bridge.begins.items.single()
         assertEquals(SpeechStreamOptions.DEFAULT_PARTIAL_INTERVAL_MS, begin.minDecodeIntervalMs)
         assertEquals(null, begin.language)
+        assertEquals(-1, begin.chunkMs, "no TranscribeEngineOptions.streamChunkMs: the model's default chunk size")
         assertEquals(1, bridge.finalizes.items.size)
         assertTrue(bridge.feeds.items.all { it == 4_000 })
+        engine.close()
+    }
+
+    @Test
+    fun theChosenStreamChunkSizeReachesTheNativeStream() = runTest {
+        val bridge = FakeTranscribeBridge(chunkSizesMs = listOf(1_120, 560, 320, 80))
+        val engine = openTestEngine(bridge, options = TranscribeEngineOptions(streamChunkMs = 320))
+        val events = engine.transcribeStream(chunks(FakeTranscribeBridge.tone(1.0), 4_000)).toList()
+        assertTrue(committed(events).isNotEmpty())
+        assertEquals(320, bridge.begins.items.single().chunkMs)
         engine.close()
     }
 

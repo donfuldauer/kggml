@@ -116,6 +116,7 @@ rc=0
   :kggml-diffusion-tokenizer-mistral:connectedAndroidDeviceTest \
   :kggml-upscaler:connectedAndroidDeviceTest \
   :kggml-transcribe:connectedAndroidDeviceTest \
+  :kggml-transcribe-fastconformer:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
   :kggml-audio:connectedAndroidDeviceTest \
   -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@" || rc=$?

@@ -446,3 +446,7 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#402] Showcase live dictation with Moonshine streaming tiny on Android and iPhone: committed text grows while
   speaking, partial text follows the voice, a pause commits the sentence and Stop ends the stream —
   [`samples/kggml-showcase/README.md` ("Live dictation with Moonshine streaming")](../samples/kggml-showcase/README.md#live-dictation-with-moonshine-streaming)
+- [ ] [#403] FastConformer models (Nemotron 3.5 ASR streaming, Parakeet TDT v3) on the desktop host: the real-model
+  test transcribes and streams `jfk.wav` at every chunk size, and the host benchmark (word error rate of the streaming
+  scenarios) against Whisper and Moonshine; on Android and iPhone once the showcase takes them (#506) —
+  [`kggml-transcribe-fastconformer/README.md` ("Manual verification")](../kggml-transcribe-fastconformer/README.md#manual-verification)

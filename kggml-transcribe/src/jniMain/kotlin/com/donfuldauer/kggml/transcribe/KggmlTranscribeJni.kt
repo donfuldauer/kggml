@@ -56,7 +56,11 @@ internal object KggmlTranscribeJni {
 
     @JvmStatic external fun nativeSegment(handle: Long, index: Int, outSpan: LongArray, outText: Array<ByteArray?>): Int
 
-    @JvmStatic external fun nativeStreamBegin(handle: Long, languageUtf8: ByteArray?, minDecodeIntervalMs: Int): Int
+    @JvmStatic external fun nativeStreamBegin(handle: Long, languageUtf8: ByteArray?, minDecodeIntervalMs: Int, chunkMs: Int): Int
+
+    @JvmStatic external fun nativeStreamChunkCount(handle: Long, outCount: IntArray): Int
+
+    @JvmStatic external fun nativeStreamChunkMs(handle: Long, index: Int, outMs: IntArray): Int
 
     @JvmStatic external fun nativeStreamFeed(
         handle: Long,

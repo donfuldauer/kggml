@@ -42,6 +42,7 @@ val documentedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-upscaler",
     ":kggml-transcribe",
+    ":kggml-transcribe-fastconformer",
     ":kggml-model-manager",
     ":kggml-audio",
 )
@@ -107,6 +108,7 @@ val coveredProjects = listOf(
     ":kggml-diffusion",
     ":kggml-upscaler",
     ":kggml-transcribe",
+    ":kggml-transcribe-fastconformer",
     ":kggml-model-manager",
     ":kggml-audio",
     ":integration-tests",
@@ -201,6 +203,7 @@ val detektedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-upscaler",
     ":kggml-transcribe",
+    ":kggml-transcribe-fastconformer",
     ":kggml-model-manager",
     ":kggml-audio",
     ":kggml-test-support",
@@ -311,6 +314,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-upscaler",
     ":kggml-transcribe",
+    ":kggml-transcribe-fastconformer",
     ":kggml-model-manager",
     ":kggml-audio",
 )

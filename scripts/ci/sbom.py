@@ -41,13 +41,15 @@ MODULES = (
     "kggml-diffusion-tokenizer-mistral",
     "kggml-upscaler",
     "kggml-transcribe",
+    "kggml-transcribe-fastconformer",
     "kggml-model-manager",
     "kggml-audio",
 )
 GROUP = "com.donfuldauer"
 # Modules whose native library is built from another module's pinned sources (#450): the multimodal add-on's libmtmd
 # and the agent add-on's chat parser (#407) come from kggml-llama's llama.cpp submodule, the tokenizer add-ons'
-# vocabularies from kggml-diffusion's stable-diffusion.cpp submodule.
+# vocabularies from kggml-diffusion's stable-diffusion.cpp submodule, the FastConformer add-on's model family (#403)
+# from kggml-transcribe's transcribe.cpp submodule.
 NATIVE_SOURCE_MODULE = {
     "kggml-llama-multimodal": "kggml-llama",
     "kggml-llama-agent": "kggml-llama",
@@ -55,6 +57,7 @@ NATIVE_SOURCE_MODULE = {
     "kggml-diffusion-tokenizer-umt5": "kggml-diffusion",
     "kggml-diffusion-tokenizer-qwen": "kggml-diffusion",
     "kggml-diffusion-tokenizer-mistral": "kggml-diffusion",
+    "kggml-transcribe-fastconformer": "kggml-transcribe",
 }
 
 

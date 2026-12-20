@@ -1312,7 +1312,7 @@ else:
 ENGINES_AND_RUNTIME = (
     ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 "
     ":kggml-diffusion-tokenizer-umt5 :kggml-llama :kggml-llama-agent :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl "
-    ":kggml-runtime-vulkan :kggml-test-support :kggml-transcribe :kggml-upscaler :kggml-whisper"
+    ":kggml-runtime-vulkan :kggml-test-support :kggml-transcribe :kggml-transcribe-fastconformer :kggml-upscaler :kggml-whisper"
 )
 DIFFUSION_NATIVE = (
     ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 "
@@ -1330,18 +1330,18 @@ scope_cases = [
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
      ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
      ":kggml-llama :kggml-llama-agent :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
-     ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-transcribe :kggml-upscaler :kggml-whisper", "", ""),
+     ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-transcribe :kggml-transcribe-fastconformer :kggml-upscaler :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
      ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
-     ":kggml-llama :kggml-llama-agent :kggml-llama-multimodal :kggml-test-support :kggml-transcribe :kggml-upscaler :kggml-whisper", "", ""),
+     ":kggml-llama :kggml-llama-agent :kggml-llama-multimodal :kggml-test-support :kggml-transcribe :kggml-transcribe-fastconformer :kggml-upscaler :kggml-whisper", "", ""),
     # #292: :kggml-upscaler builds from kggml-diffusion/native's submodule and scripts (as the tokenizer add-ons, #450).
     ("diffusion native: diffusion, its add-ons and the upscaler", ["kggml-diffusion/native/cmake/kggml-sd-patch.cmake"],
      DIFFUSION_NATIVE, DIFFUSION_NATIVE, "diffusion upscaler"),
     ("upscaler native: the upscaler only", ["kggml-upscaler/native/src/kggml_upscaler.cpp"],
      ":kggml-upscaler", ":kggml-upscaler", "upscaler"),
-    # #402: :kggml-transcribe builds from its own transcribe.cpp submodule.
-    ("transcribe native: the transcribe engine only", ["kggml-transcribe/native/src/kggml_transcribe.cpp"],
-     ":kggml-transcribe", ":kggml-transcribe", "transcribe"),
+    # #402: :kggml-transcribe builds from its own transcribe.cpp submodule (and its FastConformer add-on's library, #403).
+    ("transcribe native: the transcribe engine and its add-on", ["kggml-transcribe/native/src/kggml_transcribe.cpp"],
+     ":kggml-transcribe :kggml-transcribe-fastconformer", ":kggml-transcribe :kggml-transcribe-fastconformer", "transcribe"),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],
      ":kggml-llama :kggml-llama-agent :kggml-llama-multimodal :kggml-whisper", "", ""),
     ("opencl native: OpenCL only on Android", ["kggml-runtime-opencl/native/src/x.cpp"], "", "", "opencl"),

@@ -318,7 +318,10 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(any("duplicate" in e for e in bench.validate_manifest(broken)))
 
     def test_every_allowed_license(self) -> None:
-        self.assertEqual(bench.LICENSE_ALLOWLIST, {"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M"})
+        self.assertEqual(
+            bench.LICENSE_ALLOWLIST,
+            {"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M", "CC-BY-4.0", "OpenMDW-1.1"},
+        )
 
     def test_backends(self) -> None:
         self.assertEqual(

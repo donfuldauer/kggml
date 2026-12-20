@@ -29,7 +29,7 @@ internal interface NativeTranscribeBridge {
 
     fun upstreamCommit(): String
 
-    /** `kggml_transcribe_families()`: the compiled model families, comma-separated. */
+    /** `kggml_transcribe_families()`: the compiled model families and those add-ons registered, comma-separated. */
     fun families(): String
 
     fun statusName(status: Int): String
@@ -57,7 +57,14 @@ internal interface NativeTranscribeBridge {
 
     fun segment(context: Long, index: Int): RawSegment
 
-    fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int): Int
+    /** `kggml_transcribe_stream_begin()`; [chunkMs] is one of the model's stream chunk sizes or `-1` (its default). */
+    fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int, chunkMs: Int): Int
+
+    /** `kggml_transcribe_stream_chunk_count()`: how many stream chunk sizes the model offers (0: none to choose). */
+    fun streamChunkCount(context: Long): RawIntResult
+
+    /** `kggml_transcribe_stream_chunk_ms()`: stream chunk size [index] in milliseconds (index 0: the default). */
+    fun streamChunkMs(context: Long, index: Int): RawIntResult
 
     /** Feeds `samples[offset until offset + count]` (16 kHz mono) to the active stream. */
     fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult

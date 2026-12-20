@@ -10,7 +10,8 @@
 #   6. a row of NOTICE's "Test Fixtures & Micro-Weights" table carries a license that is not MIT or CC0, names a
 #      committed fixture path that does not exist, or points at a generator source file that does not exist;
 #   7. a benchmarks/models.json entry (the benchmark models downloaded at run time, #288) has a URL that is not pinned
-#      to a 40-hex Hugging Face commit, a license outside MIT / Apache-2.0 / CreativeML-OpenRAIL-M / OpenRAIL++-M, or
+#      to a 40-hex Hugging Face commit, a license outside MIT / Apache-2.0 / CreativeML-OpenRAIL-M / OpenRAIL++-M /
+#      CC-BY-4.0 / OpenMDW-1.1 (NVIDIA's FastConformer models, #403; downloaded at run time, never redistributed), or
 #      no row in NOTICE's "Benchmark models and audio" table recording exactly (cell by cell, never a substring) its
 #      id, file, commit and license. The manifest's commits count as pinned for check 4.
 # Reads only the git index (submodules need not be checked out). Shared by .github/workflows/repo-hygiene.yml and
@@ -131,8 +132,8 @@ for m in data["models"]:
       err "${bench_manifest} entry ${id}: url is not pinned to a 40-hex Hugging Face commit (${url})"
     fi
     case "${license}" in
-      MIT | Apache-2.0 | CreativeML-OpenRAIL-M | OpenRAIL++-M) ;;
-      *) err "${bench_manifest} entry ${id}: license '${license}' is not MIT, Apache-2.0, CreativeML-OpenRAIL-M or OpenRAIL++-M" ;;
+      MIT | Apache-2.0 | CreativeML-OpenRAIL-M | OpenRAIL++-M | CC-BY-4.0 | OpenMDW-1.1) ;;
+      *) err "${bench_manifest} entry ${id}: license '${license}' is not MIT, Apache-2.0, CreativeML-OpenRAIL-M, OpenRAIL++-M, CC-BY-4.0 or OpenMDW-1.1" ;;
     esac
     # The row whose first cell is exactly `<id>`; its file, commit and license cells must match exactly (no substring
     # match: MIT must not accept MIT-0, tiny.gguf must not accept other-tiny.gguf).

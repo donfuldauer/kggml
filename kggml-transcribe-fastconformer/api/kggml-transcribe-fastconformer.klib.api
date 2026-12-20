@@ -1,0 +1,17 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-transcribe-fastconformer>
+final object com.donfuldauer.kggml.transcribe.fastconformer/FastConformer { // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer|null[0]
+    final const val FAMILY // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer.FAMILY|{}FAMILY[0]
+        final fun <get-FAMILY>(): kotlin/String // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer.FAMILY.<get-FAMILY>|<get-FAMILY>(){}[0]
+
+    final val isInstalled // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer.isInstalled|{}isInstalled[0]
+        final fun <get-isInstalled>(): kotlin/Boolean // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer.isInstalled.<get-isInstalled>|<get-isInstalled>(){}[0]
+
+    final fun install() // com.donfuldauer.kggml.transcribe.fastconformer/FastConformer.install|install(){}[0]
+}

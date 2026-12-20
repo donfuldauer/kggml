@@ -36,6 +36,7 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `moonshine-streaming-tiny-q8` | `moonshine-streaming-tiny-Q8_0.gguf` (ci, #402) | `TranscribeEngine.transcribe` of `jfk.wav`, language `en` | `loadMs`, `transcribeMs`, `realTimeFactor`, `peakRssMb` |
 | `moonshine-streaming-small-q8` | `moonshine-streaming-small-Q8_0.gguf` (extended, #402) | as above | as above |
 | `moonshine-streaming-<model>-stream` | each Moonshine model above, same set | `TranscribeEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks as one native stream: no voice-activity gate, no partial hypotheses (`partialIntervalMs = 0`) | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
+| `nemotron35-asr-streaming-q4km`, `parakeet-tdt-v3-q4km` (+ `-stream`) | `nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf` (OpenMDW-1.1), `parakeet-tdt-0.6b-v3-Q4_K_M.gguf` (CC-BY-4.0) (extended, #403) | as the Moonshine scenarios, through `kggml-transcribe-fastconformer` (`FastConformer.install()`); language `en`, or the model's English locale (`en-US`) when it declares no `en`; Nemotron streams at its default 1120 ms chunk and Parakeet TDT v3 (offline) turn by turn | as above |
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` (extended) | as above | as above |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` (extended) | as above | as above |
@@ -50,7 +51,10 @@ and dropping punctuation; above 1 when the model repeats or invents words), `det
 
 **Moonshine streaming workloads (#402).** Each `transcribe` model runs `transcribe` (the plain id) and `stream`. Both
 record `details.wordErrorRate` of the transcript against the same known text, `details.segments` and `details.family`,
-so Moonshine's speed and accuracy sit next to the Whisper scenarios on the same clip.
+so Moonshine's speed and accuracy sit next to the Whisper scenarios on the same clip. NVIDIA's FastConformer models
+(#403) run the same two workloads in the extended set (`python3 -I scripts/ci/benchmark.py run --set extended
+--scenarios nemotron35-asr-streaming-q4km,nemotron35-asr-streaming-q4km-stream,parakeet-tdt-v3-q4km,parakeet-tdt-v3-q4km-stream,whisper-base-en-q8-stream,moonshine-streaming-small-q8-stream`
+compares them with Whisper and Moonshine on the host).
 
 **Speculative decoding workload (#299, report-only).** A llama entry of `models.json` with `"draft": "<llama id>"`
 adds the scenario `<id>-speculative` (the driver passes `--workload speculative --draft <draft file>`; Android:
@@ -88,7 +92,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
-adds about 3.3 GB.
+adds about 4.3 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a

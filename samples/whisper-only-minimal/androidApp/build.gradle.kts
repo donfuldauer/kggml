@@ -80,6 +80,7 @@ val forbiddenKggmlModules = setOf(
     "kggml-diffusion-tokenizer-mistral",
     "kggml-upscaler",
     "kggml-transcribe",
+    "kggml-transcribe-fastconformer",
     "kggml-runtime-vulkan",
     "kggml-runtime-opencl",
     "kggml-audio",
