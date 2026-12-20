@@ -14,16 +14,28 @@ internal val jvmFastConformerLoader: JvmEngineLibraryLoader =
     JvmEngineLibraryLoader("transcribe_fastconformer", FastConformer::class.java)
 
 internal actual fun platformInstall(): Int {
-    val explicit = System.getProperty(jvmFastConformerLoader.pathProperty)?.takeIf { it.isNotBlank() }
-        ?: System.getenv(jvmFastConformerLoader.pathEnv)?.takeIf { it.isNotBlank() }
-    val engineDir = System.getProperty(ENGINE_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
-        ?.takeIf { File(it, System.mapLibraryName(jvmFastConformerLoader.jniLibrary)).isFile }
-    if (explicit == null && engineDir != null) {
+    val engineDir = engineLibraryDirectory(
+        explicit = System.getProperty(jvmFastConformerLoader.pathProperty),
+        explicitEnv = System.getenv(jvmFastConformerLoader.pathEnv),
+        enginePath = System.getProperty(ENGINE_PATH_PROPERTY),
+        jniLibraryFile = System.mapLibraryName(jvmFastConformerLoader.jniLibrary),
+    )
+    if (engineDir != null) {
         jvmFastConformerLoader.loadFromDirectory(engineDir)
     } else {
         jvmFastConformerLoader.load()
     }
     return KggmlTranscribeFastConformerJni.nativeInstall()
+}
+
+/**
+ * The engine's native directory to load the add-on from: [enginePath] when it holds [jniLibraryFile] and no explicit
+ * add-on directory ([explicit] property, then [explicitEnv]) is set; `null` lets [JvmEngineLibraryLoader.load] search.
+ */
+internal fun engineLibraryDirectory(explicit: String?, explicitEnv: String?, enginePath: String?, jniLibraryFile: String): File? {
+    val explicitDir = explicit?.takeIf { it.isNotBlank() } ?: explicitEnv?.takeIf { it.isNotBlank() }
+    if (explicitDir != null) return null
+    return enginePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { File(it, jniLibraryFile).isFile }
 }
 
 /** `kggml-transcribe`'s explicit native directory, which a host build tree shares with the add-on. */

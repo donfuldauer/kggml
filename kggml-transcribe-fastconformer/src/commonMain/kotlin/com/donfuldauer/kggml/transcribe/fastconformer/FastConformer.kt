@@ -35,18 +35,21 @@ public object FastConformer {
     public fun install() {
         if (installed.load()) return
         TranscribeAddons.loadEngine()
-        // A typed failure passes through; anything else, typically an UnsatisfiedLinkError, becomes a
-        // NativeFailureException.
-        val status = runCatching(::platformInstall).getOrElse { failure ->
-            throw failure as? InferenceException ?: NativeFailureException(
-                message = "Failed to load the Kggml FastConformer native library: " +
-                    (failure.message ?: failure::class.simpleName),
-                cause = failure,
-            )
-        }
+        val status = runCatching(::platformInstall).getOrElse { failure -> throw installFailure(failure) }
         TranscribeAddons.checkInstall(status, "the FastConformer add-on (${TranscribeAddons.FASTCONFORMER_COORDINATE})")
         installed.store(true)
     }
+
+    /**
+     * The exception [install] throws when loading the native library fails: a typed failure passes through; anything
+     * else, typically an `UnsatisfiedLinkError`, becomes a [NativeFailureException].
+     */
+    internal fun installFailure(failure: Throwable): InferenceException =
+        failure as? InferenceException ?: NativeFailureException(
+            message = "Failed to load the Kggml FastConformer native library: " +
+                (failure.message ?: failure::class.simpleName),
+            cause = failure,
+        )
 
     /** Whether [install] has registered the FastConformer family with `kggml-transcribe` in this process. */
     public val isInstalled: Boolean get() = installed.load()
