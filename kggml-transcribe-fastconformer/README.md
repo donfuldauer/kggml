@@ -98,5 +98,7 @@ CI runs the add-on on synthetic models only. Before a release (`docs/MANUAL_VERI
 
    Note load time, real-time factor and word error rate of each in the release notes.
 
-On Android and iPhone the same models run through the same `TranscribeEngine` code; a device check needs an app that
-accepts these model files, which the showcase does not yet (#506).
+4. On Android and iPhone the same models run through the same `TranscribeEngine` code in the showcase, which installs
+   the add-on, offers both models in its Model Manager and Nemotron 3.5's stream chunk sizes in its Whisper Studio
+   (#506): follow
+   [`samples/kggml-showcase/README.md` ("FastConformer models")](../samples/kggml-showcase/README.md#fastconformer-models-nemotron-35-asr-and-parakeet-tdt-v3).

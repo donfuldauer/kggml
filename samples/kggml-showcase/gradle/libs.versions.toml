@@ -49,6 +49,7 @@ kggml-model-manager = { module = "com.donfuldauer:kggml-model-manager" }
 kggml-audio = { module = "com.donfuldauer:kggml-audio" }
 kggml-upscaler = { module = "com.donfuldauer:kggml-upscaler" }
 kggml-transcribe = { module = "com.donfuldauer:kggml-transcribe" }
+kggml-transcribe-fastconformer = { module = "com.donfuldauer:kggml-transcribe-fastconformer" }
 
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }

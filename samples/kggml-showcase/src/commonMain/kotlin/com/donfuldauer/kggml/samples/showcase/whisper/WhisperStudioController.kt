@@ -116,6 +116,16 @@ data class WhisperStudioState(
      * operation ends; the running operation keeps its detector. `null`: nothing queued.
      */
     val pendingSileroVad: Boolean? = null,
+    /**
+     * The stream chunk size of the next load in milliseconds (`TranscribeEngineOptions.streamChunkMs`, #506), `null` for
+     * the model's default; one of [streamChunkSizesMs]. Reset when the model path changes.
+     */
+    val streamChunkMs: Int? = null,
+    /**
+     * The stream chunk sizes of the loaded model, its default first (Nemotron 3.5 ASR: 1120, 560, 320 and 80 ms); empty
+     * before a load, after the model path changes, and for models without a choice. The chunk size picker shows them.
+     */
+    val streamChunkSizesMs: List<Int> = emptyList(),
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -151,6 +161,9 @@ data class WhisperStudioState(
     /** The Silero VAD toggle is usable: idle, with the VAD model downloaded. */
     val canToggleSileroVad: Boolean get() = !isBusy && vadModelPath != null
     val canStop: Boolean get() = activity == StudioActivity.LISTENING
+
+    /** The stream chunk size the next load uses: [streamChunkMs], or the model's default (the first size). */
+    val effectiveStreamChunkMs: Int? get() = streamChunkMs ?: streamChunkSizesMs.firstOrNull()
     val canCancel: Boolean get() = isBusy
 }
 
@@ -207,7 +220,17 @@ class WhisperStudioController(
     private var stopSignal: CompletableDeferred<Unit>? = null
     private var closed = false
 
-    fun setModelPath(path: String) = mutableState.update { it.copy(modelPath = path) }
+    /**
+     * Sets the model path. Another model forgets the chunk sizes of the loaded one and a chunk size chosen for it: the
+     * picker shows the new model's sizes once it is loaded (#506).
+     */
+    fun setModelPath(path: String) = mutableState.update {
+        if (it.modelPath.trim() == path.trim()) {
+            it.copy(modelPath = path)
+        } else {
+            it.copy(modelPath = path, streamChunkMs = null, streamChunkSizesMs = emptyList())
+        }
+    }
 
     fun setFilePath(path: String) = mutableState.update { it.copy(filePath = path) }
 
@@ -226,6 +249,20 @@ class WhisperStudioController(
         val current = mutableState.value
         if (current.isBusy || current.useDeviceProfile == enabled) return
         mutableState.update { it.copy(useDeviceProfile = enabled, error = null) }
+        if (transcriber?.modelPath != current.modelPath.trim()) return
+        launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
+    }
+
+    /**
+     * Chooses the stream chunk size of a model that offers several ([WhisperStudioState.streamChunkSizesMs], #506):
+     * [chunkMs] milliseconds, or `null` for the model's default. The engine takes it when it opens the model, so an
+     * already loaded idle model is opened again with it right away.
+     */
+    fun selectStreamChunk(chunkMs: Int?) {
+        val current = mutableState.value
+        if (current.isBusy || current.streamChunkMs == chunkMs) return
+        if (chunkMs != null && chunkMs !in current.streamChunkSizesMs) return
+        mutableState.update { it.copy(streamChunkMs = chunkMs, error = null) }
         if (transcriber?.modelPath != current.modelPath.trim()) return
         launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
     }
@@ -474,13 +511,18 @@ class WhisperStudioController(
      * Opens the model with the Silero VAD model at [vadPath]. When Silero VAD is off (not [required]) a VAD model that
      * fails to load (e.g. an unreadable download) must not block ordinary transcription: the model opens without it.
      */
-    private suspend fun openWithOptionalVad(path: String, config: BackendConfig, vadPath: String?, required: Boolean): Transcriber =
-        try {
-            factory.open(path, config, vadPath)
-        } catch (e: ModelLoadException) {
-            if (required || vadPath == null) throw e
-            factory.open(path, config, null)
-        }
+    private suspend fun openWithOptionalVad(
+        path: String,
+        config: BackendConfig,
+        vadPath: String?,
+        required: Boolean,
+        streamChunkMs: Int?,
+    ): Transcriber = try {
+        factory.open(path, config, vadPath, streamChunkMs)
+    } catch (e: ModelLoadException) {
+        if (required || vadPath == null) throw e
+        factory.open(path, config, null, streamChunkMs)
+    }
 
     /**
      * Loads (or reloads) the model for the current path and selected backend, with the downloaded Silero VAD model when
@@ -499,7 +541,9 @@ class WhisperStudioController(
         // opens the model again. An engine that has one keeps it while Silero VAD is off.
         // An engine without Silero VAD (Moonshine) ignores the toggle: never a reason to reload it.
         val vadMissing = state.sileroVad && current?.supportsSileroVad != false && current?.vadModelPath != vadPath
-        val reopen = profileChanged || vadMissing
+        // The stream chunk size is a construction option (#506): another one opens the model again.
+        val chunkChanged = current?.streamChunkMs != state.streamChunkMs
+        val reopen = profileChanged || vadMissing || chunkChanged
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
@@ -518,6 +562,7 @@ class WhisperStudioController(
                     activeDevice = null,
                     requestedConfig = null,
                     appliedConfig = null,
+                    streamChunkSizesMs = emptyList(),
                 )
             }
             // Wait for the old model's native memory to be freed (closeAndAwait) before the next one loads.
@@ -527,7 +572,7 @@ class WhisperStudioController(
             var opened: Transcriber? = null
             try {
                 withContext(ioDispatcher) {
-                    openWithOptionalVad(path, config, vadPath, required = state.sileroVad).also { opened = it }
+                    openWithOptionalVad(path, config, vadPath, required = state.sileroVad, state.streamChunkMs).also { opened = it }
                 }
             } catch (e: CancellationException) {
                 opened?.close()
@@ -549,6 +594,7 @@ class WhisperStudioController(
                 activeDevice = loaded.activeDeviceName,
                 requestedConfig = config,
                 appliedConfig = loaded.appliedConfig,
+                streamChunkSizesMs = loaded.streamChunkSizesMs,
             )
         }
         updateBackgroundFallback()

@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.whisper.StreamingOptions
@@ -80,6 +81,8 @@ class FakeTranscriber(
     override val vadModelPath: String? = null,
     /** Speech regions a file transcription with Silero VAD reports. */
     var fileSpeechRegions: Int = 1,
+    override val streamChunkMs: Int? = null,
+    override val streamChunkSizesMs: List<Int> = emptyList(),
 ) : Transcriber {
     override var supportsSileroVad: Boolean = true
     override var detectsLanguage: Boolean = true
@@ -219,19 +222,30 @@ class FakeTranscriber(
 
 /**
  * Records every [open] and hands out [FakeTranscriber]s (or throws [failure]; [vadFailure] only when a VAD model is
- * passed, like an unreadable VAD file).
+ * passed, like an unreadable VAD file). The transcribers offer [streamChunkSizesMs] as stream chunk sizes; like
+ * `TranscribeEngine`, a requested chunk size that is not one of them throws [InvalidInputException].
  */
 class FakeTranscriberFactory(
     var failure: Throwable? = null,
     var vadFailure: Throwable? = null,
+    var streamChunkSizesMs: List<Int> = emptyList(),
     private val configure: (FakeTranscriber) -> Unit = {},
 ) : TranscriberFactory {
     val opened = mutableListOf<FakeTranscriber>()
 
-    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber {
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber {
         failure?.let { throw it }
         if (vadModelPath != null) vadFailure?.let { throw it }
-        return FakeTranscriber(modelPath, config, vadModelPath = vadModelPath).also(configure).also { opened += it }
+        if (streamChunkMs != null && streamChunkMs !in streamChunkSizesMs) {
+            throw InvalidInputException("streamChunkMs = $streamChunkMs is not one of $streamChunkSizesMs")
+        }
+        return FakeTranscriber(
+            modelPath,
+            config,
+            vadModelPath = vadModelPath,
+            streamChunkMs = streamChunkMs,
+            streamChunkSizesMs = streamChunkSizesMs,
+        ).also(configure).also { opened += it }
     }
 }
 

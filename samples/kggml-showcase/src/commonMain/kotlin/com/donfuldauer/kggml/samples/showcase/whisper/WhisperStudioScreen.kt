@@ -76,6 +76,10 @@ object WhisperStudioTags {
     const val FIT_AUDIO = "whisper-fit-audio"
     const val SILERO_VAD = "whisper-silero-vad"
     const val SILERO_VAD_MISSING = "whisper-silero-vad-missing"
+    const val STREAM_CHUNK = "whisper-stream-chunk"
+
+    /** The stream chunk size chip of [chunkMs] milliseconds, or of the model's default for `null` (#506). */
+    fun streamChunkChip(chunkMs: Int?): String = "whisper-stream-chunk-${chunkMs ?: "default"}"
 
     /** The word list of the committed line tagged [lineTag] (`TranscriptLine.testTag`). */
     fun words(lineTag: String): String = "$lineTag-words"
@@ -105,6 +109,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onWordTimestampsChange = controller::setWordTimestamps,
         onFitAudioChange = controller::setFitAudio,
         onSileroVadChange = controller::setSileroVad,
+        onStreamChunkChange = controller::selectStreamChunk,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -129,6 +134,7 @@ fun WhisperStudioContent(
     onWordTimestampsChange: (Boolean) -> Unit = {},
     onFitAudioChange: (Boolean) -> Unit = {},
     onSileroVadChange: (Boolean) -> Unit = {},
+    onStreamChunkChange: (Int?) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -149,7 +155,7 @@ fun WhisperStudioContent(
 
         ModelPathPicker(
             title = "Model",
-            fieldLabel = "Whisper model (.bin)",
+            fieldLabel = "Speech model (Whisper .bin; Moonshine, Nemotron, Parakeet .gguf)",
             slot = ModelSlot.WHISPER,
             choices = modelChoices,
             path = state.modelPath,
@@ -177,6 +183,7 @@ fun WhisperStudioContent(
         WordTimestampsToggle(state.wordTimestamps, enabled = !state.isBusy, onChange = onWordTimestampsChange)
         FitAudioToggle(state.fitAudio, enabled = !state.isBusy, onChange = onFitAudioChange)
         SileroVadToggle(state, onChange = onSileroVadChange)
+        StreamChunkPicker(state, onChange = onStreamChunkChange)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -381,6 +388,38 @@ private fun FitAudioToggle(checked: Boolean, enabled: Boolean, onChange: (Boolea
         )
         Text(
             "Fit encoder window (live dictation encodes each turn's audio instead of 30 s: faster, may cost accuracy)",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/**
+ * The stream chunk size of a cache-aware streaming model (Nemotron 3.5 ASR, #506; `TranscribeEngineOptions.streamChunkMs`):
+ * one chip per size the loaded model offers, the first its default. Shown only for such a model, once it is loaded.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StreamChunkPicker(state: WhisperStudioState, onChange: (Int?) -> Unit) {
+    val sizes = state.streamChunkSizesMs
+    if (sizes.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag(WhisperStudioTags.STREAM_CHUNK)) {
+        Text("Stream chunk size", fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sizes.forEachIndexed { index, chunkMs ->
+                // The default is selected as `null` (the model's own choice), the others by size.
+                val value = chunkMs.takeIf { index > 0 }
+                FilterChip(
+                    selected = state.effectiveStreamChunkMs == chunkMs,
+                    onClick = { onChange(value) },
+                    enabled = !state.isBusy,
+                    label = { Text(if (index == 0) "$chunkMs ms (default)" else "$chunkMs ms") },
+                    modifier = Modifier.testTag(WhisperStudioTags.streamChunkChip(value)),
+                )
+            }
+        }
+        Text(
+            "Audio encoded per step: smaller chunks commit text sooner, larger ones are more accurate. Changing it " +
+                "reloads the model.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

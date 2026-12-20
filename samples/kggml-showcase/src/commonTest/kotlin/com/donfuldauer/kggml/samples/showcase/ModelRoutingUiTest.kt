@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -16,6 +19,7 @@ import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
 import com.donfuldauer.kggml.samples.showcase.models.CatalogSource
+import com.donfuldauer.kggml.samples.showcase.models.DEFAULT_MODEL_CATALOG
 import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelKind
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
@@ -62,6 +66,29 @@ class ModelRoutingUiTest : UiTestBase() {
         click(use)
         onNodeWithTag(ShowcaseDestination.WHISPER_STUDIO.navTag).assertIsSelected()
         onNodeWithTag(WhisperStudioTags.MODEL_PATH).assertTextContains("/data/models/ggml-tiny.bin")
+    }
+
+    @Test
+    fun fastConformerModelsShowTheirLicenseAndAttributionAndOpenTheWhisperStudio() = runComposeUiTest {
+        // #506: the catalog's Nemotron 3.5 ASR and Parakeet TDT v3 entries, Parakeet with its CC BY 4.0 credit.
+        val fastConformer = DEFAULT_MODEL_CATALOG.filter { it.kind == ModelKind.FASTCONFORMER }
+        val store = installed(*fastConformer.map { it.fileName }.toTypedArray())
+        showFakeShowcase(FakeShowcase(store = store, catalog = fastConformer), ShowcaseDestination.MODEL_MANAGER)
+        val nemotron = modelRowTag("nemotron-3.5-asr-streaming-q4km")
+        val parakeet = modelRowTag("parakeet-tdt-0.6b-v3-q4km")
+        waitForTag("$parakeet-attribution")
+        onNode(hasAnyAncestor(hasTestTag(parakeet)) and hasText("· CC-BY-4.0 ·", substring = true)).assertExists()
+        onNodeWithTag("$parakeet-attribution").assertTextContains(
+            "Attribution: Parakeet TDT 0.6B v3 by NVIDIA, licensed under CC BY 4.0",
+            substring = true,
+        )
+        onNode(hasAnyAncestor(hasTestTag(nemotron)) and hasText("· OpenMDW-1.1 ·", substring = true)).assertExists()
+        onNodeWithTag("$nemotron-attribution").assertDoesNotExist()
+
+        onNodeWithTag("$nemotron-use").assertTextContains("Use in Whisper")
+        click("$nemotron-use")
+        onNodeWithTag(ShowcaseDestination.WHISPER_STUDIO.navTag).assertIsSelected()
+        onNodeWithTag(WhisperStudioTags.MODEL_PATH).assertTextContains("/data/models/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf")
     }
 
     @Test

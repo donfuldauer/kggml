@@ -28,8 +28,9 @@ enum class ModelSlot(
     /** What the slot holds, for the "nothing downloaded" hint. */
     val noun: String,
 ) {
-    // Whisper's ggml .bin files, and Moonshine streaming GGUF files (by name: any other .gguf is an LLM's).
-    WHISPER(setOf(ModelKind.WHISPER, ModelKind.MOONSHINE), setOf("bin", "gguf"), "speech"),
+    // Whisper's ggml .bin files, and transcribe.cpp's Moonshine / FastConformer GGUF files (by name: any other .gguf is
+    // an LLM's).
+    WHISPER(setOf(ModelKind.WHISPER, ModelKind.MOONSHINE, ModelKind.FASTCONFORMER), setOf("bin", "gguf"), "speech"),
     LLM(setOf(ModelKind.LLM, ModelKind.VISION_LLM), setOf("gguf"), "LLM"),
     VISION_PROJECTOR(setOf(ModelKind.VISION_PROJECTOR), setOf("gguf"), "vision projector"),
 
@@ -46,10 +47,10 @@ enum class ModelSlot(
         val name = fileName.lowercase()
         if (name.substringAfterLast('.', "") !in extensions) return false
         val projector = "mmproj" in name
-        val moonshine = isMoonshineFile(name)
+        val speech = isTranscribeFile(name)
         return when (this) {
-            WHISPER -> name.endsWith(".bin") || moonshine
-            LLM -> !projector && !moonshine
+            WHISPER -> name.endsWith(".bin") || speech
+            LLM -> !projector && !speech
             VISION_PROJECTOR -> projector
             else -> true
         }
@@ -62,6 +63,19 @@ enum class ModelSlot(
  * `TranscribeEngine`; the LLM screens never offer it.
  */
 fun isMoonshineFile(fileName: String): Boolean = fileName.lowercase().let { it.endsWith(".gguf") && "moonshine" in it }
+
+/**
+ * Whether [fileName] is a FastConformer GGUF for `kggml-transcribe`'s `kggml-transcribe-fastconformer` add-on (#403,
+ * #506): a `.gguf` whose name says `parakeet`, or `nemotron` together with `asr` or `speech` (NVIDIA's Nemotron LLMs
+ * stay with the LLM screens), as transcribe.cpp's published files are named. The Whisper Studio installs the add-on and
+ * opens it with `TranscribeEngine`.
+ */
+fun isFastConformerFile(fileName: String): Boolean = fileName.lowercase().let { name ->
+    name.endsWith(".gguf") && ("parakeet" in name || ("nemotron" in name && ("asr" in name || "speech" in name)))
+}
+
+/** Whether [fileName] is a transcribe.cpp speech model ([isMoonshineFile] or [isFastConformerFile]), never an LLM. */
+fun isTranscribeFile(fileName: String): Boolean = isMoonshineFile(fileName) || isFastConformerFile(fileName)
 
 /**
  * A downloaded model a screen can use.

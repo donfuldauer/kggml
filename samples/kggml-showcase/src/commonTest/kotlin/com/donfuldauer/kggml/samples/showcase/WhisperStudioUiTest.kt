@@ -181,6 +181,36 @@ class WhisperStudioUiTest : UiTestBase() {
     }
 
     @Test
+    fun streamChunkPickerOffersTheLoadedModelsSizesAndReloadsWithTheChosenOne() = runComposeUiTest {
+        // #506: Nemotron 3.5 ASR streaming offers four chunk sizes (TranscribeEngineOptions.streamChunkMs).
+        val factory = FakeTranscriberFactory(streamChunkSizesMs = listOf(1120, 560, 320, 80))
+        openStudio(factory = factory, modelPath = "/models/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf")
+        onNodeWithTag(WhisperStudioTags.STREAM_CHUNK).assertDoesNotExist()
+        onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Listening")
+        onNodeWithTag(WhisperStudioTags.streamChunkChip(null)).performScrollTo().assertIsSelected().assertIsNotEnabled()
+        onNodeWithTag(WhisperStudioTags.streamChunkChip(null)).assertTextContains("1120 ms (default)")
+        onNodeWithTag(WhisperStudioTags.STOP).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Idle")
+
+        onNodeWithTag(WhisperStudioTags.streamChunkChip(320)).performScrollTo().assertIsNotSelected().performClick()
+        waitUntil(timeoutMillis = 5_000) { factory.opened.size == 2 }
+        waitForText(WhisperStudioTags.ACTIVITY, "Idle")
+        onNodeWithTag(WhisperStudioTags.streamChunkChip(320)).assertIsSelected()
+        onNodeWithTag(WhisperStudioTags.streamChunkChip(null)).assertIsNotSelected()
+        assertEquals(listOf(null, 320), factory.opened.map { it.streamChunkMs })
+        listOf(560, 80).forEach { onNodeWithTag(WhisperStudioTags.streamChunkChip(it)).assertExists() }
+    }
+
+    @Test
+    fun aModelWithoutChunkSizesShowsNoPicker() = runComposeUiTest {
+        openStudio()
+        onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Listening")
+        onNodeWithTag(WhisperStudioTags.STREAM_CHUNK).assertDoesNotExist()
+    }
+
+    @Test
     fun streamErrorIsRendered() = runComposeUiTest {
         openStudio(factory = FakeTranscriberFactory { it.streamError = InferenceCancelledException("app entered background") })
         onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()

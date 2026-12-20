@@ -157,6 +157,13 @@ private fun CatalogRowCard(
                 "${row.model.kind.label} · ${row.model.license} · ≈${formatBytes(row.model.approxSizeBytes)} · ${row.model.fileName}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            row.model.attribution?.let { attribution ->
+                Text(
+                    "Attribution: $attribution",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("$tag-attribution"),
+                )
+            }
             Text(
                 sourceText(row.model.source),
                 style = MaterialTheme.typography.bodySmall,
@@ -233,7 +240,7 @@ private fun phaseText(row: CatalogRow): String = when (row.phase) {
 }
 
 private fun useLabel(kind: ModelKind): String = when (kind) {
-    ModelKind.WHISPER, ModelKind.MOONSHINE, ModelKind.VAD -> "Use in Whisper"
+    ModelKind.WHISPER, ModelKind.MOONSHINE, ModelKind.FASTCONFORMER, ModelKind.VAD -> "Use in Whisper"
     ModelKind.LLM, ModelKind.VISION_LLM -> "Use in Chat"
     ModelKind.VISION_PROJECTOR -> "Use as projector"
     ModelKind.DIFFUSION -> "Use in Diffusion"
