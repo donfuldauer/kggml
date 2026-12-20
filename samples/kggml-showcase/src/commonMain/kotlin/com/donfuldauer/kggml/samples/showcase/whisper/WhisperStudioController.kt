@@ -561,7 +561,6 @@ class WhisperStudioController(
                     activeDevice = null,
                     requestedConfig = null,
                     appliedConfig = null,
-                    streamChunkSizesMs = emptyList(),
                 )
             }
             // Wait for the old model's native memory to be freed (closeAndAwait) before the next one loads.
@@ -593,7 +592,9 @@ class WhisperStudioController(
                 activeDevice = loaded.activeDeviceName,
                 requestedConfig = config,
                 appliedConfig = loaded.appliedConfig,
-                streamChunkSizesMs = loaded.streamChunkSizesMs,
+                // The sizes belong to the selected model: a path changed while this one loaded keeps its own (none
+                // until it is loaded), so a size of this model is never offered for, and passed to, another.
+                streamChunkSizesMs = if (it.modelPath.trim() == loaded.modelPath) loaded.streamChunkSizesMs else emptyList(),
             )
         }
         updateBackgroundFallback()

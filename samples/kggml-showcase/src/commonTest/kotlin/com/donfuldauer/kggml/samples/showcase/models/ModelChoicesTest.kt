@@ -221,6 +221,13 @@ class ModelChoicesTest {
         assertTrue(isFastConformerFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
         assertFalse(isFastConformerFile("/m/Llama-3.1-Nemotron-Nano-8B-v1-Q4_K_M.gguf"), "a Nemotron LLM is an LLM")
         assertFalse(isFastConformerFile("/m/parakeet.bin"), "a ggml .bin is whisper.cpp's")
+        // Only the file name decides, never a folder's name (either separator).
+        assertFalse(isFastConformerFile("/models/parakeet/moonshine-streaming-tiny-Q8_0.gguf"))
+        assertFalse(isFastConformerFile("C:\\models\\nemotron-asr\\moonshine-streaming-tiny-Q8_0.gguf"))
+        assertTrue(isFastConformerFile("C:\\models\\parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertTrue(isMoonshineFile("/models/parakeet/moonshine-streaming-tiny-Q8_0.gguf"))
+        assertFalse(isMoonshineFile("/models/moonshine/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertFalse(isMoonshineFile("C:\\moonshine\\qwen.gguf"))
         assertFalse(isMoonshineFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
         assertTrue(isTranscribeFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
         assertTrue(ModelSlot.WHISPER.accepts("nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf"))

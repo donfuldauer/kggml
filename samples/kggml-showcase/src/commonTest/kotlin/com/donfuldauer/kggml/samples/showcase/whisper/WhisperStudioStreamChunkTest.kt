@@ -1,15 +1,19 @@
 package com.donfuldauer.kggml.samples.showcase.whisper
 
+import com.donfuldauer.kggml.core.ModelLoadException
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -19,13 +23,18 @@ import kotlinx.coroutines.test.runTest
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperStudioStreamChunkTest {
-    private class Harness(scope: TestScope, sizes: List<Int> = NEMOTRON_CHUNKS) {
+    private class Harness(
+        scope: TestScope,
+        sizes: List<Int> = NEMOTRON_CHUNKS,
+        /** Opens instead of [factory] when set (e.g. a load the test holds open). */
+        override: TranscriberFactory? = null,
+    ) {
         val factory = FakeTranscriberFactory(streamChunkSizesMs = sizes)
         val capture = FakeAudioCapture()
         val controller = WhisperStudioController(
             // Not backgroundScope: advanceUntilIdle() only drives foreground tasks.
             scope = CoroutineScope(StandardTestDispatcher(scope.testScheduler) + Job()),
-            factory = factory,
+            factory = override ?: factory,
             capture = capture,
             readFile = { throw IllegalArgumentException("No such file: $it") },
             ioDispatcher = StandardTestDispatcher(scope.testScheduler),
@@ -48,6 +57,7 @@ class WhisperStudioStreamChunkTest {
 
     private companion object {
         const val NEMOTRON = "/models/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf"
+        const val PARAKEET = "/models/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"
         val NEMOTRON_CHUNKS = listOf(1120, 560, 320, 80)
     }
 
@@ -103,7 +113,7 @@ class WhisperStudioStreamChunkTest {
         advanceUntilIdle()
         assertEquals(80, h.transcriber.streamChunkMs)
 
-        h.controller.setModelPath("/models/parakeet-tdt-0.6b-v3-Q4_K_M.gguf")
+        h.controller.setModelPath(PARAKEET)
         assertNull(h.state.streamChunkMs, "a size of one model is never passed to another (it would fail to load)")
         assertEquals(emptyList(), h.state.streamChunkSizesMs)
         h.factory.streamChunkSizesMs = emptyList() // Parakeet TDT v3: no size to choose
@@ -111,6 +121,49 @@ class WhisperStudioStreamChunkTest {
         assertNull(h.state.error)
         assertNull(h.transcriber.streamChunkMs)
         assertEquals(emptyList(), h.state.streamChunkSizesMs, "no picker for a model without chunk sizes")
+    }
+
+    @Test
+    fun aFailedReloadKeepsThePickerSoTheChoiceCanBeUndone() = runTest {
+        val h = Harness(this)
+        with(h) { dictate() }
+        h.factory.failure = ModelLoadException("out of memory")
+        h.controller.selectStreamChunk(320)
+        advanceUntilIdle()
+        assertContains(h.state.error.orEmpty(), "out of memory")
+        assertEquals(NEMOTRON_CHUNKS, h.state.streamChunkSizesMs, "the same model's sizes stay offered")
+        assertEquals(320, h.state.streamChunkMs)
+
+        h.factory.failure = null
+        h.controller.selectStreamChunk(null)
+        assertNull(h.state.streamChunkMs, "the choice can be undone")
+        with(h) { dictate() }
+        assertNull(h.transcriber.streamChunkMs)
+        assertEquals(NEMOTRON_CHUNKS, h.state.streamChunkSizesMs)
+    }
+
+    @Test
+    fun aModelChosenWhileAnotherLoadsNeverGetsItsChunkSizes() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val opened = mutableListOf<FakeTranscriber>()
+        val held = TranscriberFactory { path, config, _, chunk ->
+            gate.await()
+            FakeTranscriber(path, config, streamChunkMs = chunk, streamChunkSizesMs = NEMOTRON_CHUNKS).also { opened += it }
+        }
+        val h = Harness(this, override = held)
+        h.controller.startLive()
+        runCurrent()
+        assertEquals(StudioActivity.LOADING_MODEL, h.state.activity)
+        // "Use in Whisper" on another model while Nemotron is still loading.
+        h.controller.setModelPath(PARAKEET)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(NEMOTRON, opened.single().modelPath)
+        assertEquals(emptyList(), h.state.streamChunkSizesMs, "Nemotron's sizes are not offered for Parakeet")
+        h.controller.selectStreamChunk(320)
+        assertNull(h.state.streamChunkMs, "so no Nemotron size can be passed to Parakeet")
+        h.controller.cancel()
+        advanceUntilIdle()
     }
 
     @Test

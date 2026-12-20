@@ -62,7 +62,7 @@ enum class ModelSlot(
  * `moonshine`, as the catalog's and transcribe.cpp's published files are named. The Whisper Studio opens it with
  * `TranscribeEngine`; the LLM screens never offer it.
  */
-fun isMoonshineFile(fileName: String): Boolean = fileName.lowercase().let { it.endsWith(".gguf") && "moonshine" in it }
+fun isMoonshineFile(fileName: String): Boolean = baseName(fileName).let { it.endsWith(".gguf") && "moonshine" in it }
 
 /**
  * Whether [fileName] is a FastConformer GGUF for `kggml-transcribe`'s `kggml-transcribe-fastconformer` add-on (#403,
@@ -70,9 +70,12 @@ fun isMoonshineFile(fileName: String): Boolean = fileName.lowercase().let { it.e
  * stay with the LLM screens), as transcribe.cpp's published files are named. The Whisper Studio installs the add-on and
  * opens it with `TranscribeEngine`.
  */
-fun isFastConformerFile(fileName: String): Boolean = fileName.lowercase().let { name ->
+fun isFastConformerFile(fileName: String): Boolean = baseName(fileName).let { name ->
     name.endsWith(".gguf") && ("parakeet" in name || ("nemotron" in name && ("asr" in name || "speech" in name)))
 }
+
+/** The lowercase file name of [path] (after its last `/` or `\`): a folder's name never decides a model's engine. */
+private fun baseName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\').lowercase()
 
 /** Whether [fileName] is a transcribe.cpp speech model ([isMoonshineFile] or [isFastConformerFile]), never an LLM. */
 fun isTranscribeFile(fileName: String): Boolean = isMoonshineFile(fileName) || isFastConformerFile(fileName)
