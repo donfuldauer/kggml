@@ -127,6 +127,57 @@ class JvmFastConformerTest {
         }
     }
 
+    /**
+     * The manual check of a real model (`README.md`, "Manual verification"): skipped unless `KGGML_FASTCONFORMER_MODEL`
+     * names a downloaded Nemotron 3.5 ASR or Parakeet TDT v3 GGUF. Transcribes whisper.cpp's `samples/jfk.wav` and,
+     * for a streaming model, streams it at every chunk size the model offers.
+     */
+    @Test
+    fun aRealModelTranscribesJfk() = nativeTest {
+        val path = System.getenv("KGGML_FASTCONFORMER_MODEL")?.takeIf { it.isNotBlank() }
+        assumeTrue(path != null, "KGGML_FASTCONFORMER_MODEL not set")
+        val audio = readPcm16(File("../kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav"))
+        val expected = "ask not what your country can do for you"
+        fun words(text: String) = text.lowercase().replace(Regex("[^a-z' ]"), " ").split(' ').filter(String::isNotEmpty)
+        val engine = TranscribeEngine(checkNotNull(path), BackendConfig.CPU)
+        val chunks = try {
+            val text = engine.transcribe(audio).text
+            println("KGGML_FASTCONFORMER transcribe: $text")
+            assertContains(words(text).joinToString(" "), expected, message = "transcript: $text")
+            engine.modelInfo.streamChunkSizesMs
+        } finally {
+            engine.closeAndAwait()
+        }
+        for (chunk in chunks) {
+            val streaming = TranscribeEngine(path, BackendConfig.CPU, TranscribeEngineOptions(streamChunkMs = chunk))
+            try {
+                val text = streaming.transcribeStream(
+                    flow { for (i in audio.indices step 1_600) emit(audio.copyOfRange(i, minOf(audio.size, i + 1_600))) },
+                ).toList().filterIsInstance<TranscriptionEvent.CommittedSegment>().joinToString("") { it.text }
+                println("KGGML_FASTCONFORMER stream $chunk ms: $text")
+                assertContains(words(text).joinToString(" "), expected, message = "chunk $chunk: $text")
+            } finally {
+                streaming.closeAndAwait()
+            }
+        }
+    }
+
+    /** The samples of a 16 kHz mono 16-bit PCM WAV file. */
+    private fun readPcm16(file: File): FloatArray {
+        val bytes = file.readBytes()
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var offset = 12 // "RIFF", size, "WAVE"
+        while (offset + 8 <= bytes.size) {
+            val id = String(bytes, offset, 4, Charsets.US_ASCII)
+            val size = buffer.getInt(offset + 4)
+            if (id == "data") {
+                return FloatArray(size / 2) { buffer.getShort(offset + 8 + it * 2) / 32_768.0f }
+            }
+            offset += 8 + size + (size and 1)
+        }
+        error("no data chunk in $file")
+    }
+
     @Test
     fun aChunkSizeTheModelDoesNotOfferIsRejected() = nativeTest {
         val e = assertFailsWith<InvalidInputException> {

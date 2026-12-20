@@ -71,15 +71,32 @@ them).
 
 ## Manual verification
 
-CI runs the add-on on synthetic models only. Before a release (`docs/MANUAL_VERIFICATION.md`), on a desktop host and
-on a high-end Android phone and iPhone:
+CI runs the add-on on synthetic models only. Before a release (`docs/MANUAL_VERIFICATION.md`):
 
-1. Download `nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf` and `parakeet-tdt-0.6b-v3-Q4_K_M.gguf` (links above).
-2. Call `FastConformer.install()`, then `TranscribeEngine(path).transcribe(...)` on whisper.cpp's `samples/jfk.wav` (`kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav`) with each model:
-   the transcript matches the clip ("And so my fellow Americans ..."); with Parakeet TDT v3 also on a German or French
-   clip, with `SpeechOptions(language = null)`.
-3. Stream live speech into Nemotron 3.5 (`transcribeStream` with `kggml-audio`'s `MicrophoneCapture`) at
-   `streamChunkMs` 1120 and 80: committed text grows while speaking, sooner at 80 ms, and `language = "de-DE"`
-   transcribes German speech.
-4. On the host, run the benchmark scenarios of [`benchmarks/README.md`](../benchmarks/README.md) for these models next
-   to Whisper base and Moonshine small, and note load time, real-time factor and word error rate in the release notes.
+1. Download `nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf` and `parakeet-tdt-0.6b-v3-Q4_K_M.gguf` (links above), and
+   build the host libraries (`./kggml-runtime/native/scripts/build-host.sh`,
+   `./kggml-transcribe/native/scripts/build-host.sh`).
+2. For each model, run the add-on's real-model test, which installs the add-on, transcribes whisper.cpp's
+   `samples/jfk.wav` and, for Nemotron 3.5, streams it at every chunk size (1120, 560, 320 and 80 ms), printing each
+   transcript (`KGGML_FASTCONFORMER ...` lines) and failing unless it contains "ask not what your country can do for
+   you":
+
+   ```bash
+   KGGML_FASTCONFORMER_MODEL=/path/to/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf \
+     ./gradlew :kggml-transcribe-fastconformer:jvmTest --tests '*JvmFastConformerTest.aRealModel*' \
+       -Pkggml.requireNative=true --rerun-tasks -i | grep KGGML_FASTCONFORMER
+   ```
+
+3. Compare speed and accuracy with Whisper and Moonshine on the host: the streaming scenarios record the word error
+   rate on the same clip ([`benchmarks/README.md`](../benchmarks/README.md)):
+
+   ```bash
+   python3 -I scripts/ci/benchmark.py run --set extended --scenarios \
+     nemotron35-asr-streaming-q4km,nemotron35-asr-streaming-q4km-stream,parakeet-tdt-v3-q4km,parakeet-tdt-v3-q4km-stream,\
+   whisper-base-en-q8,whisper-base-en-q8-stream,moonshine-streaming-small-q8,moonshine-streaming-small-q8-stream
+   ```
+
+   Note load time, real-time factor and word error rate of each in the release notes.
+
+On Android and iPhone the same models run through the same `TranscribeEngine` code; a device check needs an app that
+accepts these model files, which the showcase does not yet (#506).

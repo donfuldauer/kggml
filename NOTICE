@@ -45,7 +45,7 @@ The device benchmark harness (`:kggml-benchmark`, unpublished; it runs only when
 
 ## Benchmark models and audio (downloaded at run time, never committed or shipped)
 
-The benchmark suite (`:benchmarks`, unpublished; driven by `scripts/ci/benchmark.py` in the nightly `.github/workflows/benchmarks.yml`, `./scripts/ci-local.sh --only bench` and by hand) downloads the models of `benchmarks/models.json` at run time from Hugging Face URLs pinned to a repository commit, verifies their SHA-256 and size, and keeps them in a cache outside the repository (`~/.cache/kggml/bench-models`). They are never committed, bundled or redistributed by Kggml. `scripts/ci/verify-licenses.sh` requires one row below per manifest entry (its id, file, commit and license) and a license from the allowlist MIT, Apache-2.0, CreativeML-OpenRAIL-M, OpenRAIL++-M.
+The benchmark suite (`:benchmarks`, unpublished; driven by `scripts/ci/benchmark.py` in the nightly `.github/workflows/benchmarks.yml`, `./scripts/ci-local.sh --only bench` and by hand) downloads the models of `benchmarks/models.json` at run time from Hugging Face URLs pinned to a repository commit, verifies their SHA-256 and size, and keeps them in a cache outside the repository (`~/.cache/kggml/bench-models`). They are never committed, bundled or redistributed by Kggml. `scripts/ci/verify-licenses.sh` requires one row below per manifest entry (its id, file, commit and license) and a license from the allowlist MIT, Apache-2.0, CreativeML-OpenRAIL-M, OpenRAIL++-M, CC-BY-4.0, OpenMDW-1.1.
 
 | Model id | File | Source (repository @ commit) | License | Set |
 | --- | --- | --- | --- | --- |

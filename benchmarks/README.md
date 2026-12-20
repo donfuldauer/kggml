@@ -53,7 +53,7 @@ and dropping punctuation; above 1 when the model repeats or invents words), `det
 record `details.wordErrorRate` of the transcript against the same known text, `details.segments` and `details.family`,
 so Moonshine's speed and accuracy sit next to the Whisper scenarios on the same clip. NVIDIA's FastConformer models
 (#403) run the same two workloads in the extended set (`python3 -I scripts/ci/benchmark.py run --set extended
---scenarios nemotron35-asr-streaming-q4km,nemotron35-asr-streaming-q4km-stream,parakeet-tdt-v3-q4km,parakeet-tdt-v3-q4km-stream,whisper-base-en-q8,moonshine-streaming-small-q8`
+--scenarios nemotron35-asr-streaming-q4km,nemotron35-asr-streaming-q4km-stream,parakeet-tdt-v3-q4km,parakeet-tdt-v3-q4km-stream,whisper-base-en-q8-stream,moonshine-streaming-small-q8-stream`
 compares them with Whisper and Moonshine on the host).
 
 **Speculative decoding workload (#299, report-only).** A llama entry of `models.json` with `"draft": "<llama id>"`
@@ -92,7 +92,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
-adds about 3.3 GB.
+adds about 4.3 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a

@@ -166,6 +166,10 @@ classify() {
           jvm_modules=all
           break
           ;;
+        kggml-transcribe-fastconformer/src/*)
+          # transcribe's add-on (issue #403): its libraries and JVM tests come with transcribe's.
+          [[ " ${jvm_modules} " == *" transcribe "* ]] || jvm_modules+=" transcribe"
+          ;;
         kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/* | kggml-upscaler/src/* | kggml-transcribe/src/*)
           path="${path#kggml-}"
           path="${path%%/*}"
