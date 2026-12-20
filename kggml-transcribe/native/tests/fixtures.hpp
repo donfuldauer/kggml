@@ -29,6 +29,21 @@ struct TinyMoonshineOptions {
     std::string omit_tensor;
 };
 
+/// Shape of the generated FastConformer (transcribe.cpp parakeet family) model (#403): random weights, one 8-wide
+/// encoder layer, 8 mel bins, the real 80 ms encoder frame.
+struct TinyParakeetOptions {
+    /// false: offline TDT model shaped like Parakeet TDT 0.6B v3 (regular attention, batch norm, durations, a few
+    /// languages); true: cache-aware streaming RNN-T model shaped like Nemotron 3.5 ASR streaming (chunked-limited
+    /// attention with the (56, 13 / 6 / 3 / 0) menu, layer norm, a language prompt).
+    bool streaming = false;
+    std::string variant = "kggml-test-fastconformer";
+};
+
+/// Writes a GGUF parakeet-family model with random (deterministic) weights through the runtime's gguf_* API. It loads
+/// and runs like a real model of the family (with the FastConformer add-on installed) but transcribes nothing
+/// meaningful.
+std::string write_tiny_parakeet(const TinyParakeetOptions & options = {});
+
 /// <gtest temp dir>/<stem><pid>-<n><ext>, unique per call.
 std::string temp_path(const char * stem, const char * ext);
 

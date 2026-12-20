@@ -1,4 +1,6 @@
 kggml_transcribe_abort_requested
+kggml_transcribe_addon_interface
+kggml_transcribe_addon_register_family
 kggml_transcribe_backend_name
 kggml_transcribe_clear_abort
 kggml_transcribe_clear_last_error
@@ -19,6 +21,8 @@ kggml_transcribe_segment
 kggml_transcribe_segment_count
 kggml_transcribe_stream_active
 kggml_transcribe_stream_begin
+kggml_transcribe_stream_chunk_count
+kggml_transcribe_stream_chunk_ms
 kggml_transcribe_stream_feed
 kggml_transcribe_stream_finalize
 kggml_transcribe_stream_reset

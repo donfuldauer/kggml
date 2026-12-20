@@ -186,7 +186,8 @@ internal object AppleTranscribeBridge : NativeTranscribeBridge {
 
     override fun streamBegin(context: Long, language: String?, minDecodeIntervalMs: Int): Int = memScoped {
         val lang = languageArg(language) ?: return@memScoped TranscribeStatus.INVALID_ARGUMENT
-        kggml_transcribe_stream_begin(contextPtr(context), lang.value, minDecodeIntervalMs).toInt()
+        // -1: the model's default stream chunk size.
+        kggml_transcribe_stream_begin(contextPtr(context), lang.value, minDecodeIntervalMs, -1).toInt()
     }
 
     override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult = memScoped {

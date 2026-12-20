@@ -96,11 +96,13 @@ TEST(TranscribeErrors, NullArgumentsAreRejected) {
     EXPECT_EQ(kggml_transcribe_text(nullptr, &text), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_TRUE(contains(kggml_transcribe_last_error(), "context is NULL")) << kggml_transcribe_last_error();
     EXPECT_EQ(kggml_transcribe_run(nullptr, nullptr, 0, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_transcribe_stream_begin(nullptr, nullptr, -1), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_begin(nullptr, nullptr, -1, -1), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_stream_feed(nullptr, nullptr, 1, &value), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_stream_finalize(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_stream_reset(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_segment_count(nullptr, &value), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_chunk_count(nullptr, &value), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_chunk_ms(nullptr, 0, &value), KGGML_STATUS_INVALID_ARGUMENT);
 
     // NULL contexts are no-ops for the free / abort functions.
     kggml_transcribe_free(nullptr);
@@ -197,8 +199,22 @@ TEST(TranscribeLoad, FamiliesThisBuildDidNotCompileAreRejected) {
     const std::string path = write_tiny_moonshine(options);
     kggml_transcribe_context * ctx = nullptr;
     EXPECT_EQ(kggml_transcribe_init_from_file(path.c_str(), nullptr, &ctx), KGGML_STATUS_MODEL_LOAD_FAILED);
-    EXPECT_TRUE(contains(kggml_transcribe_last_error(), "model families: moonshine_streaming"))
+    EXPECT_TRUE(contains(kggml_transcribe_last_error(), "model families available: moonshine_streaming"))
         << kggml_transcribe_last_error();
+    std::remove(path.c_str());
+}
+
+// #403: a FastConformer model without the add-on names the module to add. (This suite never installs an add-on.)
+TEST(TranscribeLoad, AddOnFamiliesNameTheirModule) {
+    EXPECT_STREQ(kggml_transcribe_families(), "moonshine_streaming");
+    const std::string path = write_tiny_parakeet();
+    kggml_transcribe_context * ctx = nullptr;
+    EXPECT_EQ(kggml_transcribe_init_from_file(path.c_str(), nullptr, &ctx), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(ctx, nullptr);
+    EXPECT_TRUE(contains(kggml_transcribe_last_error(), "com.donfuldauer:kggml-transcribe-fastconformer"))
+        << kggml_transcribe_last_error();
+    EXPECT_TRUE(contains(kggml_transcribe_last_error(), "FastConformer.install()")) << kggml_transcribe_last_error();
+    EXPECT_EQ(kggml_transcribe_test_live_contexts(), 0);
     std::remove(path.c_str());
 }
 
@@ -272,6 +288,9 @@ TEST_F(TranscribeModel, ReportsModelInformation) {
     EXPECT_EQ(n, 0);
     ASSERT_EQ(kggml_transcribe_supports_streaming(ctx_.get(), &n), KGGML_STATUS_OK);
     EXPECT_EQ(n, 1);
+    ASSERT_EQ(kggml_transcribe_stream_chunk_count(ctx_.get(), &n), KGGML_STATUS_OK);
+    EXPECT_EQ(n, 0) << "Moonshine offers no stream chunk sizes";
+    EXPECT_EQ(kggml_transcribe_stream_chunk_ms(ctx_.get(), 0, &n), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_test_live_contexts(), 1);
 }
 
@@ -353,7 +372,7 @@ TEST_F(TranscribeModel, LatchedAbortCancelsUntilCleared) {
     EXPECT_EQ(kggml_transcribe_abort_requested(ctx_.get()), 1);
     EXPECT_EQ(kggml_transcribe_run(ctx_.get(), pcm.data(), pcm.size(), nullptr), KGGML_STATUS_CANCELLED);
     EXPECT_EQ(kggml_transcribe_run(ctx_.get(), pcm.data(), pcm.size(), nullptr), KGGML_STATUS_CANCELLED);
-    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1), KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, -1), KGGML_STATUS_CANCELLED);
     kggml_transcribe_clear_abort(ctx_.get());
     EXPECT_EQ(kggml_transcribe_abort_requested(ctx_.get()), 0);
     EXPECT_EQ(kggml_transcribe_run(ctx_.get(), pcm.data(), pcm.size(), nullptr), KGGML_STATUS_OK)
@@ -386,7 +405,7 @@ TEST_F(TranscribeModel, StreamCommitsAppendOnlyText) {
     EXPECT_EQ(active, 0);
     EXPECT_EQ(stream_text(ctx_.get()).committed, "");
 
-    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), "en", 0), KGGML_STATUS_OK) << kggml_transcribe_last_error();
+    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), "en", 0, -1), KGGML_STATUS_OK) << kggml_transcribe_last_error();
     ASSERT_EQ(kggml_transcribe_stream_active(ctx_.get(), &active), KGGML_STATUS_OK);
     EXPECT_EQ(active, 1);
     const std::vector<float> pcm = noise(2.0, 7);
@@ -419,11 +438,17 @@ TEST_F(TranscribeModel, StreamCommitsAppendOnlyText) {
 }
 
 TEST_F(TranscribeModel, StreamArgumentsAreValidated) {
-    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -2), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -2, -1), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, 0), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, -2), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, 320), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_TRUE(contains(kggml_transcribe_last_error(), "no stream chunk size choice"))
+        << kggml_transcribe_last_error();
     const std::vector<float> pcm = noise(0.2);
     EXPECT_EQ(kggml_transcribe_stream_feed(ctx_.get(), pcm.data(), pcm.size(), nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_TRUE(contains(kggml_transcribe_last_error(), "no active stream")) << kggml_transcribe_last_error();
-    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1), KGGML_STATUS_OK) << kggml_transcribe_last_error();
+    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, -1), KGGML_STATUS_OK)
+        << kggml_transcribe_last_error();
     EXPECT_EQ(kggml_transcribe_stream_feed(ctx_.get(), pcm.data(), 0, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_transcribe_stream_feed(ctx_.get(), nullptr, 10, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     std::vector<float> bad = pcm;
@@ -441,7 +466,8 @@ TEST_F(TranscribeModel, StreamArgumentsAreValidated) {
 }
 
 TEST_F(TranscribeModel, AbortEndsAStream) {
-    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, 0), KGGML_STATUS_OK) << kggml_transcribe_last_error();
+    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, 0, -1), KGGML_STATUS_OK)
+        << kggml_transcribe_last_error();
     const std::vector<float> pcm = noise(0.64, 3);
     ASSERT_EQ(kggml_transcribe_stream_feed(ctx_.get(), pcm.data(), pcm.size(), nullptr), KGGML_STATUS_OK)
         << kggml_transcribe_last_error();
@@ -454,7 +480,8 @@ TEST_F(TranscribeModel, AbortEndsAStream) {
     kggml_transcribe_clear_abort(ctx_.get());
 
     // An abort requested from inside transcribe.cpp's decode loop ends the stream too.
-    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, 0), KGGML_STATUS_OK) << kggml_transcribe_last_error();
+    ASSERT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, 0, -1), KGGML_STATUS_OK)
+        << kggml_transcribe_last_error();
     kggml_transcribe_test_abort_after_polls(ctx_.get(), 0);
     const std::vector<float> longer = noise(1.28, 5);
     EXPECT_EQ(kggml_transcribe_stream_feed(ctx_.get(), longer.data(), longer.size(), nullptr), KGGML_STATUS_CANCELLED)
@@ -463,7 +490,7 @@ TEST_F(TranscribeModel, AbortEndsAStream) {
     EXPECT_EQ(active, 0);
     kggml_transcribe_test_abort_after_polls(ctx_.get(), -1);
     kggml_transcribe_clear_abort(ctx_.get());
-    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), nullptr, -1, -1), KGGML_STATUS_OK);
 }
 
 TEST(TranscribeStreaming, ModelsWithoutStreamingRefuseStreams) {
@@ -475,7 +502,7 @@ TEST(TranscribeStreaming, ModelsWithoutStreamingRefuseStreams) {
     int32_t streams = 1;
     ASSERT_EQ(kggml_transcribe_supports_streaming(ctx.get(), &streams), KGGML_STATUS_OK);
     if (streams == 0) {
-        EXPECT_EQ(kggml_transcribe_stream_begin(ctx.get(), nullptr, -1), KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(kggml_transcribe_stream_begin(ctx.get(), nullptr, -1, -1), KGGML_STATUS_INVALID_ARGUMENT);
         EXPECT_TRUE(contains(kggml_transcribe_last_error(), "does not support streaming"))
             << kggml_transcribe_last_error();
     }

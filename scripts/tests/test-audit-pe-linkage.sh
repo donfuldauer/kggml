@@ -184,6 +184,32 @@ EXPECT_MSG="another engine's API" expect agent-chat-layer-export 1 llama_agent "
 agent agent-nollama "$AGENT_EXPORTS" ggml-base.dll=ggml_abort
 EXPECT_MSG="does not import kggml_llama.dll" expect agent-no-engine-import 1 llama_agent "$T/agent-nollama/bin" "$T/rt-arm64"
 
+# transcribe_fastconformer (issue #403): kggml-transcribe-fastconformer's DLL imports kggml_transcribe.dll (transcribe.cpp's
+# scaffolding) + ggml-base.dll and exports only its C ABI.
+FC_EXPORTS="kggml_transcribe_fastconformer_install,kggml_transcribe_fastconformer_version"
+FC_EXPORTS+=",kggml_transcribe_fastconformer_family"
+JNI_FC="Java_com_donfuldauer_kggml_transcribe_fastconformer_KggmlTranscribeFastConformerJni_nativeInstall,JNI_OnLoad"
+# fastconformer <case> <lib exports> [lib imports...]: bin dir with kggml_transcribe_fastconformer(_jni).dll.
+fastconformer() {
+  local d="$T/$1/bin" exports="$2"
+  shift 2
+  mkdir -p "$d"
+  dll "$d/kggml_transcribe_fastconformer.dll" aarch64 "$exports" "$@"
+  dll "$d/kggml_transcribe_fastconformer_jni.dll" aarch64 "$JNI_FC" \
+    kggml_transcribe_fastconformer.dll=kggml_transcribe_fastconformer_install
+}
+FC_IMPORTS=(ggml-base.dll=ggml_graph_compute kggml_transcribe.dll=transcribe_status_string)
+fastconformer fc-good "$FC_EXPORTS" "${FC_IMPORTS[@]}"
+expect fc-good 0 transcribe_fastconformer "$T/fc-good/bin" "$T/rt-arm64"
+fastconformer fc-noengine "$FC_EXPORTS" ggml-base.dll=ggml_graph_compute
+EXPECT_MSG="does not import kggml_transcribe.dll" expect fc-no-engine-import 1 transcribe_fastconformer \
+  "$T/fc-noengine/bin" "$T/rt-arm64"
+fastconformer fc-scaffolding "$FC_EXPORTS,transcribe_status_string" "${FC_IMPORTS[@]}"
+EXPECT_MSG="another engine's API" expect fc-scaffolding-export 1 transcribe_fastconformer "$T/fc-scaffolding/bin" \
+  "$T/rt-arm64"
+fastconformer fc-cxx "$FC_EXPORTS,?run@parakeet@transcribe@@YAHXZ" "${FC_IMPORTS[@]}"
+EXPECT_MSG="another engine's API" expect fc-cxx-export 1 transcribe_fastconformer "$T/fc-cxx/bin" "$T/rt-arm64"
+
 engine jnientry aarch64 "$WHISPER_EXPORTS" "JNI_OnLoad" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="does not export Java_com_donfuldauer_kggml_whisper" expect jni-entry-missing 1 whisper "$T/jnientry/bin" "$T/rt-arm64"
 

@@ -56,6 +56,37 @@ kggml_copy_runtime_dlls(kggml_transcribe_tests)
 
 gtest_discover_tests(kggml_transcribe_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-transcribe")
 
+# #403: the FastConformer add-on, in its own executable (kggml_transcribe_tests checks a process without it).
+if(KGGML_TRANSCRIBE_BUILD_FASTCONFORMER)
+    add_executable(kggml_transcribe_fastconformer_tests test_fastconformer.cpp fixtures.cpp)
+    target_include_directories(
+        kggml_transcribe_fastconformer_tests
+        PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include ${KGGML_SHARED_INCLUDE_DIR}
+    )
+    target_link_libraries(
+        kggml_transcribe_fastconformer_tests
+        PRIVATE
+            kggml::transcribe_fastconformer
+            kggml::transcribe
+            kggml::runtime
+            kggml::ggml
+            GTest::gtest_main
+            Threads::Threads
+            ${CMAKE_DL_LIBS}
+    )
+    target_compile_definitions(kggml_transcribe_fastconformer_tests PRIVATE KGGML_TRANSCRIBE_TEST_HOOKS=1)
+    if(MSVC)
+        target_compile_options(kggml_transcribe_fastconformer_tests PRIVATE /EHsc /utf-8)
+    endif()
+    kggml_test_warnings(kggml_transcribe_fastconformer_tests)
+    kggml_copy_runtime_dlls(kggml_transcribe_fastconformer_tests)
+    gtest_discover_tests(
+        kggml_transcribe_fastconformer_tests
+        DISCOVERY_MODE PRE_TEST
+        PROPERTIES LABELS "kggml-transcribe"
+    )
+endif()
+
 # #402: the build-tree patches of transcribe.cpp apply to the pinned sources and refuse sources they do not fit.
 add_test(
     NAME TranscribePatch.PinnedSourcesAndRefusals

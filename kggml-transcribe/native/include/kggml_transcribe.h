@@ -2,8 +2,8 @@
  * kggml_transcribe.h - C ABI of the Kggml transcribe.cpp engine (:kggml-transcribe native layer, #402).
  *
  * libkggml_transcribe contains transcribe.cpp's shared scaffolding (loader, frontends, tokenizer, streaming commit
- * policy) plus the model families this build compiled (kggml_transcribe_families(); "moonshine_streaming" today) and
- * this wrapper. It links the shared ggml of :kggml-runtime and never contains a copy of ggml. transcribe.cpp's own
+ * policy) plus the model families this build compiled ("moonshine_streaming") and this wrapper. Further families come
+ * from add-on libraries that register with it (#403; FastConformer: kggml_transcribe_fastconformer.h). It links the shared ggml of :kggml-runtime and never contains a copy of ggml. transcribe.cpp's own
  * 0.x API (transcribe.h) is not exported: everything JNI and cinterop see is declared here.
  *
  * Conventions (same as kggml_runtime.h):
@@ -67,8 +67,10 @@ KGGML_TRANSCRIBE_API const char * kggml_transcribe_upstream_version(void);
 KGGML_TRANSCRIBE_API const char * kggml_transcribe_upstream_commit(void);
 
 /**
- * The model families (GGUF general.architecture values) this build compiled, comma-separated, e.g.
- * "moonshine_streaming". A model of any other family fails to load with KGGML_STATUS_MODEL_LOAD_FAILED. Static string.
+ * The model families (GGUF general.architecture values) that load, comma-separated: those this build compiled, then
+ * those add-ons registered (e.g. "moonshine_streaming,parakeet"). A model of any other family fails to load with
+ * KGGML_STATUS_MODEL_LOAD_FAILED (naming the add-on module that provides it, if one does). The string stays valid for
+ * the life of the process; a later registration returns a new one.
  */
 KGGML_TRANSCRIBE_API const char * kggml_transcribe_families(void);
 
@@ -147,6 +149,18 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_detects_language(const kggml_
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_supports_streaming(const kggml_transcribe_context * context,
                                                                       int32_t * out_streams);
 
+/**
+ * Number of stream chunk sizes the model offers (kggml_transcribe_stream_begin()'s `chunk_ms`): 0 for a model without
+ * a choice (moonshine_streaming, offline models). FastConformer cache-aware streaming models (Nemotron ASR streaming)
+ * offer the chunks they were trained with, e.g. 1120, 560, 320 and 80 ms.
+ */
+KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_chunk_count(const kggml_transcribe_context * context,
+                                                                      int32_t * out_count);
+
+/** Stream chunk size `index` (0 <= index < count) in milliseconds; index 0 is the model's default. */
+KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_chunk_ms(const kggml_transcribe_context * context,
+                                                                   int32_t index, int32_t * out_chunk_ms);
+
 /** The backend the model runs on, as transcribe.cpp names it: "cpu", "metal" or "vulkan". */
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_backend_name(const kggml_transcribe_context * context,
                                                                 const char ** out_name);
@@ -204,11 +218,15 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_segment(const kggml_transcrib
  * Starts a stream (replacing any previous result or stream). `language` as for kggml_transcribe_run().
  * `min_decode_interval_ms`: the minimum audio time between partial decodes (Moonshine streaming's decode throttle,
  * rounded up to whole encoder frames); -1 for the family's default cadence, 0 for a decode on every encoder advance.
- * Ignored by families without such a throttle. Fails with KGGML_STATUS_INVALID_ARGUMENT when the model does not
- * stream (kggml_transcribe_supports_streaming()). A latched abort request fails it with KGGML_STATUS_CANCELLED.
+ * Ignored by families without such a throttle. `chunk_ms`: the audio the encoder advances by per step, one of the
+ * sizes the model offers (kggml_transcribe_stream_chunk_ms()), or -1 for the model's default; smaller chunks lower
+ * the latency at some accuracy cost. A value the model does not offer (any value but -1 for a model without a choice)
+ * fails with KGGML_STATUS_INVALID_ARGUMENT. Fails with KGGML_STATUS_INVALID_ARGUMENT when the model does not stream
+ * (kggml_transcribe_supports_streaming()). A latched abort request fails it with KGGML_STATUS_CANCELLED.
  */
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_begin(kggml_transcribe_context * context,
-                                                                const char * language, int32_t min_decode_interval_ms);
+                                                                const char * language, int32_t min_decode_interval_ms,
+                                                                int32_t chunk_ms);
 
 /**
  * Feeds `n_samples` (> 0, every sample finite) to the active stream. Each call costs roughly a fixed amount of work

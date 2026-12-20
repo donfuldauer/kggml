@@ -61,6 +61,10 @@ reset_build() {
   lib native-upscaler kggml_upscaler_jni Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale
   lib native-transcribe kggml_transcribe kggml_transcribe_run
   lib native-transcribe kggml_transcribe_jni Java_com_donfuldauer_kggml_transcribe_KggmlTranscribeJni_nativeStreamFeed
+  # kggml-transcribe-fastconformer's add-on library (issue #403), built by transcribe's native project.
+  lib native-transcribe kggml_transcribe_fastconformer kggml_transcribe_fastconformer_install
+  lib native-transcribe kggml_transcribe_fastconformer_jni \
+    Java_com_donfuldauer_kggml_transcribe_fastconformer_KggmlTranscribeFastConformerJni_nativeInstall
   # The tokenizer add-ons (issue #450), built by diffusion's native project.
   local vocab
   for vocab in t5 umt5 qwen mistral; do

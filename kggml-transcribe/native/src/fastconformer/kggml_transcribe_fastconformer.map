@@ -1,0 +1,11 @@
+/*
+ * ELF export list of libkggml_transcribe_fastconformer (Linux, Android, #403). Only the kggml_transcribe_fastconformer_*
+ * C ABI is global; transcribe.cpp's parakeet family stays local. Audited by scripts/ci/audit-transcribe-linkage.sh.
+ * Only patterns here: exact names of symbols that do not exist are an error under LLD >= 16.
+ */
+{
+  global:
+    kggml_transcribe_fastconformer_*;
+  local:
+    *;
+};

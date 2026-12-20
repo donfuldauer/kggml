@@ -1366,6 +1366,9 @@ jobs:
             kggml_python scripts/ci/audit_pe_linkage.py "${addon}" build/native-llama-windows-arm64/bin \
               build/native-windows-arm64/bin --arch aarch64
           done
+          # kggml-transcribe-fastconformer's add-on (issue #403), built by transcribe's native project.
+          kggml_python scripts/ci/audit_pe_linkage.py transcribe_fastconformer build/native-transcribe-windows-arm64/bin \
+            build/native-windows-arm64/bin --arch aarch64
 
       - name: Print JVM crash reports on failure
         if: failure()
