@@ -238,7 +238,7 @@ class ModelChoicesTest {
         assertNull(nemotron.attribution)
         assertEquals("CC-BY-4.0", parakeet.license)
         val attribution = assertNotNull(parakeet.attribution, "CC BY 4.0 requires an attribution")
-        assertEquals(PARAKEET_TDT_V3_ATTRIBUTION, attribution)
+        assertEquals(ModelAttributions.PARAKEET_TDT_V3, attribution)
         listOf("Parakeet TDT 0.6B v3", "NVIDIA", "CC BY 4.0", "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3", "Modified")
             .forEach { assertContains(attribution, it) }
         val s = state(listOf(installed(whisper)) + catalog.map(::installed) + installed(llm))

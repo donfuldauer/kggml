@@ -144,23 +144,25 @@ fun ModelManagerContent(
  */
 @Composable
 private fun CatalogModelLines(model: CatalogModel, tag: String) {
-    Text(model.displayName, fontWeight = FontWeight.Bold)
-    Text(
-        "${model.kind.label} · ${model.license} · ≈${formatBytes(model.approxSizeBytes)} · ${model.fileName}",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    model.attribution?.let { attribution ->
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(model.displayName, fontWeight = FontWeight.Bold)
         Text(
-            "Attribution: $attribution",
+            "${model.kind.label} · ${model.license} · ≈${formatBytes(model.approxSizeBytes)} · ${model.fileName}",
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("$tag-attribution"),
+        )
+        model.attribution?.let { attribution ->
+            Text(
+                "Attribution: $attribution",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("$tag-attribution"),
+            )
+        }
+        Text(
+            sourceText(model.source),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("$tag-source"),
         )
     }
-    Text(
-        sourceText(model.source),
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag("$tag-source"),
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
