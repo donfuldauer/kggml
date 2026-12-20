@@ -14,6 +14,7 @@
 #include "transcribe/moonshine_streaming.h"
 #include "transcribe/parakeet.h"
 
+#include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdint>
@@ -80,7 +81,8 @@ struct kggml_transcribe_context {
 
     // Streaming.
     bool stream_active = false;
-    mutable std::string committed;
+    std::string committed;    // Kggml's own append-only committed text (advance_commit(), #501)
+    int committed_tokens = 0; // the family's committed token count advance_commit() last used
     mutable std::string tentative;
 
     kggml_transcribe_context() noexcept { g_live_contexts.fetch_add(1, std::memory_order_relaxed); }
@@ -321,8 +323,60 @@ void reset_stream(kggml_transcribe_context & ctx) {
     transcribe_stream_reset(ctx.session);
     ctx.stream_active = false;
     ctx.committed.clear();
+    ctx.committed_tokens = 0;
     ctx.tentative.clear();
     ctx.clear_result();
+}
+
+/// The stream's raw hypothesis (transcribe_full_text of the latest decode) and transcribe.cpp's committed text.
+struct UpstreamStreamText {
+    std::string_view raw;
+    std::string_view committed;
+};
+
+transcribe_status upstream_stream_text(const kggml_transcribe_context & ctx, UpstreamStreamText & out) {
+    transcribe_stream_text text{};
+    transcribe_stream_text_init(&text);
+    if (const auto s = transcribe_stream_get_text(ctx.session, &text); s != TRANSCRIBE_OK) return s;
+    out.raw = text.full_text != nullptr ? std::string_view(text.full_text, static_cast<size_t>(text.full_text_bytes))
+                                        : std::string_view();
+    out.committed = text.committed_text != nullptr
+                        ? std::string_view(text.committed_text, static_cast<size_t>(text.committed_text_bytes))
+                        : std::string_view();
+    return TRANSCRIBE_OK;
+}
+
+/// Advances the stream's committed text after a feed or the finalize (#501). transcribe.cpp commits append-only bytes
+/// of the hypothesis and stops committing for good once the model revises committed text (a comma, a capital), so
+/// Kggml keeps its own committed text and appends, aligned by words (stream_align.hpp):
+/// - what transcribe.cpp's committed text adds (while it still agrees with Kggml's);
+/// - when the family's committed token count grew in this feed (moonshine_streaming: the token-id prefix identical
+///   across its last decodes), what those tokens of the latest hypothesis add. Only a count that grew is used: the
+///   count is a high-water mark, so after a revision the same count can cover tokens the decodes do not agree on;
+/// - once the stream is finished, the whole hypothesis.
+transcribe_status advance_commit(kggml_transcribe_context & ctx) {
+    UpstreamStreamText text;
+    if (const auto s = upstream_stream_text(ctx, text); s != TRANSCRIBE_OK) return s;
+    // Whether each step grew the committed text is informational: the next step may extend it further.
+    static_cast<void>(kggml::transcribe::commit_stable_prefix(ctx.committed, text.committed));
+    if (transcribe_stream_get_state(ctx.session) == TRANSCRIBE_STREAM_FINISHED) {
+        static_cast<void>(kggml::transcribe::commit_stable_prefix(ctx.committed, text.raw));
+        return TRANSCRIBE_OK;
+    }
+    const int agreed = transcribe_stream_n_committed_tokens(ctx.session);
+    if (agreed <= ctx.committed_tokens) return TRANSCRIBE_OK;
+    ctx.committed_tokens = agreed;
+    const int n_tokens = std::min(agreed, transcribe_n_tokens(ctx.session));
+    std::string token_prefix;
+    for (int i = 0; i < n_tokens; ++i) {
+        transcribe_token token{};
+        transcribe_token_init(&token);
+        if (const auto s = transcribe_get_token(ctx.session, i, &token); s != TRANSCRIBE_OK) return s;
+        if (token.text != nullptr) token_prefix += token.text;
+    }
+    const size_t stable = kggml::transcribe::token_prefix_bytes(text.raw, token_prefix);
+    static_cast<void>(kggml::transcribe::commit_stable_prefix(ctx.committed, text.raw.substr(0, stable)));
+    return TRANSCRIBE_OK;
 }
 
 kggml_status check_samples(const float * samples, size_t n_samples, bool allow_empty) {
@@ -776,8 +830,15 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_feed(kggml_transcribe_
             context->stream_active = transcribe_stream_get_state(context->session) == TRANSCRIBE_STREAM_ACTIVE;
             return fail_upstream(s, Phase::Run, "transcribe_stream_feed");
         }
+        const size_t committed_before = context->committed.size();
+        if (const auto c = advance_commit(*context); c != TRANSCRIBE_OK) {
+            return fail_upstream(c, Phase::Run, "reading the stream's text");
+        }
         if (out_changed != nullptr) {
-            *out_changed = update.result_changed || update.committed_changed || update.tentative_changed ? 1 : 0;
+            // Kggml's committed text can grow when transcribe.cpp's does not (#501).
+            const bool committed_grew = context->committed.size() != committed_before;
+            *out_changed =
+                update.result_changed || update.committed_changed || update.tentative_changed || committed_grew ? 1 : 0;
         }
         return KGGML_STATUS_OK;
     });
@@ -795,6 +856,9 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_finalize(kggml_transcr
         }
         if (const auto s = transcribe_stream_finalize(context->session, nullptr); s != TRANSCRIBE_OK) {
             return fail_upstream(s, Phase::Run, "transcribe_stream_finalize");
+        }
+        if (const auto c = advance_commit(*context); c != TRANSCRIBE_OK) {
+            return fail_upstream(c, Phase::Run, "reading the stream's text");
         }
         return KGGML_STATUS_OK;
     });
@@ -829,28 +893,16 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_text(const kggml_trans
         if (const auto s = check_out(out_committed_bytes, "out_committed_bytes"); s != KGGML_STATUS_OK) return s;
         if (const auto s = check_out(out_tentative, "out_tentative"); s != KGGML_STATUS_OK) return s;
         if (const auto s = check_out(out_tentative_bytes, "out_tentative_bytes"); s != KGGML_STATUS_OK) return s;
-        transcribe_stream_text text{};
-        transcribe_stream_text_init(&text);
-        if (const auto s = transcribe_stream_get_text(context->session, &text); s != TRANSCRIBE_OK) {
+        UpstreamStreamText text;
+        if (const auto s = upstream_stream_text(*context, text); s != TRANSCRIBE_OK) {
             return fail_upstream(s, Phase::Run, "transcribe_stream_get_text");
         }
-        // Copied so both are NUL-terminated whatever upstream's storage is.
-        const std::string_view committed =
-            text.committed_text != nullptr
-                ? std::string_view(text.committed_text, static_cast<size_t>(text.committed_text_bytes))
-                : std::string_view();
-        const std::string_view raw = text.full_text != nullptr
-                                         ? std::string_view(text.full_text, static_cast<size_t>(text.full_text_bytes))
-                                         : std::string_view();
-        // Upstream's tentative text and finalize assume the committed text is a prefix of the raw hypothesis, which
-        // stops holding once the model revises committed text: align by words instead (stream_align.hpp).
-        std::string rest = kggml::transcribe::remainder_after(committed, raw);
-        context->committed.assign(committed);
+        // The committed text is Kggml's (advance_commit()); the tentative text is the rest of the hypothesis after it,
+        // aligned by words because the model may have revised committed text (stream_align.hpp).
         if (transcribe_stream_get_state(context->session) == TRANSCRIBE_STREAM_FINISHED) {
-            context->committed += rest; // finalize commits the rest of the hypothesis
             context->tentative.clear();
         } else {
-            context->tentative = std::move(rest);
+            context->tentative = kggml::transcribe::remainder_after(context->committed, text.raw);
         }
         *out_committed = context->committed.c_str();
         *out_committed_bytes = context->committed.size();

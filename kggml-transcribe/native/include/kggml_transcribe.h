@@ -256,9 +256,9 @@ KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_active(const kggml_tra
  * next call on the context.
  * Committed text can disagree with the model's latest raw hypothesis (moonshine_streaming re-attends over the growing
  * audio and may revise punctuation or casing it already committed); it is never rewritten. `tentative` is then the
- * hypothesis after the committed words (aligned by words, not bytes), and finalize appends that rest to `committed`.
- * transcribe.cpp commits nothing more during the stream once they disagree, so the rest stays tentative until the
- * stream ends.
+ * hypothesis after the committed words (aligned by words, not bytes), and the stream keeps committing: each feed
+ * appends what the family's stable prefix of the hypothesis (moonshine_streaming's committed tokens) adds after the
+ * committed words, and finalize appends the rest of the hypothesis.
  */
 KGGML_TRANSCRIBE_API kggml_status kggml_transcribe_stream_text(const kggml_transcribe_context * context,
                                                                const char ** out_committed,
