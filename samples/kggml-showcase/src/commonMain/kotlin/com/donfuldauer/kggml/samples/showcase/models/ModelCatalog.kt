@@ -97,7 +97,7 @@ data class CatalogModel(
  * The CC BY 4.0 credit of Parakeet TDT 0.6B v3 (`kggml-transcribe-fastconformer/README.md`, "Models"): title, author,
  * license and source, and that the catalog's file is a modified (quantized GGUF) version of it.
  */
-const val PARAKEET_TDT_V3_ATTRIBUTION: String =
+val PARAKEET_TDT_V3_ATTRIBUTION: String =
     "Parakeet TDT 0.6B v3 by NVIDIA, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), " +
         "source https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3. Modified: converted to GGUF and quantized to Q4_K_M " +
         "by the transcribe.cpp project."

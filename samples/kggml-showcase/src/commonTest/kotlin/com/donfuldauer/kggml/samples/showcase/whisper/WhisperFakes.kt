@@ -234,11 +234,9 @@ class FakeTranscriberFactory(
     val opened = mutableListOf<FakeTranscriber>()
 
     override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber {
-        failure?.let { throw it }
-        if (vadModelPath != null) vadFailure?.let { throw it }
-        if (streamChunkMs != null && streamChunkMs !in streamChunkSizesMs) {
-            throw InvalidInputException("streamChunkMs = $streamChunkMs is not one of $streamChunkSizesMs")
-        }
+        val chunkFailure = InvalidInputException("streamChunkMs = $streamChunkMs is not one of $streamChunkSizesMs")
+            .takeIf { streamChunkMs != null && streamChunkMs !in streamChunkSizesMs }
+        (failure ?: vadFailure?.takeIf { vadModelPath != null } ?: chunkFailure)?.let { throw it }
         return FakeTranscriber(
             modelPath,
             config,

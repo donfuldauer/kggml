@@ -138,6 +138,31 @@ fun ModelManagerContent(
     }
 }
 
+/**
+ * What a catalog entry is: its name, kind, license, size and file, the attribution its license requires (e.g. CC BY 4.0,
+ * #506; tagged `<tag>-attribution`) and where it is downloaded from (`<tag>-source`).
+ */
+@Composable
+private fun CatalogModelLines(model: CatalogModel, tag: String) {
+    Text(model.displayName, fontWeight = FontWeight.Bold)
+    Text(
+        "${model.kind.label} · ${model.license} · ≈${formatBytes(model.approxSizeBytes)} · ${model.fileName}",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    model.attribution?.let { attribution ->
+        Text(
+            "Attribution: $attribution",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("$tag-attribution"),
+        )
+    }
+    Text(
+        sourceText(model.source),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("$tag-source"),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogRowCard(
@@ -152,23 +177,7 @@ private fun CatalogRowCard(
     val tag = row.tag
     Card(modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(row.model.displayName, fontWeight = FontWeight.Bold)
-            Text(
-                "${row.model.kind.label} · ${row.model.license} · ≈${formatBytes(row.model.approxSizeBytes)} · ${row.model.fileName}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            row.model.attribution?.let { attribution ->
-                Text(
-                    "Attribution: $attribution",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag("$tag-attribution"),
-                )
-            }
-            Text(
-                sourceText(row.model.source),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("$tag-source"),
-            )
+            CatalogModelLines(row.model, tag)
             Text(phaseText(row), modifier = Modifier.testTag("$tag-phase"))
             if (row.isTransferring || row.phase == DownloadPhase.PARTIAL) {
                 // Resolving has no byte progress yet: indeterminate.

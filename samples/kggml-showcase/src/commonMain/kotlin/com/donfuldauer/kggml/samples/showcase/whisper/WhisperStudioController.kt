@@ -260,8 +260,8 @@ class WhisperStudioController(
      */
     fun selectStreamChunk(chunkMs: Int?) {
         val current = mutableState.value
-        if (current.isBusy || current.streamChunkMs == chunkMs) return
-        if (chunkMs != null && chunkMs !in current.streamChunkSizesMs) return
+        val offered = chunkMs == null || chunkMs in current.streamChunkSizesMs
+        if (current.isBusy || current.streamChunkMs == chunkMs || !offered) return
         mutableState.update { it.copy(streamChunkMs = chunkMs, error = null) }
         if (transcriber?.modelPath != current.modelPath.trim()) return
         launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
@@ -542,8 +542,7 @@ class WhisperStudioController(
         // An engine without Silero VAD (Moonshine) ignores the toggle: never a reason to reload it.
         val vadMissing = state.sileroVad && current?.supportsSileroVad != false && current?.vadModelPath != vadPath
         // The stream chunk size is a construction option (#506): another one opens the model again.
-        val chunkChanged = current?.streamChunkMs != state.streamChunkMs
-        val reopen = profileChanged || vadMissing || chunkChanged
+        val reopen = profileChanged || vadMissing || current?.streamChunkMs != state.streamChunkMs
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
