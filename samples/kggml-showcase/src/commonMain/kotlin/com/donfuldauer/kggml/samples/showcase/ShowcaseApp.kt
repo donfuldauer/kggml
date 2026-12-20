@@ -206,7 +206,7 @@ fun ShowcaseApp(
             catalog = modelEnvironment.catalog,
             onUseModel = { model, path ->
                 when (model.kind) {
-                    ModelKind.WHISPER, ModelKind.MOONSHINE -> {
+                    ModelKind.WHISPER, ModelKind.MOONSHINE, ModelKind.FASTCONFORMER -> {
                         whisperStudio.setModelPath(path)
                         selectedName = ShowcaseDestination.WHISPER_STUDIO.name
                     }

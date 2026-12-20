@@ -2,9 +2,12 @@ package com.donfuldauer.kggml.samples.showcase.models
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Which downloaded files each feature screen's model picker offers ([choicesFor] / [ModelSlot.accepts]). */
@@ -208,5 +211,48 @@ class ModelChoicesTest {
         assertEquals(listOf("llm"), s.choicesFor(ModelSlot.LLM).ids())
         val catalog = DEFAULT_MODEL_CATALOG.single { it.kind == ModelKind.MOONSHINE }
         assertTrue(isMoonshineFile(catalog.fileName), "the catalog's Moonshine model is routed to TranscribeEngine")
+    }
+
+    @Test
+    fun fastConformerModelsGoToTheWhisperStudioAndNemotronLlmsStayLlms() {
+        // #506: Nemotron 3.5 ASR and Parakeet GGUFs are speech models for kggml-transcribe's FastConformer add-on.
+        assertTrue(isFastConformerFile("/m/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf"))
+        assertTrue(isFastConformerFile("/m/Nemotron-Speech-Streaming-EN-0.6B-F16.GGUF"))
+        assertTrue(isFastConformerFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertFalse(isFastConformerFile("/m/Llama-3.1-Nemotron-Nano-8B-v1-Q4_K_M.gguf"), "a Nemotron LLM is an LLM")
+        assertFalse(isFastConformerFile("/m/parakeet.bin"), "a ggml .bin is whisper.cpp's")
+        // Only the file name decides, never a folder's name (either separator).
+        assertFalse(isFastConformerFile("/models/parakeet/moonshine-streaming-tiny-Q8_0.gguf"))
+        assertFalse(isFastConformerFile("C:\\models\\nemotron-asr\\moonshine-streaming-tiny-Q8_0.gguf"))
+        assertTrue(isFastConformerFile("C:\\models\\parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertTrue(isMoonshineFile("/models/parakeet/moonshine-streaming-tiny-Q8_0.gguf"))
+        assertFalse(isMoonshineFile("/models/moonshine/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertFalse(isMoonshineFile("C:\\moonshine\\qwen.gguf"))
+        assertFalse(isMoonshineFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertTrue(isTranscribeFile("/m/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertTrue(ModelSlot.WHISPER.accepts("nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf"))
+        assertFalse(ModelSlot.LLM.accepts("parakeet-tdt-0.6b-v3-Q4_K_M.gguf"))
+        assertTrue(ModelSlot.LLM.accepts("Llama-3.1-Nemotron-Nano-8B-v1-Q4_K_M.gguf"))
+
+        val catalog = DEFAULT_MODEL_CATALOG.filter { it.kind == ModelKind.FASTCONFORMER }
+        assertEquals(listOf("nemotron-3.5-asr-streaming-q4km", "parakeet-tdt-0.6b-v3-q4km"), catalog.map { it.id })
+        catalog.forEach { model ->
+            assertTrue(isFastConformerFile(model.fileName), "${model.id} is routed to TranscribeEngine with the add-on")
+            assertTrue(ModelKind.FASTCONFORMER in ModelSlot.WHISPER.kinds)
+        }
+        val (nemotron, parakeet) = catalog
+        assertEquals("OpenMDW-1.1", nemotron.license)
+        assertNull(nemotron.attribution)
+        assertEquals("CC-BY-4.0", parakeet.license)
+        val attribution = assertNotNull(parakeet.attribution, "CC BY 4.0 requires an attribution")
+        assertEquals(ModelAttributions.PARAKEET_TDT_V3, attribution)
+        listOf("Parakeet TDT 0.6B v3", "NVIDIA", "CC BY 4.0", "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3", "Modified")
+            .forEach { assertContains(attribution, it) }
+        val s = state(listOf(installed(whisper)) + catalog.map(::installed) + installed(llm))
+        assertEquals(
+            listOf("whisper", "nemotron-3.5-asr-streaming-q4km", "parakeet-tdt-0.6b-v3-q4km"),
+            s.choicesFor(ModelSlot.WHISPER).ids(),
+        )
+        assertEquals(listOf("llm"), s.choicesFor(ModelSlot.LLM).ids())
     }
 }

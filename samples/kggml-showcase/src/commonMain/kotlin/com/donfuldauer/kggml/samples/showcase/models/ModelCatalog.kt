@@ -9,6 +9,13 @@ enum class ModelKind(val label: String) {
 
     /** A Moonshine streaming model for `kggml-transcribe` (#402): the Whisper Studio runs it with `TranscribeEngine`. */
     MOONSHINE("Speech (transcribe.cpp, Moonshine streaming)"),
+
+    /**
+     * A FastConformer model for `kggml-transcribe` with its `kggml-transcribe-fastconformer` add-on (#403, #506): NVIDIA's
+     * Nemotron 3.5 ASR streaming and Parakeet TDT v3. The Whisper Studio installs the add-on and runs it with
+     * `TranscribeEngine`.
+     */
+    FASTCONFORMER("Speech (transcribe.cpp, FastConformer)"),
     LLM("LLM (llama.cpp)"),
     VISION_LLM("Vision LLM (llama.cpp + libmtmd)"),
     VISION_PROJECTOR("Vision projector (libmtmd mmproj)"),
@@ -61,6 +68,8 @@ sealed interface CatalogSource {
  *   UI says so.
  * @property projectorId catalog id of the `mmproj` file a vision LLM needs.
  * @property diffusionPreset settings a diffusion model is made for, applied when it is chosen.
+ * @property attribution the credit the model's license requires wherever the app offers it (CC BY 4.0: title, author,
+ *   license and source, and that the file was modified), shown on its Models tab entry; `null` when none is required.
  */
 data class CatalogModel(
     val id: String,
@@ -73,6 +82,7 @@ data class CatalogModel(
     val sha256: String? = null,
     val projectorId: String? = null,
     val diffusionPreset: DiffusionPreset? = null,
+    val attribution: String? = null,
 ) {
     init {
         require(sha256 == null || SHA256.matches(sha256)) { "sha256 must be 64 hex digits" }
@@ -81,6 +91,18 @@ data class CatalogModel(
     private companion object {
         val SHA256 = Regex("^[0-9a-fA-F]{64}$")
     }
+}
+
+/** The credits the catalog's model licenses require, shown on the models' Models tab entries ([CatalogModel.attribution]). */
+object ModelAttributions {
+    /**
+     * The CC BY 4.0 credit of Parakeet TDT 0.6B v3 (`kggml-transcribe-fastconformer/README.md`, "Models"): title,
+     * author, license and source, and that the catalog's file is a modified (quantized GGUF) version of it.
+     */
+    const val PARAKEET_TDT_V3: String =
+        "Parakeet TDT 0.6B v3 by NVIDIA, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), " +
+            "source https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3. Modified: converted to GGUF and quantized to " +
+            "Q4_K_M by the transcribe.cpp project."
 }
 
 /** A [CatalogSource.Hub] source: [path] of model repository [repo] at commit [commit]. */
@@ -124,6 +146,41 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         approxSizeBytes = 50_462_816L,
         license = "MIT",
         sha256 = "930e4622ad3a24158b91406c30c977fa6a26b34cb32d6ac3e57cfb23383a869e",
+    ),
+    // NVIDIA Nemotron 3.5 ASR streaming 0.6B (OpenMDW-1.1; 32 language-locales) converted by transcribe.cpp, Q4_K_M,
+    // pinned to the commit of benchmarks/models.json: cache-aware streaming with a choice of chunk sizes (1120, 560, 320
+    // and 80 ms; TranscribeEngineOptions.streamChunkMs). Needs the kggml-transcribe-fastconformer add-on (#403, #506).
+    CatalogModel(
+        id = "nemotron-3.5-asr-streaming-q4km",
+        displayName = "Nemotron 3.5 ASR streaming 0.6B Q4_K_M (32 languages)",
+        kind = ModelKind.FASTCONFORMER,
+        source = hub(
+            repo = "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
+            path = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+            commit = "53ce288f69326b415aeef030cfcb02a08a8096dd",
+        ),
+        fileName = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+        approxSizeBytes = 495_831_520L,
+        license = "OpenMDW-1.1",
+        sha256 = "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+    ),
+    // NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0; 25 languages, offline: dictation runs turn by turn) converted by
+    // transcribe.cpp, Q4_K_M, pinned to the commit of benchmarks/models.json. CC BY 4.0 requires the attribution below
+    // wherever the app offers the model (kggml-transcribe-fastconformer/README.md, "Models").
+    CatalogModel(
+        id = "parakeet-tdt-0.6b-v3-q4km",
+        displayName = "Parakeet TDT 0.6B v3 Q4_K_M (25 languages)",
+        kind = ModelKind.FASTCONFORMER,
+        source = hub(
+            repo = "handy-computer/parakeet-tdt-0.6b-v3-gguf",
+            path = "parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+            commit = "d8d8c32cb2017c57e5307767343e97870f8a7f53",
+        ),
+        fileName = "parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+        approxSizeBytes = 485_425_504L,
+        license = "CC-BY-4.0",
+        sha256 = "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
+        attribution = ModelAttributions.PARAKEET_TDT_V3,
     ),
     // Silero VAD v6.2.0 (snakers4/silero-vad, MIT) converted for whisper.cpp; pinned to the commit `main` pointed to on
     // 2026-12-13. Loaded next to the Whisper model for the Whisper Studio's Silero VAD toggle (#302).

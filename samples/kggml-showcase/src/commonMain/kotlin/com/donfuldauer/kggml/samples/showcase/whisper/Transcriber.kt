@@ -56,6 +56,16 @@ interface Transcriber : ReleasableEngine {
     val detectsLanguage: Boolean get() = true
 
     /**
+     * The stream chunk sizes the model was trained with, in milliseconds, its default first
+     * (`TranscribeModelInfo.streamChunkSizesMs`: Nemotron 3.5 ASR, #403); empty when there is none to choose (Whisper,
+     * Moonshine, Parakeet).
+     */
+    val streamChunkSizesMs: List<Int> get() = emptyList()
+
+    /** The stream chunk size the model was opened with (`TranscribeEngineOptions.streamChunkMs`), `null` for its default. */
+    val streamChunkMs: Int? get() = null
+
+    /**
      * Streams [audio] (interleaved float PCM in [format]) into transcription events; with [wordTimestamps] the
      * committed segments carry their words, with [fitAudio] every decode encodes a window fitted to its audio
      * (`WhisperEncoderWindow.FitAudio`, #399) instead of 30 s, and with [sileroVad] turns are detected by Silero VAD
@@ -126,16 +136,17 @@ private const val PERCENT = 100.0
 
 /**
  * Opens [Transcriber]s; the suspend call loads the model (and the Silero VAD model at [vadModelPath], if given) and may
- * block on native code.
+ * block on native code. [streamChunkMs] is the stream chunk size of a model that offers a choice
+ * ([Transcriber.streamChunkSizesMs], #506), `null` for the model's default; engines without one ignore `null`.
  */
 fun interface TranscriberFactory {
-    suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber
+    suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber
 }
 
-/** Production [TranscriberFactory] backed by `:kggml-whisper`. */
+/** Production [TranscriberFactory] backed by `:kggml-whisper` (no stream chunk sizes: [streamChunkMs] is ignored). */
 object WhisperTranscriberFactory : TranscriberFactory {
     @OptIn(ExperimentalKggmlApi::class) // WhisperEngineOptions.vadModelPath (#302)
-    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber =
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber =
         WhisperTranscriber(WhisperEngine(modelPath, config, WhisperEngineOptions(vadModelPath = vadModelPath)), vadModelPath)
 }
 

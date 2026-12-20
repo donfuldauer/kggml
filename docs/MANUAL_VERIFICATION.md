@@ -448,5 +448,9 @@ when it has been run; a failed check becomes a new issue.
   [`samples/kggml-showcase/README.md` ("Live dictation with Moonshine streaming")](../samples/kggml-showcase/README.md#live-dictation-with-moonshine-streaming)
 - [ ] [#403] FastConformer models (Nemotron 3.5 ASR streaming, Parakeet TDT v3) on the desktop host: the real-model
   test transcribes and streams `jfk.wav` at every chunk size, and the host benchmark (word error rate of the streaming
-  scenarios) against Whisper and Moonshine; on Android and iPhone once the showcase takes them (#506) —
+  scenarios) against Whisper and Moonshine; on Android and iPhone through the showcase (#506, step 4) —
   [`kggml-transcribe-fastconformer/README.md` ("Manual verification")](../kggml-transcribe-fastconformer/README.md#manual-verification)
+- [ ] [#506] Showcase with the FastConformer models on Android, iPhone and desktop: Nemotron 3.5 ASR and Parakeet TDT
+  v3 download and transcribe `jfk.wav`, live dictation with Nemotron 3.5 at every stream chunk size, Parakeet's CC BY
+  4.0 attribution shown —
+  [`samples/kggml-showcase/README.md` ("FastConformer models")](../samples/kggml-showcase/README.md#fastconformer-models-nemotron-35-asr-and-parakeet-tdt-v3)

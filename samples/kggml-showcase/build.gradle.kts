@@ -52,7 +52,7 @@ val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
         listOf(
             "kggml_runtime", "kggml_whisper", "kggml_llama", "kggml_llama_mtmd", "kggml_llama_agent", "kggml_diffusion",
             "kggml_diffusion_vocab_t5", "kggml_diffusion_vocab_umt5", "kggml_diffusion_vocab_qwen",
-            "kggml_diffusion_vocab_mistral", "kggml_transcribe",
+            "kggml_diffusion_vocab_mistral", "kggml_transcribe", "kggml_transcribe_fastconformer",
         )
             .map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
@@ -121,7 +121,8 @@ kotlin {
             implementation(libs.kggml.model.manager)
             implementation(libs.kggml.audio) // microphone capture for live dictation
             implementation(libs.kggml.upscaler) // ESRGAN upscaling of Diffusion Studio results
-            implementation(libs.kggml.transcribe) // Moonshine streaming speech-to-text in the Whisper Studio
+            implementation(libs.kggml.transcribe) // transcribe.cpp speech-to-text (Moonshine streaming) in the Whisper Studio
+            implementation(libs.kggml.transcribe.fastconformer) // its FastConformer add-on: Nemotron 3.5 ASR, Parakeet TDT v3
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

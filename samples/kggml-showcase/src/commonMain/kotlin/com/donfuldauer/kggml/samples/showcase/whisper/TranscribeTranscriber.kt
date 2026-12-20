@@ -6,8 +6,11 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.SpeechVadConfig
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.samples.showcase.models.isFastConformerFile
 import com.donfuldauer.kggml.samples.showcase.models.isMoonshineFile
 import com.donfuldauer.kggml.transcribe.TranscribeEngine
+import com.donfuldauer.kggml.transcribe.TranscribeEngineOptions
+import com.donfuldauer.kggml.transcribe.fastconformer.FastConformer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -15,38 +18,58 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 /**
- * The Whisper Studio's engine choice (#402): a Moonshine streaming GGUF ([isMoonshineFile]) opens a
- * [MoonshineTranscriber] over `kggml-transcribe`'s `TranscribeEngine`, every other model a Whisper one through [whisper].
+ * The Whisper Studio's engine choice (#402, #506): a transcribe.cpp GGUF opens a [TranscribeTranscriber] over
+ * `kggml-transcribe`'s `TranscribeEngine` through [transcribe], every other model a Whisper one through [whisper]. A
+ * FastConformer model ([isFastConformerFile]: Nemotron 3.5 ASR, Parakeet TDT v3) first installs the
+ * `kggml-transcribe-fastconformer` add-on with [installFastConformer] (`FastConformer.install()`, idempotent); a
+ * Moonshine model ([isMoonshineFile]) needs no add-on.
  */
 class SpeechTranscriberFactory(
     private val whisper: TranscriberFactory = WhisperTranscriberFactory,
-    private val moonshine: TranscriberFactory = MoonshineTranscriberFactory,
+    private val transcribe: TranscriberFactory = TranscribeTranscriberFactory,
+    private val installFastConformer: () -> Unit = ::installFastConformerAddOn,
 ) : TranscriberFactory {
-    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber =
-        if (isMoonshineFile(modelPath)) {
-            moonshine.open(modelPath, config, vadModelPath)
-        } else {
-            whisper.open(modelPath, config, vadModelPath)
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber =
+        when {
+            isFastConformerFile(modelPath) -> {
+                installFastConformer()
+                transcribe.open(modelPath, config, vadModelPath, streamChunkMs)
+            }
+
+            isMoonshineFile(modelPath) -> transcribe.open(modelPath, config, vadModelPath, streamChunkMs)
+
+            else -> whisper.open(modelPath, config, vadModelPath, streamChunkMs)
         }
 }
 
-/** Opens [MoonshineTranscriber]s; the Silero VAD model is a whisper.cpp model and is not used. */
-object MoonshineTranscriberFactory : TranscriberFactory {
-    @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine (#402)
-    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber =
-        MoonshineTranscriber(TranscribeEngine(modelPath, config)) { TranscribeEngine(modelPath, it) }
+/** Registers the FastConformer family with `kggml-transcribe` (`FastConformer.install()`, #403); idempotent. */
+@OptIn(ExperimentalKggmlApi::class) // FastConformer (#403)
+fun installFastConformerAddOn() = FastConformer.install()
+
+/**
+ * Opens [TranscribeTranscriber]s with the stream chunk size `streamChunkMs` (`TranscribeEngineOptions.streamChunkMs`,
+ * `null` for the model's default); the Silero VAD model is a whisper.cpp model and is not used.
+ */
+object TranscribeTranscriberFactory : TranscriberFactory {
+    @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine (#402), TranscribeEngineOptions.streamChunkMs (#403)
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?, streamChunkMs: Int?): Transcriber {
+        val options = TranscribeEngineOptions(streamChunkMs = streamChunkMs)
+        return TranscribeTranscriber(TranscribeEngine(modelPath, config, options)) { TranscribeEngine(modelPath, it, options) }
+    }
 }
 
 /**
- * [Transcriber] over `kggml-transcribe`'s [TranscribeEngine] (Moonshine streaming, #402). Live dictation streams into
- * one native stream per speech turn (the energy gate of [SpeechVadConfig]), committing text while the user speaks;
- * Moonshine has no word timestamps, encoder window, Silero VAD, beam search or language detection, so those Whisper
- * Studio options are ignored ([supportsSileroVad] and [detectsLanguage] are `false`; [detectLanguage] reports the
- * model's declared language). [reinitialize] opens the model again with [reopen] (the engine has no in-place reload)
- * and then closes the previous engine.
+ * [Transcriber] over `kggml-transcribe`'s [TranscribeEngine] (Moonshine streaming, #402; FastConformer through its
+ * add-on, #403 / #506). Live dictation streams into one native stream per speech turn (the energy gate of
+ * [SpeechVadConfig]), committing text while the user speaks; a model that does not stream (Parakeet TDT v3) is
+ * transcribed turn by turn. A cache-aware streaming model (Nemotron 3.5 ASR) encodes [streamChunkMs] of audio per step,
+ * one of [streamChunkSizesMs]. transcribe.cpp has no word timestamps, encoder window, Silero VAD, beam search or
+ * language probabilities, so those Whisper Studio options are ignored ([supportsSileroVad] and [detectsLanguage] are
+ * `false`; [detectLanguage] reports the model's declared languages). [reinitialize] opens the model again with [reopen]
+ * (the engine has no in-place reload) and then closes the previous engine.
  */
 @OptIn(ExperimentalKggmlApi::class) // TranscribeEngine and the engine-neutral speech API (#402)
-class MoonshineTranscriber(
+class TranscribeTranscriber(
     private var engine: TranscribeEngine,
     private val reopen: suspend (BackendConfig) -> TranscribeEngine,
 ) : Transcriber {
@@ -58,6 +81,8 @@ class MoonshineTranscriber(
     override val appliedConfig: BackendConfig get() = engine.backendConfig
     override val supportsSileroVad: Boolean get() = false
     override val detectsLanguage: Boolean get() = false
+    override val streamChunkSizesMs: List<Int> get() = engine.modelInfo.streamChunkSizesMs
+    override val streamChunkMs: Int? get() = engine.options.streamChunkMs
 
     override fun stream(
         audio: Flow<FloatArray>,
@@ -84,7 +109,7 @@ class MoonshineTranscriber(
             is PcmAudio.S16 -> FloatArray(audio.samples.size) { audio.samples[it] / S16_SCALE }
         }
         // Streamed through the VAD rather than transcribe(): one Moonshine decode covers at most 81.92 s, a turn far
-        // less, and the segments arrive while the file is decoded.
+        // less, and the segments arrive while the file is decoded (an offline model such as Parakeet turn by turn).
         val segments = mutableListOf<TranscriptionEvent.CommittedSegment>()
         engine.transcribeStream(
             flowOf(samples),
