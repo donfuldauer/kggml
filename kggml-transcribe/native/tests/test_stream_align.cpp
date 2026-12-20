@@ -1,9 +1,14 @@
-// remainder_after() (stream_align.hpp): the hypothesis after a stream's committed text, aligned by words (#402).
+// stream_align.hpp: the hypothesis after a stream's committed text, aligned by words (#402), and Kggml's own
+// append-only committed text that keeps growing after the model revised part of it (#501).
 #include "stream_align.hpp"
 
 #include <gtest/gtest.h>
 
+#include <string>
+
+using kggml::transcribe::commit_stable_prefix;
 using kggml::transcribe::remainder_after;
+using kggml::transcribe::token_prefix_bytes;
 
 TEST(StreamAlign, APrefixContinuesAtItsBytes) {
     EXPECT_EQ(remainder_after("And so", "And so, my fellow"), ", my fellow");
@@ -39,4 +44,59 @@ TEST(StreamAlign, AShorterHypothesisLeavesNothing) {
 
 TEST(StreamAlign, CommittedPunctuationOnlyAlignsNothing) {
     EXPECT_EQ(remainder_after(", ", "And so"), "And so");
+}
+
+TEST(StreamAlign, TokenPrefixesAreLocatedInTheHypothesis) {
+    EXPECT_EQ(token_prefix_bytes("And so, my fellow", "And so,"), 7u);
+    // transcribe.cpp trims the hypothesis' leading space; its first token keeps it.
+    EXPECT_EQ(token_prefix_bytes("And so, my fellow", " And so,"), 7u);
+    EXPECT_EQ(token_prefix_bytes(" And so", " And"), 4u);
+    EXPECT_EQ(token_prefix_bytes("And so", ""), 0u);
+    // Tokens that differ from the text count up to the first difference, never inside a UTF-8 character.
+    EXPECT_EQ(token_prefix_bytes("And so, my", "And so my"), 6u);
+    EXPECT_EQ(token_prefix_bytes("caf\xC3\xA9s", "caf\xC3\xA8"), 3u);
+    EXPECT_EQ(token_prefix_bytes("And", "And so"), 3u);
+}
+
+TEST(StreamAlign, StablePrefixesAppendToTheCommittedText) {
+    std::string committed;
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so"));
+    EXPECT_EQ(committed, "And so");
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so my fellow"));
+    EXPECT_EQ(committed, "And so my fellow");
+    // A shorter or equal stable prefix commits nothing.
+    EXPECT_FALSE(commit_stable_prefix(committed, "And so my"));
+    EXPECT_FALSE(commit_stable_prefix(committed, "And so my fellow"));
+    EXPECT_FALSE(commit_stable_prefix(committed, ""));
+    EXPECT_EQ(committed, "And so my fellow");
+}
+
+TEST(StreamAlign, CommittingContinuesAfterARevision) {
+    // #501, moonshine_streaming on the JFK clip: "And so my fellow Americans" was committed, then the model revised it
+    // ("And so, my") and transcribe.cpp committed nothing more. The words after the committed ones still commit.
+    std::string committed = "And so my fellow Americans";
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so, my fellow Americans, ask not"));
+    EXPECT_EQ(committed, "And so my fellow Americans, ask not");
+    EXPECT_FALSE(commit_stable_prefix(committed, "And so, my fellow Americans, ask"));
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so, my fellow Americans, ask not what your country"));
+    EXPECT_EQ(committed, "And so my fellow Americans, ask not what your country");
+    // Revised again in a later word: the committed text keeps its first form, the rest follows the hypothesis.
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so, my fellow Americans. Ask not what your country can do"));
+    EXPECT_EQ(committed, "And so my fellow Americans, ask not what your country can do");
+    // A stable prefix ending inside a word continues inside it.
+    EXPECT_TRUE(commit_stable_prefix(committed, "And so, my fellow Americans. Ask not what your country can do for y"));
+    EXPECT_TRUE(
+        commit_stable_prefix(committed, "And so my fellow Americans, ask not what your country can do for you."));
+    EXPECT_EQ(committed, "And so my fellow Americans, ask not what your country can do for you.");
+}
+
+TEST(StreamAlign, AStablePrefixNeverCommitsHalfACharacter) {
+    std::string committed = "caf";
+    EXPECT_FALSE(commit_stable_prefix(committed, "caf\xC3"));
+    EXPECT_EQ(committed, "caf");
+    EXPECT_TRUE(commit_stable_prefix(committed, "caf\xC3\xA9 au"));
+    EXPECT_EQ(committed, "caf\xC3\xA9 au");
+    std::string emoji = "ok";
+    EXPECT_TRUE(commit_stable_prefix(emoji, "ok \xF0\x9F\x98"));
+    EXPECT_EQ(emoji, "ok ");
 }

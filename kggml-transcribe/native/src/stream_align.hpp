@@ -5,9 +5,12 @@
 // transcribe.cpp commits a stream's text append-only, but moonshine_streaming re-attends over the growing audio and
 // can revise text it already committed (punctuation or casing, e.g. "And so my" committed, "And so, my" now). From
 // then on the committed text is no longer a prefix of the raw hypothesis: upstream's tentative text is cut at a stale
-// byte offset ("s, ask not" instead of " ask not") and its finalize commits nothing more, dropping the rest of the
-// stream. remainder_after() finds the part of the hypothesis that follows the committed text by words instead of bytes.
+// byte offset ("s, ask not" instead of " ask not"), and neither its per-feed commit nor its finalize commits anything
+// more in that stream. remainder_after() finds the part of the hypothesis that follows the committed text by words
+// instead of bytes, and Kggml keeps the stream's committed text itself (#501): token_prefix_bytes() locates the family's
+// stable prefix (its committed tokens) in the hypothesis, and commit_stable_prefix() appends what that prefix adds.
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -100,6 +103,48 @@ inline std::string remainder_after(std::string_view committed, std::string_view 
         }
     }
     return std::string(hypothesis.substr(cut));
+}
+
+/// `pos` moved back to the start of the UTF-8 character it falls in (`text.size()` when past the end).
+inline std::size_t utf8_floor(std::string_view text, std::size_t pos) noexcept {
+    if (pos >= text.size()) return text.size();
+    while (pos > 0 && (static_cast<unsigned char>(text[pos]) & 0xC0U) == 0x80U) --pos;
+    return pos;
+}
+
+/**
+ * How many bytes of `hypothesis` its first tokens cover, given their concatenated text `token_prefix` (as transcribe.cpp
+ * locates a family's committed tokens in its text): the whole prefix when the hypothesis starts with it, without its
+ * leading space when the hypothesis was trimmed, otherwise the common prefix. Never splits a UTF-8 character.
+ */
+inline std::size_t token_prefix_bytes(std::string_view hypothesis, std::string_view token_prefix) noexcept {
+    if (token_prefix.empty()) return 0;
+    if (hypothesis.substr(0, token_prefix.size()) == token_prefix) return token_prefix.size();
+    if (token_prefix.front() == ' ' && (hypothesis.empty() || hypothesis.front() != ' ')) token_prefix.remove_prefix(1);
+    const std::size_t n = std::min(hypothesis.size(), token_prefix.size());
+    std::size_t i = 0;
+    while (i < n && hypothesis[i] == token_prefix[i]) ++i;
+    return utf8_floor(hypothesis, i);
+}
+
+/**
+ * Appends to `committed` what the stable prefix `stable` of the latest hypothesis adds after it (remainder_after()), so
+ * the committed text keeps growing append-only after the model revised part of it (#501). A `stable` ending inside a
+ * UTF-8 character is cut before it. Returns whether `committed` grew.
+ */
+inline bool commit_stable_prefix(std::string & committed, std::string_view stable) {
+    // Drop a multi-byte character the stable prefix ends inside of.
+    std::size_t lead = stable.size();
+    while (lead > 0 && (static_cast<unsigned char>(stable[lead - 1]) & 0xC0U) == 0x80U) --lead;
+    if (lead > 0) {
+        const auto first = static_cast<unsigned char>(stable[lead - 1]);
+        const std::size_t length = first >= 0xF0U ? 4 : first >= 0xE0U ? 3 : first >= 0xC0U ? 2 : 1;
+        if (stable.size() - (lead - 1) < length) stable = stable.substr(0, lead - 1);
+    }
+    const std::string rest = remainder_after(committed, stable);
+    if (rest.empty()) return false;
+    committed += rest;
+    return true;
 }
 
 } // namespace kggml::transcribe
