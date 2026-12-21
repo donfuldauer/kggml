@@ -426,4 +426,15 @@ allprojects {
             },
         )
     }
+
+    // Detekt's Kotlin analysis API pulls in org.lz4:lz4-java:1.7.1. GHSA-mcr4-qmvw-px4g has no fix under
+    // the original coordinates. Remove this substitution once Detekt stops resolving the old module.
+    configurations.matching { it.name == "detekt" }.configureEach {
+        val lz4 = libs.lz4.java.get()
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("org.lz4:lz4-java"))
+                .using(module("${lz4.module}:${lz4.version}"))
+                .because("Use the maintained LZ4 Java implementation on the Detekt classpath")
+        }
+    }
 }

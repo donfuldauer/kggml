@@ -31,6 +31,8 @@ detekt = "2.0.0-alpha.8"
 compose-rules = "0.7.0"
 
 [libraries]
+# Replacement for Detekt's transitive LZ4 dependency. Only used by the build.
+lz4-java = { module = "at.yawk.lz4:lz4-java", version = "1.16.0" }
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
 kggml-core-api = { module = "com.donfuldauer:kggml-core-api" }
 kggml-runtime = { module = "com.donfuldauer:kggml-runtime" }
