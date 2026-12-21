@@ -111,6 +111,10 @@ GH
 chmod +x "$T/bin/gh"
 
 iso() { python3 -c "import sys,datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$1"; }
+# Capture the ready event before NOW. On a slow runner the earlier cases can take over a minute, which would
+# otherwise put readyskipped's supposedly newer run before that event.
+DRAFT_AT="$(iso 30)"
+READY_EVENT="\"events\": [{\"event\": \"ready_for_review\", \"created_at\": \"$(iso 1)\"}]"
 NOW="$(iso 0)"
 OLD="$(iso 61)"
 # job <name> <status> <conclusion|null> <started_at|"">: an Actions job as the API returns it.
@@ -290,8 +294,6 @@ expect runtwo 2
 # the new run is pending while it lists no job: not green.
 READY_WF='"workflows": {"ci.yml": "on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n",
   "bench.yml": "on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n"}'
-DRAFT_AT="$(iso 30)"
-READY_EVENT="\"events\": [{\"event\": \"ready_for_review\", \"created_at\": \"$(iso 1)\"}]"
 mkdir -p "$T/readynojobs" "$T/readynotlisted" "$T/readygreen" "$T/readyskipped" "$T/stilldraft"
 # The new CI run exists but lists no job yet (the case of PR #492).
 echo "{${READY_WF}, ${READY_EVENT}, \"run_status\": {\"Ci \": \"in_progress\"}, \"run_started_at\": \"$NOW\",
