@@ -19,13 +19,16 @@ prompting, VAD and backend helpers), `src/conformer/conformer.cpp` (layers `moon
 engine transcribes nothing, and the family is about 115 KB of the ~670 KB stripped library (x86_64), the rest being the
 shared runtime every family needs. Further families ship as add-ons ([below](#fastconformer-add-on)).
 
-The patched copies of `src/transcribe.cpp` and `src/transcribe-arch.cpp`
+The patched copies of `src/transcribe.cpp`, `src/transcribe-arch.cpp` and `src/transcribe-debug.cpp`
 ([`cmake/kggml-transcribe-patch.cmake`](cmake/kggml-transcribe-patch.cmake), tested by CTest
 `TranscribePatch.PinnedSourcesAndRefusals`):
 
 - no process-wide ggml backend registry filter and no `ggml_log_set()`: `:kggml-runtime` owns ggml's registry and log
   callback; transcribe.cpp's own log is forwarded to the runtime's (`WARN` and `ERROR`);
 - no legacy Silero `.bin` loader (`TRANSCRIBE_ERR_UNSUPPORTED_ARCH`): models are GGUF only;
+- the engine and FastConformer add-on each initialize their tensor dumper once, even when two contexts start
+  decoding at the same time (#495). Chunk prefixes are thread-local. For diagnostic dumps, run a single decode at
+  a time since concurrent dumps to `TRANSCRIBE_DUMP_DIR` can still use the same file names;
 - the architecture registry lists only the compiled families, and a name it does not know is looked up among the
   families add-ons registered at run time (`kggml_transcribe_find_addon_arch`, [`src/addon.cpp`](src/addon.cpp)).
 

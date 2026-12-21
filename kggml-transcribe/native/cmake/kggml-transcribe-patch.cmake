@@ -17,6 +17,7 @@
 #   (KGGML_TRANSCRIBE_FAMILIES), so the other families' code is never linked. A name it does not list is looked up in
 #   the families the engine's add-on modules registered at run time (#403; kggml_transcribe_addon.h,
 #   src/addon.cpp: kggml_transcribe_find_addon_arch()).
+# - src/transcribe-debug.cpp: thread-safe first use of the optional tensor dumper in concurrent contexts (#495).
 #
 # Every pattern must match exactly once: if a transcribe.cpp bump changes a patched site, configuring fails here
 # instead of silently building an unpatched library. The copies' quoted includes fall through to the submodule's src/
@@ -159,6 +160,71 @@ const Arch * find_arch(const char * name) {
         "#403 add-on registry lookup"
     )
     _kggml_transcribe_write("${out_dir}/transcribe-arch.cpp" "${_registry}")
+
+    # Even with no dump directory, concurrent first decodes race on upstream's plain g_initialized flag. Run the
+    # environment lookup once. enabled() is also called independently of init(), so publish the immutable directory
+    # through the atomic flag. Chunk prefixes belong to the calling thread, never a process-wide stack.
+    file(READ "${src_dir}/transcribe-debug.cpp" _debug)
+    _kggml_transcribe_replace_once(_debug
+        "#include <cmath>"
+        "#include <atomic>\n#include <cmath>\n#include <mutex>"
+        "#495 debug includes"
+    )
+    _kggml_transcribe_replace_once(_debug
+[=[// One-shot init state. The first init() call captures the env var
+// and decides whether the dumper is enabled. Subsequent calls are
+// no-ops. Not thread-safe (per the contract in the header).
+bool        g_initialized = false;
+bool        g_enabled     = false;]=]
+[=[std::once_flag g_init;
+std::atomic<bool> g_enabled{false};]=]
+        "#495 debug state"
+    )
+    _kggml_transcribe_replace_once(_debug
+        "std::vector<std::string> g_name_prefix_stack;"
+        "thread_local std::vector<std::string> g_name_prefix_stack;"
+        "#495 debug prefix stack"
+    )
+    _kggml_transcribe_replace_once(_debug
+[=[bool init() {
+    if (g_initialized) {
+        return g_enabled;
+    }
+    g_initialized = true;
+    g_enabled     = false;
+
+    const char * env = std::getenv("TRANSCRIBE_DUMP_DIR");
+    if (env == nullptr || env[0] == '\0') {
+        return false;
+    }
+    g_dump_dir = env;
+    g_enabled  = true;
+    std::fprintf(stderr, "transcribe-debug: dumping tensors to %s\n", g_dump_dir.c_str());
+    return true;
+}
+
+bool enabled() {
+    return g_initialized && g_enabled;
+}]=]
+[=[bool init() {
+    std::call_once(g_init, [] {
+        const char * env = std::getenv("TRANSCRIBE_DUMP_DIR");
+        if (env == nullptr || env[0] == '\0') {
+            return;
+        }
+        g_dump_dir = env;
+        std::fprintf(stderr, "transcribe-debug: dumping tensors to %s\n", g_dump_dir.c_str());
+        g_enabled.store(true, std::memory_order_release);
+    });
+    return enabled();
+}
+
+bool enabled() {
+    return g_enabled.load(std::memory_order_acquire);
+}]=]
+        "#495 debug initialization"
+    )
+    _kggml_transcribe_write("${out_dir}/transcribe-debug.cpp" "${_debug}")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE AND CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
