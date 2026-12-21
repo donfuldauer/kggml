@@ -454,3 +454,6 @@ when it has been run; a failed check becomes a new issue.
   v3 download and transcribe `jfk.wav`, live dictation with Nemotron 3.5 at every stream chunk size, Parakeet's CC BY
   4.0 attribution shown —
   [`samples/kggml-showcase/README.md` ("FastConformer models")](../samples/kggml-showcase/README.md#fastconformer-models-nemotron-35-asr-and-parakeet-tdt-v3)
+- [ ] [#508] CI re-run on macOS for the Apple build scripts. GitHub could not allocate a hosted arm64 runner for
+  [the macOS job](https://github.com/donfuldauer/kggml/actions/runs/50843007457/job/156920019437) on
+  [PR #508](https://github.com/donfuldauer/kggml/pull/508).

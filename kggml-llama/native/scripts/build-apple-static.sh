@@ -43,8 +43,8 @@ fi
 
 for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   slice="$(kggml_apple_slice "${preset}")"
-  if [[ ! -f "${REPO_ROOT}/build/native-${preset}/kggml-runtime-config.cmake" ||
-    ! -f "${KGGML_APPLE_OUT_ROOT}/${slice}/libkggml_runtime.a" ]]; then
+  if [[ ! -f "${REPO_ROOT}/build/native-${preset}/kggml-runtime-config.cmake"
+    || ! -f "${KGGML_APPLE_OUT_ROOT}/${slice}/libkggml_runtime.a" ]]; then
     echo "==> :kggml-runtime Apple slices missing; building them first"
     "${REPO_ROOT}/kggml-runtime/native/scripts/build-apple-static.sh"
     break

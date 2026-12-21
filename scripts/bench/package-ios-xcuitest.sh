@@ -33,10 +33,10 @@ echo "Building the app and the XCUITest runner for devices (Release)…"
 xcodebuild build-for-testing -project kggml-benchmark/iosApp/iosApp.xcodeproj -scheme iosApp \
   -configuration Release -destination "generic/platform=iOS" -derivedDataPath "${derived}" "${signing[@]}" \
   >"${out}/build.log" 2>&1 || {
-  grep -E "error:" "${out}/build.log" | head -n 30 >&2 || tail -n 40 "${out}/build.log" >&2
-  echo "xcodebuild build-for-testing failed (full log: ${out}/build.log)" >&2
-  exit 1
-}
+    grep -E "error:" "${out}/build.log" | head -n 30 >&2 || tail -n 40 "${out}/build.log" >&2
+    echo "xcodebuild build-for-testing failed (full log: ${out}/build.log)" >&2
+    exit 1
+  }
 
 products="${derived}/Build/Products/Release-iphoneos"
 for app in KggmlBenchmarkApp KggmlBenchmarkUITests-Runner; do
