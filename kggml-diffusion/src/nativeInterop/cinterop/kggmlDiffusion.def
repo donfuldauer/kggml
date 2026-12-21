@@ -1,4 +1,4 @@
-# Kotlin/Native bindings for the kggml_diffusion C ABI (iosArm64, iosSimulatorArm64).
+# Kotlin/Native bindings for the kggml_diffusion C ABI (iosArm64, iosSimulatorArm64, macosArm64).
 #
 # The include directories (kggml-diffusion/native/include + kggml-runtime/native/include) are supplied by the
 # kggml.kmp.engine convention plugin (build-logic/), which also embeds the prelinked static libkggml_diffusion.a
