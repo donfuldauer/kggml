@@ -115,22 +115,27 @@ jobs:
       - name: Point Gradle at Maven Central mirrors (scripts/install-gradle-mirror.sh)
         run: ./scripts/install-gradle-mirror.sh
 
-      # Compiles the JVM main code of every SDK module (no native build: the Exec tasks are excluded). No build or
-      # configuration cache: CodeQL must observe every compiler invocation. Only a confirmed extractor version
-      # mismatch can turn a failed build into a skip. All other failures still stop the job.
-      - name: Build the JVM code for CodeQL
-        id: build
+      # Probe the project's compiler on one pure Kotlin module in isolation. A mismatch must never mask an
+      # unrelated failure from another module in the parallel build. CodeQL observes both Gradle invocations.
+      - name: Check CodeQL Kotlin compiler support
+        id: kotlin
         env:
           CODEQL_DB: ${{ runner.temp }}/codeql-databases
+        run: >-
+          ./gradlew :kggml-core-api:compileKotlinJvm --no-parallel --no-build-cache --no-configuration-cache --console=plain
+          || ./scripts/ci/codeql-kotlin-diagnose.sh "${CODEQL_DB}"
+
+      # Every failure here fails the job. Exclude the native builds and keep compiler invocations visible to CodeQL.
+      - name: Build the JVM code for CodeQL
+        if: ${{ steps.kotlin.outputs.unsupported != 'true' }}
         run: >-
           ./gradlew jvmMainClasses --no-build-cache --no-configuration-cache --console=plain
           -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
           -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost -x :kggml-upscaler:buildNativeHost
           -x :kggml-transcribe:buildNativeHost
-          || ./scripts/ci/codeql-kotlin-diagnose.sh "${CODEQL_DB}"
 
       - name: Perform CodeQL analysis
-        if: ${{ steps.build.outputs.unsupported != 'true' }}
+        if: ${{ steps.kotlin.outputs.unsupported != 'true' }}
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:java-kotlin

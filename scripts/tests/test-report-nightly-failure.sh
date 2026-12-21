@@ -51,8 +51,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "${method} ${endpoint}" in
-  "GET repos/o/r/actions/runs/42/jobs"*) printf -- '- [macOS](https://example/job/1)\n' ;;
+  "GET repos/o/r/actions/runs/42/jobs"*) printf -- '- [%s](https://example/job/1)\n' "${STUB_JOB-macOS}" ;;
+  "GET repos/o/r/actions/runs/41/jobs"*) echo skipped ;;
+  "GET repos/o/r/actions/runs/40/jobs"*) echo "${STUB_JVM_RESULT-success}" ;;
   "GET repos/o/r/actions/workflows/ci.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
+  "GET repos/o/r/actions/workflows/codeql.yml/runs"*"per_page=100") printf '41\tcccccccccccccccc\n40\taaaaaaaaaaaaaaaa\n' ;;
   "GET repos/o/r/actions/workflows/codeql.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
   "GET repos/o/r/compare/"*"page=1") # A full page (100 commits) leads to a second page.
     printf '2 Merge pull request #7 from o/feat/issue-7-x\n'
@@ -124,6 +127,10 @@ expect "codeql dry run names the CodeQL scan" 0 "weekly CodeQL scan (\`codeql.ym
   run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "codeql dry run compares with the last green weekly scan" 0 "last green weekly CodeQL scan" \
   run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+expect "JVM regression compares past a skipped JVM scan" 0 "last green weekly CodeQL scan with JVM analysis (\`aaaaaaaaaaaa\`)" \
+  run WORKFLOW=codeql.yml STUB_JOB="CodeQL (java-kotlin)" "${SCRIPT}" --dry-run
+expect "no JVM baseline when every successful workflow skipped analysis" 0 "no earlier green weekly CodeQL scan with JVM analysis" \
+  run WORKFLOW=codeql.yml STUB_JOB="CodeQL (java-kotlin)" STUB_JVM_RESULT=skipped "${SCRIPT}" --dry-run
 expect "codeql opens an issue when none is open" 0 "https://example/issues/100" \
   run WORKFLOW=codeql.yml STUB_LAST_GREEN=a "${SCRIPT}"
 log="${WORK}/calls.log"

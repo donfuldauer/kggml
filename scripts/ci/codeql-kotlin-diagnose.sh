@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called only after the CodeQL JVM build fails (codeql.yml, analyze-kotlin). The extractor is a Kotlin compiler
+# Called only after CodeQL's isolated Kotlin compilation fails (codeql.yml, analyze-kotlin). The extractor is a compiler
 # plugin. Gradle may only say "Compilation in Kotlin daemon has failed", so require CodeQL's own version diagnostic
 # before skipping the scan. A missing database, malformed diagnostic or any other failure must still fail the job.
 #

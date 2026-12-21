@@ -62,9 +62,28 @@ failed_jobs="$("${GH}" api "repos/${repo}/actions/runs/${RUN_ID}/jobs?per_page=1
   --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"')"
 [[ -n "${failed_jobs}" ]] || failed_jobs="- (no failed job reported; see the run)"
 
-# The pull requests merged between the last green scheduled run and this one: the suspects.
-last_green="$("${GH}" api "repos/${repo}/actions/workflows/${workflow}/runs?event=schedule&branch=main&status=success&per_page=1" \
-  --jq '.workflow_runs[0].head_sha // empty')"
+# A green weekly run can have skipped the JVM scan (#465). For a JVM failure, compare only against a run
+# that actually completed that analysis. Look back up to 100 successful weeks and never assume coverage.
+green_runs="repos/${repo}/actions/workflows/${workflow}/runs?event=schedule&branch=main&status=success"
+if [[ "${workflow}" == codeql.yml && "${failed_jobs}" == *"[CodeQL (java-kotlin)]"* ]]; then
+  run_name="weekly CodeQL scan with JVM analysis"
+  last_green=""
+  candidates="$("${GH}" api "${green_runs}&per_page=100" --jq '.workflow_runs[] | [.id, .head_sha] | @tsv')"
+  while read -r candidate_id sha; do
+    [[ -n "${candidate_id}" ]] || continue
+    if ! analysis="$("${GH}" api "repos/${repo}/actions/runs/${candidate_id}/jobs?per_page=100" \
+      --jq '.jobs[] | select(.name == "CodeQL (java-kotlin)") | .steps[]? | select(.name == "Perform CodeQL analysis") | .conclusion')"; then
+      echo "Cannot check JVM coverage for run ${candidate_id}, omitting the comparison." >&2
+      break
+    fi
+    if [[ "${analysis}" == success ]]; then
+      last_green="${sha}"
+      break
+    fi
+  done <<<"${candidates}"
+else
+  last_green="$("${GH}" api "${green_runs}&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+fi
 if [[ -n "${last_green}" && "${last_green}" != "${HEAD_SHA}" ]]; then
   # A compare response lists at most 250 commits, so page through it (100 per page; a short page is the last). Each
   # line is "<parent count> <subject>"; only merge commits name a pull request.
