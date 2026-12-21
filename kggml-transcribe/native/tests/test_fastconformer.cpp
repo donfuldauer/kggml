@@ -176,6 +176,25 @@ TEST_F(ParakeetOffline, RunTranscribesAndRefusesStreams) {
     EXPECT_TRUE(contains(kggml_transcribe_last_error(), "does not support streaming")) << kggml_transcribe_last_error();
 }
 
+// The add-on compiles its own copy of transcribe-debug.cpp. Exercise its first use on independent threads
+// under TSan, just as TranscribeConcurrency.IndependentContextsRunInParallel does for the base engine (#495).
+TEST_F(ParakeetOffline, IndependentContextsRunInParallel) {
+    ContextPtr other = load(*path_);
+    ASSERT_NE(other, nullptr);
+    const std::vector<float> pcm = noise(1.0, 11);
+    kggml_status other_status = KGGML_STATUS_UNKNOWN;
+    std::thread worker([&] { other_status = kggml_transcribe_run(other.get(), pcm.data(), pcm.size(), nullptr); });
+    const kggml_status status = kggml_transcribe_run(ctx_.get(), pcm.data(), pcm.size(), nullptr);
+    worker.join();
+    ASSERT_EQ(status, KGGML_STATUS_OK);
+    ASSERT_EQ(other_status, KGGML_STATUS_OK);
+    const char * first = nullptr;
+    const char * second = nullptr;
+    ASSERT_EQ(kggml_transcribe_text(ctx_.get(), &first), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_transcribe_text(other.get(), &second), KGGML_STATUS_OK);
+    EXPECT_STREQ(first, second);
+}
+
 TEST_F(ParakeetOffline, AbortCancelsARun) {
     const std::vector<float> pcm = noise(2.0);
     kggml_transcribe_request_abort(ctx_.get());

@@ -132,7 +132,7 @@ endif()
 
 set(_kggml_tc_src_dir "${KGGML_TRANSCRIBE_SOURCE_DIR}/src")
 # transcribe.cpp's model-independent translation units (upstream src/CMakeLists.txt, minus the patched
-# transcribe.cpp / transcribe-arch.cpp below, the shared blocks only other families use (sanm/, causal_lm/,
+# transcribe.cpp / transcribe-arch.cpp / transcribe-debug.cpp below, the blocks only other families use (sanm/, causal_lm/,
 # granite_conformer/) and miniz, which only the whisper family's .bin loader needs). conformer/ holds the graph helpers
 # (layer norm, conv1d) the moonshine families build on.
 set(_kggml_tc_src)
@@ -153,7 +153,6 @@ foreach(
     phrase-boost
     unicode
     unicode-data
-    debug
     env
     flash-policy
     backend
@@ -186,6 +185,9 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-transcribe-patch.cmake")
 set(_kggml_tc_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/transcribe.cpp")
 kggml_patch_transcribe("${_kggml_tc_src_dir}" "${_kggml_tc_patched_dir}" ${KGGML_TRANSCRIBE_FAMILIES})
 list(APPEND _kggml_tc_src "${_kggml_tc_patched_dir}/transcribe.cpp" "${_kggml_tc_patched_dir}/transcribe-arch.cpp")
+# Each library has a private copy of the dumper. Both must use the thread-safe version (#495).
+list(APPEND _kggml_tc_src "${_kggml_tc_patched_dir}/transcribe-debug.cpp")
+list(APPEND _kggml_tc_helper_src "${_kggml_tc_patched_dir}/transcribe-debug.cpp")
 set_property(
     DIRECTORY
     APPEND
@@ -194,6 +196,7 @@ set_property(
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-transcribe-patch.cmake"
             "${_kggml_tc_src_dir}/transcribe.cpp"
             "${_kggml_tc_src_dir}/transcribe-arch.cpp"
+            "${_kggml_tc_src_dir}/transcribe-debug.cpp"
 )
 
 set(_kggml_own_sources src/kggml_transcribe.cpp src/errors.cpp src/addon.cpp)

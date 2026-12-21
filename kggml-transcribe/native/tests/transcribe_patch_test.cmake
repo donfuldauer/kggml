@@ -2,6 +2,7 @@
 # - The patched src/transcribe.cpp installs no ggml backend-registration filter, leaves ggml's log callback alone,
 #   reports no device UUID and refuses legacy .bin files.
 # - The patched src/transcribe-arch.cpp registers exactly the requested families and then the add-on ones (#403).
+# - Both libraries use the patched debug helper, with one-time initialization and per-thread chunk prefixes (#495).
 # - Patching fails (configuring would fail) when a copy lacks any patched site, or for an unknown family.
 #
 # cmake -DKGGML_TRANSCRIBE_SRC_DIR=<transcribe.cpp src> -DKGGML_TRANSCRIBE_PATCH_SCRIPT=<kggml-transcribe-patch.cmake>
@@ -69,6 +70,19 @@ if(_position EQUAL -1)
     message(FATAL_ERROR "the patched architecture registry does not consult the add-on families")
 endif()
 
+file(READ "${KGGML_TRANSCRIBE_WORK_DIR}/ok/transcribe-debug.cpp" _debug)
+foreach(
+    _needle
+    "std::call_once(g_init"
+    "g_enabled.load(std::memory_order_acquire)"
+    "thread_local std::vector<std::string> g_name_prefix_stack"
+)
+    string(FIND "${_debug}" "${_needle}" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "the patched transcribe-debug.cpp lacks `${_needle}`")
+    endif()
+endforeach()
+
 _patch("${KGGML_TRANSCRIBE_SRC_DIR}" "${KGGML_TRANSCRIBE_WORK_DIR}/unknown" "no_such_family" _unknown)
 if(_unknown EQUAL 0)
     message(FATAL_ERROR "patching with an unknown model family did not fail")
@@ -83,6 +97,10 @@ foreach(
     "transcribe.cpp|transcribe::whisper::load_from_bin_header(path, out);"
     "transcribe-arch.cpp|static const Arch * const k_archs[] = {"
     "transcribe-arch.cpp|const Arch * find_arch(const char * name) {"
+    "transcribe-debug.cpp|#include <cmath>"
+    "transcribe-debug.cpp|bool        g_initialized = false;"
+    "transcribe-debug.cpp|std::vector<std::string> g_name_prefix_stack;"
+    "transcribe-debug.cpp|return g_initialized && g_enabled;"
 )
     string(FIND "${_case}" "|" _bar)
     string(SUBSTRING "${_case}" 0 ${_bar} _file)
@@ -90,7 +108,7 @@ foreach(
     string(SUBSTRING "${_case}" ${_bar} -1 _site)
     file(REMOVE_RECURSE "${KGGML_TRANSCRIBE_WORK_DIR}/src")
     file(MAKE_DIRECTORY "${KGGML_TRANSCRIBE_WORK_DIR}/src")
-    foreach(_copy transcribe.cpp transcribe-arch.cpp)
+    foreach(_copy transcribe.cpp transcribe-arch.cpp transcribe-debug.cpp)
         file(COPY "${KGGML_TRANSCRIBE_SRC_DIR}/${_copy}" DESTINATION "${KGGML_TRANSCRIBE_WORK_DIR}/src")
     endforeach()
     file(READ "${KGGML_TRANSCRIBE_SRC_DIR}/${_file}" _source)
