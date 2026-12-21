@@ -29,6 +29,8 @@ junit4 = "4.13.2"
 konsist = "0.18.1"
 
 [libraries]
+# Replacement for Detekt's transitive LZ4 dependency. Only used by the build.
+lz4-java = { module = "at.yawk.lz4:lz4-java", version = "1.16.0" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
