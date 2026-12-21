@@ -28,7 +28,7 @@ spotless = "8.12.0"
 ktlint = "1.8.0"
 detekt = "2.0.0-alpha.7"
 # Compose rules for Detekt (the release built for Detekt 2.0.0-alpha.7).
-compose-rules = "0.6.10"
+compose-rules = "0.7.0"
 
 [libraries]
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
