@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/ci/codeql-kotlin-diagnose.sh (codeql.yml job `analyze-kotlin`, #357): the kotlin-version-too-new
-# diagnostic found by file name or by content becomes an error annotation and step summary naming the project's
-# Kotlin version; no diagnostic, or no database, reports another cause and still exits 0.
+# CodeQL's JVM build can skip only an unsupported compiler. Test both diagnostic formats, the Actions outputs
+# and build failures that the weekly scan must still report (#465).
 #
 # Usage: scripts/tests/test-codeql-kotlin-diagnose.sh
 set -euo pipefail
@@ -35,30 +34,48 @@ expect() {
 }
 
 expect "rejects a missing argument" 2 "usage:" "${SCRIPT}"
-expect "no database: another cause" 0 "failed for another reason" "${SCRIPT}" "${WORK}/missing"
+# Do not write to the parent Actions step from these tests.
+export GITHUB_OUTPUT="${WORK}/outputs" GITHUB_ENV="${WORK}/env" GITHUB_STEP_SUMMARY="${WORK}/summary.md"
+touch "${GITHUB_OUTPUT}" "${GITHUB_ENV}" "${GITHUB_STEP_SUMMARY}"
+expect "no database: fail" 1 "see the Gradle failure" "${SCRIPT}" "${WORK}/missing"
 
-mkdir -p "${WORK}/other/java/diagnostic/extractors/java"
-echo '{"source":{"id":"java/other"}}' >"${WORK}/other/java/diagnostic/extractors/java/x.json"
-expect "unrelated diagnostic: another cause" 0 "failed for another reason" "${SCRIPT}" "${WORK}/other"
+other="${WORK}/other/java/diagnostic/extractors/java"
+mkdir -p "${other}"
+echo '{"source":{"id":"java/other"},"plaintextMessage":"mentions kotlin-version-too-new"}' >"${other}/x.json"
+echo '{"source":{"id":"java/kotlin-extractor/kotlin-version-too-new"}}' >"${WORK}/other/unrelated.json"
+echo 'invalid' >"${other}/kotlin-version-too-new.json"
+expect "unrelated or corrupt diagnostics: fail" 1 "see the Gradle failure" "${SCRIPT}" "${WORK}/other"
+if [[ ! -s "${GITHUB_OUTPUT}" && ! -s "${GITHUB_ENV}" && ! -s "${GITHUB_STEP_SUMMARY}" ]]; then
+  ok "other failures keep analysis failure reporting enabled"
+else
+  ko "other failures keep analysis failure reporting enabled"
+fi
 
 mkdir -p "${WORK}/byname/java/diagnostic/extractors/java"
 echo '{"plaintextMessage":"Kotlin 9.9 is too new"}' \
-  >"${WORK}/byname/java/diagnostic/extractors/java/kotlin-version-too-new.json"
-expect "diagnostic by file name: error annotation" 0 "::error title=CodeQL does not support Kotlin ${KOTLIN} yet::" \
-  env GITHUB_STEP_SUMMARY="${WORK}/summary.md" "${SCRIPT}" "${WORK}/byname"
-expect "diagnostic by file name: CodeQL's message" 0 "CodeQL: Kotlin 9.9 is too new" "${SCRIPT}" "${WORK}/byname"
-if grep -qF "### CodeQL does not support Kotlin ${KOTLIN} yet" "${WORK}/summary.md" \
-  && grep -qF "Kotlin 9.9 is too new" "${WORK}/summary.md"; then
-  ok "step summary explains the failure"
+  >"${WORK}/byname/java/diagnostic/extractors/java/kotlin-version-too-new-1.json"
+expect "numbered diagnostic: warning" 0 "::warning title=CodeQL JVM scan skipped for Kotlin ${KOTLIN}::" \
+  "${SCRIPT}" "${WORK}/byname"
+if grep -qF "### CodeQL JVM scan skipped for Kotlin ${KOTLIN}" "${GITHUB_STEP_SUMMARY}" \
+  && grep -qF "Java and Kotlin were not scanned" "${GITHUB_STEP_SUMMARY}" \
+  && grep -qF "Kotlin 9.9 is too new" "${GITHUB_STEP_SUMMARY}"; then
+  ok "summary identifies the coverage gap"
 else
-  ko "step summary explains the failure"
+  ko "summary identifies the coverage gap"
+fi
+if [[ "$(cat "${GITHUB_OUTPUT}")" == "unsupported=true" ]] \
+  && [[ "$(cat "${GITHUB_ENV}")" == "CODEQL_ACTION_SKIP_GENERATE_FAILED_SARIF=true" ]]; then
+  ok "skip analysis and the init post-action's failed SARIF"
+else
+  ko "skip analysis and the init post-action's failed SARIF"
 fi
 
 mkdir -p "${WORK}/bycontent/java/diagnostic/extractors/java"
-echo '{"source":{"id":"java/kotlin-extractor/kotlin-version-too-new"}}' \
-  >"${WORK}/bycontent/java/diagnostic/extractors/java/1234-5.json"
-expect "diagnostic by content: error annotation" 0 "::error title=CodeQL does not support Kotlin" \
-  "${SCRIPT}" "${WORK}/bycontent"
+for reason in too-new too-old; do
+  printf '{"source":{"id":"java/kotlin-extractor/kotlin-version-%s"}}\n' "${reason}" \
+    >"${WORK}/bycontent/java/diagnostic/extractors/java/1234-5.json"
+  expect "diagnostic id: ${reason}" 0 "::warning title=CodeQL JVM scan skipped" "${SCRIPT}" "${WORK}/bycontent"
+done
 
 echo "codeql-kotlin-diagnose: ${passed} passed, ${failed} failed"
 [[ "${failed}" == 0 ]]

@@ -228,15 +228,16 @@ misparse (`cpp/short-global-name`, `cpp/local-variable-hides-global-variable`, `
 first-party C/C++ file, and clang-tidy plus `-Wshadow` / `-Wunused` under `KGGML_WERROR` cover real file-scope
 variables. A query is excluded only when its alerts are such misparses, never a security query.
 
-**CodeQL java-kotlin and new Kotlin releases (#357).** CodeQL's Kotlin extractor runs as a compiler plugin, so when
-the project's Kotlin (`gradle/libs.versions.toml`) is newer than the extractor bundled with `github/codeql-action`
-supports, the Kotlin compile of the `analyze-kotlin` job fails ("Compilation in Kotlin daemon has failed"). The job's
-next step, [`scripts/ci/codeql-kotlin-diagnose.sh`](../scripts/ci/codeql-kotlin-diagnose.sh) (test
-`scripts/tests/test-codeql-kotlin-diagnose.sh`), finds CodeQL's `kotlin-version-too-new` diagnostic in the database and
-turns it into an error annotation and step summary ("CodeQL does not support Kotlin <version> yet"). It resolves
-when a CodeQL release supports that Kotlin and Dependabot bumps `github/codeql-action`; Kotlin is never downgraded for
-the scan. A failed weekly run of `codeql.yml` (any job) is reported like a failed nightly: the `scheduled-report` job
-runs `scripts/ci/report-nightly-failure.sh` with `WORKFLOW=codeql.yml`, which opens an issue labelled
+**CodeQL java-kotlin and new Kotlin releases (#357, #465).** CodeQL's Kotlin extractor runs as a compiler plugin.
+The job first compiles the pure Kotlin `:kggml-core-api` module in isolation. If that fails,
+[`scripts/ci/codeql-kotlin-diagnose.sh`](../scripts/ci/codeql-kotlin-diagnose.sh) checks the Java database for
+an unsupported Kotlin version diagnostic. Only that diagnostic lets the job succeed without
+analysing the incomplete database. A warning and the run summary identify the Kotlin version and the missing JVM
+coverage. The other languages still run. Every weekly or manual run retries the JVM build, so scanning resumes
+automatically when the extractor supports the project's compiler. All other build and analysis failures still fail CI.
+For JVM failures the comparison starts with the last green weekly run that completed JVM analysis. A skipped scan
+cannot establish that baseline. The `scheduled-report` job runs `scripts/ci/report-nightly-failure.sh` with
+`WORKFLOW=codeql.yml`, which opens an issue labelled
 `codeql-failure`, `infra:ci` and `priority:medium` (or comments on the open one), so a broken scan is noticed within a
 week.
 
