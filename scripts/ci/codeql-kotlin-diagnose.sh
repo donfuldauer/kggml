@@ -1,55 +1,54 @@
 #!/usr/bin/env bash
-# Explains a failed CodeQL java-kotlin build (codeql.yml, job `analyze-kotlin`, #357). CodeQL's Kotlin extractor runs
-# as a compiler plugin, so a Kotlin version newer than the extractor supports fails the Kotlin compile itself, with
-# only "Compilation in Kotlin daemon has failed" in the Gradle log. CodeQL then leaves a `kotlin-version-too-new`
-# diagnostic in the database. This looks for it and turns it into a clear error annotation and step summary naming
-# the project's Kotlin version (gradle/libs.versions.toml), so the failed run says why it failed.
+# Called only after CodeQL's isolated Kotlin compilation fails (codeql.yml, analyze-kotlin). The extractor is a compiler
+# plugin. Gradle may only say "Compilation in Kotlin daemon has failed", so require CodeQL's own version diagnostic
+# before skipping the scan. A missing database, malformed diagnostic or any other failure must still fail the job.
 #
 # Usage: scripts/ci/codeql-kotlin-diagnose.sh <codeql database directory>
-# Exits 0 after reporting what it found (the job is already failing), 2 on bad usage.
-# GITHUB_STEP_SUMMARY, when set, gets the same explanation.
+# Exit 0 for an unsupported compiler, 1 for another build failure, 2 for bad usage.
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
   echo "usage: $0 <codeql database directory>" >&2
   exit 2
 fi
-db_dir="$1"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 kotlin="$(sed -nE 's/^kotlin[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${repo_root}/gradle/libs.versions.toml" | head -n 1)"
 [[ -n "${kotlin}" ]] || kotlin="(unknown)"
 
-diagnostic=""
-if [[ -d "${db_dir}" ]]; then
-  # The file name or the diagnostic's id carries the marker, depending on the CodeQL release.
-  diagnostic="$(find "${db_dir}" -path '*/diagnostic/*' -name '*.json' -name '*kotlin-version-too-new*' -print -quit)"
-  if [[ -z "${diagnostic}" ]]; then
-    diagnostic="$(grep -rlF --include='*.json' 'kotlin-version-too-new' "${db_dir}" 2>/dev/null | head -n 1 || true)"
-  fi
+# The extractor names its JSON files after the diagnostic (including numbered copies) or puts the id in source.id.
+# A log message mentioning the marker or a file elsewhere in the database is not evidence of a version mismatch.
+if ! detail="$(
+  python3 -I - "$1" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+for path in (Path(sys.argv[1]) / "java" / "diagnostic").rglob("*.json"):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        continue
+    if not isinstance(data, dict):
+        continue
+    source = data.get("source")
+    diagnostic = source.get("id", "") if isinstance(source, dict) else ""
+    if re.fullmatch(r"kotlin-version-too-(new|old)(-\d+)?", path.stem) or (
+        isinstance(diagnostic, str) and diagnostic.rsplit("/", 1)[-1] in ("kotlin-version-too-new", "kotlin-version-too-old")
+    ):
+        message = data.get("plaintextMessage") or data.get("markdownMessage") or ""
+        print(" ".join(str(message).split())[:500])
+        sys.exit(0)
+sys.exit(1)
+PY
+)"; then
+  echo "codeql-kotlin-diagnose: no unsupported Kotlin version diagnostic under $1; see the Gradle failure above." >&2
+  exit 1
 fi
 
-if [[ -z "${diagnostic}" ]]; then
-  echo "codeql-kotlin-diagnose: no kotlin-version-too-new diagnostic under ${db_dir}; the build failed for another reason (see the Gradle log above)."
-  exit 0
-fi
-
-# The extractor's own explanation, when the diagnostic carries one.
-detail="$(python3 -I -c '
-import json, sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as f:
-        data = json.load(f)
-except (OSError, ValueError):
-    sys.exit(0)
-print(" ".join(str(data.get(k, "")) for k in ("plaintextMessage", "markdownMessage") if data.get(k))[:500])
-' "${diagnostic}")"
-
-title="CodeQL does not support Kotlin ${kotlin} yet"
-message="The CodeQL Kotlin extractor bundled with github/codeql-action does not support Kotlin ${kotlin} \
-(gradle/libs.versions.toml), so the Kotlin compile fails under CodeQL. This resolves when a CodeQL release adds \
-Kotlin ${kotlin} and Dependabot bumps github/codeql-action; do not downgrade Kotlin for the scan (#357)."
-echo "::error title=${title}::${message}${detail:+ CodeQL: ${detail}}"
-echo "codeql-kotlin-diagnose: found ${diagnostic}"
+title="CodeQL JVM scan skipped for Kotlin ${kotlin}"
+message="The CodeQL extractor does not support Kotlin ${kotlin}. Java and Kotlin were not scanned. The next run will retry."
+echo "::warning title=${title}::${message}${detail:+ CodeQL: ${detail}}"
 if [[ -n "${GITHUB_STEP_SUMMARY-}" ]]; then
   {
     echo "### ${title}"
@@ -60,4 +59,12 @@ if [[ -n "${GITHUB_STEP_SUMMARY-}" ]]; then
       echo "CodeQL: ${detail}"
     fi
   } >>"${GITHUB_STEP_SUMMARY}"
+fi
+if [[ -n "${GITHUB_OUTPUT-}" ]]; then
+  echo "unsupported=true" >>"${GITHUB_OUTPUT}"
+fi
+# The init post-action otherwise uploads a failed SARIF whenever analyze did not run. Keep failure reporting
+# enabled for every other build or analysis error.
+if [[ -n "${GITHUB_ENV-}" ]]; then
+  echo "CODEQL_ACTION_SKIP_GENERATE_FAILED_SARIF=true" >>"${GITHUB_ENV}"
 fi
