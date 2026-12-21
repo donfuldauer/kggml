@@ -13,7 +13,7 @@
 # Usage: scripts/tests/test-sample-sdk.sh
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 SAMPLE="${REPO_ROOT}/samples/whisper-only-minimal"
 STRICT="${REPO_ROOT}/scripts/ci/gradle-strict.sh"
 # The defaults are under test: an inherited KGGML_SDK would override them (the KGGML_SDK case sets its own).
@@ -52,7 +52,8 @@ expect() {
 }
 
 echo "==> samples/*/settings.gradle.kts: kggml.sdk"
-expect "kggml.sdk=checkout includes this checkout" pass "${SAMPLE}" "Included build ':kggml'" "" -- -Pkggml.sdk=checkout
+# Gradle names the included build after its directory, which can differ across clones and worktrees.
+expect "kggml.sdk=checkout includes this checkout" pass "${SAMPLE}" "Included build ':${REPO_ROOT##*/}'" "" -- -Pkggml.sdk=checkout
 expect "kggml.sdk=central includes nothing" pass "${SAMPLE}" "Project ':androidApp'" "Included build" -- \
   -Pkggml.sdk=central
 KGGML_SDK=central expect "KGGML_SDK=central when the property is unset" pass "${SAMPLE}" "Project ':androidApp'" \
