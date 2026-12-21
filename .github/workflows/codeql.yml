@@ -5,8 +5,7 @@
 #                            (a few minutes) and the weekly run.
 #   java-kotlin              build-mode manual (Kotlin needs a compiler run): the JVM main compilations of the SDK
 #                            modules, weekly and on manual dispatch only, because the Gradle build takes ~15 min.
-#                            CodeQL's Kotlin extractor is a compiler plugin: a Kotlin version newer than it supports
-#                            fails the compile, and scripts/ci/codeql-kotlin-diagnose.sh then says so (#357).
+#                            An unsupported Kotlin compiler skips just this scan with a warning (#465).
 #
 # A failed weekly run files (or comments on) a `codeql-failure` issue (job `scheduled-report`,
 # scripts/ci/report-nightly-failure.sh with WORKFLOW=codeql.yml), so a broken scan is noticed within a week.
@@ -117,24 +116,21 @@ jobs:
         run: ./scripts/install-gradle-mirror.sh
 
       # Compiles the JVM main code of every SDK module (no native build: the Exec tasks are excluded). No build or
-      # configuration cache: CodeQL must observe every compiler invocation.
+      # configuration cache: CodeQL must observe every compiler invocation. Only a confirmed extractor version
+      # mismatch can turn a failed build into a skip. All other failures still stop the job.
       - name: Build the JVM code for CodeQL
         id: build
+        env:
+          CODEQL_DB: ${{ runner.temp }}/codeql-databases
         run: >-
           ./gradlew jvmMainClasses --no-build-cache --no-configuration-cache --console=plain
           -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
           -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost -x :kggml-upscaler:buildNativeHost
           -x :kggml-transcribe:buildNativeHost
-
-      # The extractor of an older CodeQL fails the Kotlin compile on a newer Kotlin with only "Compilation in Kotlin
-      # daemon has failed" in the log; this turns CodeQL's diagnostic into a clear error (#357).
-      - name: Explain a failed CodeQL Kotlin build
-        if: ${{ failure() && steps.build.outcome == 'failure' }}
-        env:
-          CODEQL_DB: ${{ runner.temp }}/codeql-databases
-        run: ./scripts/ci/codeql-kotlin-diagnose.sh "${CODEQL_DB}"
+          || ./scripts/ci/codeql-kotlin-diagnose.sh "${CODEQL_DB}"
 
       - name: Perform CodeQL analysis
+        if: ${{ steps.build.outputs.unsupported != 'true' }}
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:java-kotlin

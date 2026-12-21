@@ -86,8 +86,8 @@ fi
 
 if [[ "${workflow}" == codeql.yml ]]; then
   summary="The weekly CodeQL scan (\`codeql.yml\`) failed on \`main\` at \`${short_sha}\`: ${run_url}"
-  advice="A failed language job means its code goes unscanned until it is fixed. CodeQL (java-kotlin) failing with
-\"CodeQL does not support Kotlin\" waits for a CodeQL release supporting the project's Kotlin version (#357)."
+  advice="Check the failed jobs above. An unsupported Kotlin compiler already skips just the JVM scan with a warning
+(#465). A failed language job needs investigation."
 else
   summary="The nightly full-matrix CI run failed on \`main\` at \`${short_sha}\`: ${run_url}"
   advice="Pull requests run only the fast CI tier; this run covers what they skip (docs/CI_WORKFLOWS.md, \"CI tiers\"). Fix it
