@@ -429,6 +429,9 @@ when it has been run; a failed check becomes a new issue.
   was cancelled after 15 min with no steps; the bug sweep touches Kotlin common code, the llama / mtmd, diffusion and
   upscaler native bridges incl. `AppleUpscalerBridge`, and the model-manager / audio Apple sources) —
   [PR #468](https://github.com/donfuldauer/kggml/pull/468)
+- [ ] [#518] CI re-run on macOS for the diffusion and llama cinterop target comments. GitHub could not allocate
+  a hosted arm64 runner for [the macOS job](https://github.com/donfuldauer/kggml/actions/runs/50874391281/job/157029472493)
+  on [PR #518](https://github.com/donfuldauer/kggml/pull/518).
 - [ ] [#412] KleidiAI kernels on vs off on an Android SM8450-class device (`run-android-apks.sh --suite standard`,
   decoded `reports/*.json`, matching `CPU_ONLY` configurations) and a macOS arm64 host (`benchmark.py`): llama Q4_0
   and Q4_K_M (prompt and decode tokens/s) and Whisper (`transcribeMs`), no regression above 3 % (else turn
