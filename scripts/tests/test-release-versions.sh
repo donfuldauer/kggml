@@ -64,6 +64,12 @@ Add `com.donfuldauer:kggml-bom:0.1.0` and `com.donfuldauer:kggml-whisper`. Relea
 <https://github.com/donfuldauer/kggml/releases/download/v0.1.0/kggml-api-docs-0.1.0.zip>).
 Not ours: `org.example:lib:0.1.0`, version 10.1.0, 0.1.0.1.
 EOF
+  cat >"${repo}/samples/README.md" <<'EOF'
+The add-on (from 0.1.0 on; earlier releases had it in the engine), from `0.1.0` on, and from
+0.1.0 on again. Published since 0.1.0 and since v0.1.0. New in 0.1.0; moved to its module in 0.1.0.
+Needs 0.1.0 or later; 0.1.0 and earlier had no add-on; before 0.1.0 it was built in.
+Download from v0.1.0 or see 0.1.0 on GitHub; the samples run on 0.1.0.
+EOF
   printf 'Third-party: libfoo 0.1.0 (MIT)\n' >"${repo}/NOTICE"
   printf 'implementation(platform("com.donfuldauer:kggml-bom:0.1.0"))\nval kggmlVersion = "0.1.0"\n' \
     >"${repo}/docs-snippets/Snippets.kts"
@@ -125,6 +131,14 @@ expect_grep "snippet kggmlVersion moved" 'kggmlVersion = "0.2.0"' "${repo}/docs-
 expect_grep "sample catalog kggml moved" '^kggml = "0.2.0"' "${repo}/samples/app/gradle/libs.versions.toml"
 expect_grep "sample catalog other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
 expect_grep "sample README moved" 'published v0.2.0 artifacts' "${repo}/samples/app/README.md"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the document
+expect_out "historical statements (from X on, since X, new in X, X or later) keep their version" \
+  "$(printf '%s\n' 'The add-on (from 0.1.0 on; earlier releases had it in the engine), from `0.1.0` on, and from' \
+    '0.1.0 on again. Published since 0.1.0 and since v0.1.0. New in 0.1.0; moved to its module in 0.1.0.' \
+    'Needs 0.1.0 or later; 0.1.0 and earlier had no add-on; before 0.1.0 it was built in.')" \
+  head -n 3 "${repo}/samples/README.md"
+expect_grep "...while plain mentions next to them move" \
+  'Download from v0.2.0 or see 0.2.0 on GitHub; the samples run on 0.2.0' "${repo}/samples/README.md"
 expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
 # post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.

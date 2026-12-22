@@ -16,7 +16,8 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-version VERSION      Set VERSION_NAME in gradle.properties.
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
-                           release (`0.1.0`, v0.1.0) in the user-facing documents. Prints each changed file.
+                           release (`0.1.0`, v0.1.0) in the user-facing documents, except statements about that
+                           release ("from 0.1.0 on", "since 0.1.0", "0.1.0 or later"). Prints each changed file.
   sample-version           Print the Kggml version the standalone samples pin (fails unless they all pin the same one).
   set-sample-version X.Y.Z Release tooling: pin the standalone samples (`kggml = "..."` in
                            samples/*/gradle/libs.versions.toml) to X.Y.Z. The release pull request moves them to the
@@ -40,6 +41,16 @@ RELEASE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 SNAPSHOT = re.compile(r"^(\d+)\.(\d+)\.(\d+)-SNAPSHOT$")
 MAINTENANCE_BRANCH = re.compile(r"^release/(\d+)\.(\d+)\.x$")
 PROPERTIES = "gradle.properties"
+# Text around a version that makes it a statement about that release, which stays true after the next one: "from X on",
+# "since X", "before X", "until X", "new / moved to ... in X", "X or later", "X and earlier".
+RELEASE_NAME = r"(?:(?:version|release|Kggml)\s+)?`?$"
+HISTORY_BEFORE = re.compile(
+    rf"\b(?:since|before|until|(?:new|added|introduced|changed|removed|moved|split|shipped)\b[^.;:|()]{{0,80}}?\bin)\s+{RELEASE_NAME}",
+    re.IGNORECASE,
+)
+FROM_BEFORE = re.compile(rf"\bfrom\s+{RELEASE_NAME}", re.IGNORECASE)
+ON_AFTER = re.compile(r"`?\s+(?:on|onwards?)\b")
+HISTORY_AFTER = re.compile(r"`?\s+(?:or|and)\s+(?:later|newer|earlier|older)\b")
 
 
 class ReleaseError(Exception):
@@ -119,6 +130,17 @@ def documented_files() -> list[str]:
     return sorted(set(files))
 
 
+def is_historical(mention: re.Match[str]) -> bool:
+    """Whether a version mention says since when (or until when) something holds, not what the newest release is."""
+    before = mention.string[max(0, mention.start() - 120) : mention.start()]
+    after = mention.string[mention.end() : mention.end() + 40]
+    return bool(
+        HISTORY_BEFORE.search(before)
+        or HISTORY_AFTER.match(after)
+        or (FROM_BEFORE.search(before) and ON_AFTER.match(after))
+    )
+
+
 def set_latest_release(version: str) -> list[str]:
     parse(version)
     previous = get_property("LATEST_RELEASE")
@@ -130,7 +152,7 @@ def set_latest_release(version: str) -> list[str]:
     sample_pin = re.compile(r'(^kggml\s*=\s*")([^"]+)(")', re.MULTILINE)
     # A bare prose mention of the previous release (`0.1.0`, v0.1.0, /v0.1.0/), not part of another coordinate
     # (org.example:lib:0.1.0) or a quoted value (other = "0.1.0"). NOTICE (third-party versions) and the version
-    # catalogs (only their kggml pin is ours) are skipped.
+    # catalogs (only their kggml pin is ours) are skipped, and so are statements about that release (is_historical).
     mention = re.compile(rf"(?<![\w.:\"'=-])(v?){re.escape(previous)}(?![\w-]|\.\d)")
     changed = []
     for rel in documented_files():
@@ -143,7 +165,7 @@ def set_latest_release(version: str) -> list[str]:
             lambda m: m.group(0) if is_at_least(m.group(2), version) else f"{m.group(1)}{version}{m.group(3)}", updated
         )
         if rel != "NOTICE" and not rel.endswith(".toml") and previous != version:
-            updated = mention.sub(rf"\g<1>{version}", updated)
+            updated = mention.sub(lambda m: m.group(0) if is_historical(m) else f"{m.group(1)}{version}", updated)
         if updated != text:
             path.write_text(updated, encoding="utf-8")
             changed.append(rel)
