@@ -46,6 +46,18 @@ class WordAssemblerTest {
     }
 
     @Test
+    fun aWordAfterFullWidthPunctuationIsAWordOfItsOwn() {
+        assertEquals(listOf("好，", "GPU"), texts(listOf(tok("好"), tok("，"), tok("GPU"))))
+        assertEquals(listOf("た。", "OK"), texts(listOf(tok("た"), tok("。"), tok("OK"))))
+        assertEquals(listOf("GPU、", "CPU"), texts(listOf(tok("GPU"), tok("、"), tok("C"), tok("PU"))))
+        assertEquals(listOf("た！？", "OK"), texts(listOf(tok("た"), tok("！"), tok("？"), tok("OK"))))
+        assertEquals(listOf("好，", "3"), texts(listOf(tok("好"), tok("，"), tok("3"))))
+        // Not inside a number.
+        assertEquals(listOf("10：30"), texts(listOf(tok("10"), tok("："), tok("30"))))
+        assertEquals(listOf("１，０００"), texts(listOf(tok("１"), tok("，"), tok("０００"))))
+    }
+
+    @Test
     fun asciiQuotesOpenAndCloseByOccurrence() {
         // Unspaced script: every quote is a word of its own; the 1st opens, the 2nd closes.
         assertEquals(listOf("你", "\"好\"", "呀"), texts(listOf(tok("你"), tok("\""), tok("好"), tok("\""), tok("呀"))))
