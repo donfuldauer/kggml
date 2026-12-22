@@ -141,6 +141,9 @@ class WhisperSampleSession(
         val current = engine
         if (current != null && modelPath == path) {
             if (requested != backend) {
+                // Unknown until the reload succeeds: when it fails and the old model cannot be restored either, the
+                // engine has no model, so the next call must reload whichever backend it asks for.
+                requested = null
                 current.reinitialize(BackendConfig(backend = backend))
                 requested = backend
             }
