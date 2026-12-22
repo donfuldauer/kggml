@@ -114,6 +114,26 @@ class JvmNativeUpscalerTest : NativeUpscalerContract() {
     }
 
     @Test
+    fun aFailureInsideTheJniLayerDoesNotReportThePreviousError() {
+        requireHooks()
+        val handle = LongArray(1)
+        assertEquals(UpscalerStatus.OK, KggmlUpscalerJni.nativeTestCreateStub(2, handle))
+        try {
+            fun upscale(pixels: ByteArray): Int =
+                KggmlUpscalerJni.nativeUpscale(handle[0], pixels, intArrayOf(4, 4, 3), null, IntArray(3), arrayOfNulls(1))
+
+            assertEquals(UpscalerStatus.INVALID_ARGUMENT, upscale(ByteArray(48)))
+            assertTrue("no model" in KggmlUpscalerJni.nativeLastError().orEmpty(), KggmlUpscalerJni.nativeLastError())
+
+            // The pixel count does not match 4x4x3: rejected before any kggml_upscaler call.
+            assertEquals(UpscalerStatus.INVALID_ARGUMENT, upscale(ByteArray(47)))
+            assertEquals("", KggmlUpscalerJni.nativeLastError())
+        } finally {
+            KggmlUpscalerJni.nativeFree(handle[0])
+        }
+    }
+
+    @Test
     fun simulatedUpscaleHandsTheImageAndTileProgressThroughJni() {
         requireHooks()
         val before = KggmlUpscalerJni.nativeTestLiveObjects()
