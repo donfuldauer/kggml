@@ -423,7 +423,7 @@ class LlmChatController(
         val state = mutableState.value
         // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
         // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
-        val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
+        val conversation = withSystemPrompt(state.systemPrompt, turnsFor(model, state.messages))
         val chatOptions = state.chatOptionsFor(model).let {
             if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
         }.let {
@@ -683,7 +683,7 @@ class LlmChatController(
                 // The engine that renders: the selection may already name another model while this one was loading.
                 val renderedBy = checkNotNull(state.loaded).key
                 val pending = state.draft.trim().ifEmpty { if (state.messages.isEmpty()) LlmChatController.SAMPLE_USER_MESSAGE else "" }
-                val turns = withoutUnansweredTurns(state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
+                val turns = turnsFor(model, state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
                 val prompt = model.formatChat(withSystemPrompt(state.systemPrompt, turns), state.chatOptionsFor(model))
                 mutableState.update {
                     it.copy(
