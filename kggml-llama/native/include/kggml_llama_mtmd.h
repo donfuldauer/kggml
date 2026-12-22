@@ -231,6 +231,10 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama
  * `out_n_past` is the position after the last completely evaluated chunk, and what was stored of the next one is
  * removed (recurrent models, whose memory cannot drop the end of a sequence, keep it). `chunks` stays valid and can be
  * evaluated again.
+ *
+ * Projectors decoded with non-causal attention (Gemma 3, most Gemma 4 sizes, ...) need the tokens of an image, or its
+ * n_batch-sized slices, in one micro-batch: KGGML_STATUS_INVALID_ARGUMENT, with nothing evaluated, when the context's
+ * n_ubatch is below min(n_batch, tokens of the image).
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
                                                                const kggml_llama_mtmd_chunks * chunks, int32_t n_past,

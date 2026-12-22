@@ -412,9 +412,13 @@ std::string write_tiny_audio_mmproj_file() {
     return path;
 }
 
-/// The tiny vision projector; with `omni` (tiny_omni_mmproj_path()) plus the tiny audio encoder.
-std::string write_tiny_mmproj(bool omni = false) {
-    const std::string path = temp_path(omni ? "kggml-llama-tiny-omni-mmproj-" : "kggml-llama-tiny-mmproj-", ".gguf");
+/// The tiny vision projector; with `omni` (tiny_omni_mmproj_path()) plus the tiny audio encoder, with `gemma3`
+/// (tiny_gemma3_mmproj_path()) the Gemma 3 projector instead of the MLP.
+std::string write_tiny_mmproj(bool omni = false, bool gemma3 = false) {
+    const std::string path = temp_path(omni     ? "kggml-llama-tiny-omni-mmproj-"
+                                       : gemma3 ? "kggml-llama-tiny-gemma3-mmproj-"
+                                                : "kggml-llama-tiny-mmproj-",
+                                       ".gguf");
     constexpr int32_t kVEmbd = 16;
     constexpr int32_t kVFf = 32;
     constexpr int32_t kVLayers = 2;
@@ -429,7 +433,8 @@ std::string write_tiny_mmproj(bool omni = false) {
     gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
     gguf_set_val_bool(gguf, "clip.has_vision_encoder", true);
     // Mixed modalities name their projector per modality: one clip.projector_type would apply to both.
-    gguf_set_val_str(gguf, omni ? "clip.vision.projector_type" : "clip.projector_type", "mlp");
+    gguf_set_val_str(gguf, omni ? "clip.vision.projector_type" : "clip.projector_type", gemma3 ? "gemma3" : "mlp");
+    if (gemma3) gguf_set_val_u32(gguf, "clip.vision.projector.scale_factor", 1); // no pooling: one token per patch
     gguf_set_val_u32(gguf, "clip.vision.image_size", kTinyMmprojImageSize);
     gguf_set_val_u32(gguf, "clip.vision.patch_size", kPatch);
     gguf_set_val_u32(gguf, "clip.vision.embedding_length", kVEmbd);
@@ -473,10 +478,15 @@ std::string write_tiny_mmproj(bool omni = false) {
         tensor(b + "ffn_down.weight", kVFf, kVEmbd, 1, 1, 0.0f);
         tensor(b + "ffn_down.bias", kVEmbd, 1, 1, 1, 0.0f);
     }
-    tensor("mm.0.weight", kVEmbd, kTinyEmbd, 1, 1, 0.0f);
-    tensor("mm.0.bias", kTinyEmbd, 1, 1, 1, 0.0f);
-    tensor("mm.2.weight", kTinyEmbd, kTinyEmbd, 1, 1, 0.0f);
-    tensor("mm.2.bias", kTinyEmbd, 1, 1, 1, 0.0f);
+    if (gemma3) {
+        tensor("mm.input_projection.weight", kTinyEmbd, kVEmbd, 1, 1, 0.0f);
+        tensor("mm.soft_emb_norm.weight", kVEmbd, 1, 1, 1, 1.0f);
+    } else {
+        tensor("mm.0.weight", kVEmbd, kTinyEmbd, 1, 1, 0.0f);
+        tensor("mm.0.bias", kTinyEmbd, 1, 1, 1, 0.0f);
+        tensor("mm.2.weight", kTinyEmbd, kTinyEmbd, 1, 1, 0.0f);
+        tensor("mm.2.bias", kTinyEmbd, 1, 1, 1, 0.0f);
+    }
     ggml_context * audio_ctx = nullptr;
     if (omni) {
         gguf_set_val_bool(gguf, "clip.has_audio_encoder", true);
@@ -586,6 +596,11 @@ const std::string & tiny_lora_path(TinyLora variant) {
 
 const std::string & tiny_mmproj_path() {
     static const std::string path = write_tiny_mmproj();
+    return path;
+}
+
+const std::string & tiny_gemma3_mmproj_path() {
+    static const std::string path = write_tiny_mmproj(false, true);
     return path;
 }
 

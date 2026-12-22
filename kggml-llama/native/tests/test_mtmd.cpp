@@ -143,12 +143,12 @@ struct ChunksDeleter {
 using MtmdPtr = std::unique_ptr<kggml_llama_mtmd, MtmdDeleter>;
 using ChunksPtr = std::unique_ptr<kggml_llama_mtmd_chunks, ChunksDeleter>;
 
-MtmdPtr load_tiny_mmproj(kggml_llama_model * model) {
+MtmdPtr load_tiny_mmproj(kggml_llama_model * model, const std::string & path = tiny_mmproj_path()) {
     kggml_llama_mtmd_params p{};
     kggml_llama_mtmd_default_params(&p);
     p.n_threads = 2;
     kggml_llama_mtmd * mt = nullptr;
-    const kggml_status s = kggml_llama_mtmd_init(model, tiny_mmproj_path().c_str(), &p, &mt);
+    const kggml_status s = kggml_llama_mtmd_init(model, path.c_str(), &p, &mt);
     EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
     return MtmdPtr(mt);
 }
@@ -588,6 +588,43 @@ TEST(LlamaMtmd, AnAbortInsideAChunkDropsItsStoredPart) {
     EXPECT_GE(cancelled, 2);
 }
 #endif
+
+TEST(LlamaMtmd, ANonCausalImageNeedsItsTokensInOneMicroBatch) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get(), tiny_gemma3_mmproj_path());
+    ASSERT_TRUE(mt);
+    const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
+    const kggml_llama_image image = rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize);
+    const auto eval = [&](kggml_llama_context * ctx, int32_t * n_past) {
+        return kggml_llama_mtmd_eval(mt.get(), ctx, prompt_with(1).c_str(), &image, 1, 0, 0, 1, 1, n_past);
+    };
+
+    kggml_llama_context_params p = small_context_params();
+    p.n_ubatch = kTinyMmprojImageTokens - 1;
+    auto small = make_context(model.get(), p);
+    ASSERT_TRUE(small);
+    int32_t n_past = -1;
+    EXPECT_EQ(eval(small.get(), &n_past), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("microBatchSize"), std::string::npos)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(n_past, 0);
+    int32_t pos_max = 0;
+    ASSERT_EQ(kggml_llama_memory_seq_pos_max(small.get(), 0, &pos_max), KGGML_STATUS_OK);
+    EXPECT_EQ(pos_max, -1) << "the text before the image must not be decoded";
+
+    p.n_ubatch = kTinyMmprojImageTokens;
+    auto enough = make_context(model.get(), p);
+    ASSERT_TRUE(enough);
+    EXPECT_EQ(eval(enough.get(), &n_past), KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
+
+    // An image of more than n_batch tokens is decoded n_batch tokens at a time: only a slice must fit.
+    p.n_batch = kTinyMmprojImageTokens / 2;
+    p.n_ubatch = 0;
+    auto sliced = make_context(model.get(), p);
+    ASSERT_TRUE(sliced);
+    EXPECT_EQ(eval(sliced.get(), &n_past), KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
+}
 
 TEST(LlamaMtmd, AbortRequestCancelsEvaluation) {
     auto model = load_tiny_model();

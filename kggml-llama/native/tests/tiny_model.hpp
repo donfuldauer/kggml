@@ -81,6 +81,11 @@ const std::string & tiny_model_path();
 /// Path of the tiny "mlp" projector GGUF (mmproj) matching the tiny model, generated once per test process.
 const std::string & tiny_mmproj_path();
 
+/// Path of the tiny vision projector with a Gemma 3 projection (test-only, not ported), whose image tokens libmtmd
+/// decodes with non-causal attention: kTinyMmprojImageTokens per image, as tiny_mmproj_path(). Generated once per
+/// process.
+const std::string & tiny_gemma3_mmproj_path();
+
 /// The `tokenizer.chat_template` of the tiny chat model (tiny_chat_model_path()): a Jinja template that renders the
 /// BOS text, "<role> <content></s>" per message and "assistant " as the generation prompt. Exercises the renderer's
 /// BOS stripping (the vocabulary adds BOS) and "</s>" as a parsed control / end-of-generation token.

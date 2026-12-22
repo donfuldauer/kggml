@@ -14,7 +14,10 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *   [MODEL_CONTEXT_LENGTH] (`0`) uses the model's training length, which can be very large (and memory hungry)
  *   for modern models.
  * @property batchSize maximum tokens per `llama_decode()` call during prompt processing; longer prompts are split.
- * @property microBatchSize physical micro-batch size, `0` = [batchSize].
+ * @property microBatchSize physical micro-batch size, `0` (default) = [batchSize]. Some vision models (Gemma 3, most
+ *   Gemma 4 sizes) decode an image with non-causal attention, which needs its tokens in one micro-batch: with a value
+ *   below the smaller of [batchSize] and the tokens of the image (256 for Gemma 3), a prompt with an image fails with
+ *   [com.donfuldauer.kggml.core.InvalidInputException]. Leave it at `0` for them.
  * @property embeddingPooling how [LlamaEngine.embed] pools token embeddings into one vector.
  * @property embeddingContextLength context window of the embedding context created lazily by
  *   [LlamaEngine.embed]. Inputs must fit in one batch of this size.

@@ -333,6 +333,29 @@ ChunkResult eval_chunk(mtmd_context * mtmd, llama_context * lctx, const mtmd_inp
             true};
 }
 
+/// Refuses chunks llama.cpp would abort the process on: tokens decoded with non-causal attention must fit in one
+/// micro-batch per llama_decode() call (mtmd_helper_decode_image_chunk() slices a chunk by n_batch only).
+kggml_status check_micro_batch(const mtmd_context * mtmd, const llama_context * lctx,
+                               const mtmd_input_chunks * chunks) {
+    const size_t n_batch = llama_n_batch(lctx);
+    const size_t n_ubatch = llama_n_ubatch(lctx);
+    for (size_t i = 0; i < mtmd_input_chunks_size(chunks); ++i) {
+        const mtmd_input_chunk * chunk = mtmd_input_chunks_get(chunks, i);
+        if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT) continue;
+        const size_t n_tokens = mtmd_input_chunk_get_n_tokens(chunk);
+        const size_t needed = std::min(n_batch, n_tokens);
+        if (needed > n_ubatch && mtmd_decode_use_non_causal(mtmd, chunk)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("the micro-batch size (n_ubatch / microBatchSize) is " + std::to_string(n_ubatch) +
+                         ", but this projector needs at least " + std::to_string(needed) + " for a media item of " +
+                         std::to_string(n_tokens) +
+                         " tokens (non-causal attention): raise it, or leave it at 0 (= the batch size)")
+                            .c_str());
+        }
+    }
+    return KGGML_STATUS_OK;
+}
+
 /// kggml_llama_mtmd_tokenize_media() behind either entry point (the caller holds the FFI guard).
 kggml_status tokenize(kggml_llama_mtmd * mtmd, const char * prompt, const kggml_llama_media * media, int32_t n_media,
                       int32_t add_special, int32_t parse_special, kggml_llama_mtmd_chunks ** out_chunks,
@@ -609,6 +632,10 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                         ("prompt needs " + std::to_string(n_pos) + " positions from " + std::to_string(n_past) +
                          "; the context holds " + std::to_string(n_ctx))
                             .c_str());
+        }
+        if (const auto s = kggml::llama_mtmd::check_micro_batch(mtmd->ctx, lctx, chunks->chunks.get());
+            s != KGGML_STATUS_OK) {
+            return s;
         }
 
 #if defined(KGGML_LLAMA_MTMD_TEST_HOOKS)
