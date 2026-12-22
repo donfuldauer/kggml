@@ -43,6 +43,8 @@ foreach(
     "encode_to_vae_latents(const sd::Tensor<float>& x) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_ENCODE);"
     "bool decode_video = false) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);"
     "sd_lora_check.inl"
+    "kggml_lora_merge_incomplete = true;"
+    "curr_lora_state.erase(kv.first);"
     "sd_preview.hpp"
     "return SamplePreviewContext{kggml_sd_preview_callback(), nullptr, kggml_sd_preview_mode()};"
     "if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {"
@@ -157,7 +159,13 @@ endforeach()
 
 # #411: the patched lora.hpp throws instead of asserting on a delta of the wrong size, and pmid.hpp is copied next to it.
 file(READ "${KGGML_SD_WORK_DIR}/ok/lora.hpp" _patched_lora)
-foreach(_needle "sd_lora.hpp" "throw kggml::diffusion::LoraMismatch(")
+foreach(
+    _needle
+    "sd_lora.hpp"
+    "throw kggml::diffusion::LoraMismatch("
+    "return ggml_cast(ctx, a, GGML_TYPE_F32);"
+    "(a graph compute failed)"
+)
     string(FIND "${_patched_lora}" "${_needle}" _position)
     if(_position EQUAL -1)
         message(FATAL_ERROR "the patched lora.hpp lacks `${_needle}`")

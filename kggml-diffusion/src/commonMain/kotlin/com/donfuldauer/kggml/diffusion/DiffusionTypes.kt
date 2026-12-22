@@ -123,6 +123,7 @@ public enum class DiffusionLoraApplyMode(internal val nativeValue: Int) {
      * set costs nothing. Memory-mapped weights ([com.donfuldauer.kggml.core.BackendConfig.useMmap]) that a LoRA
      * patches become private copies, so resident memory grows by the size of the patched weights. On quantized weights
      * every change re-quantizes them, and the rounding accumulates over changes: prefer [RUNTIME] (or [AUTO]) there.
+     * A weight type the backend cannot quantize to fails with a [com.donfuldauer.kggml.core.InvalidInputException].
      * Experimental: new in 0.6.0.
      */
     @ExperimentalKggmlApi

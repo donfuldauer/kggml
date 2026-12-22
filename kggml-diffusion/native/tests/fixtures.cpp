@@ -112,7 +112,7 @@ void tiny_lora_up_down(std::vector<float> & up, std::vector<float> & down) {
     down = lora_values(16 * 4, kDownSeed);
 }
 
-std::string write_tiny_lora(TinyLora variant) {
+std::string write_tiny_lora(TinyLora variant, int64_t in) {
     const std::string path = temp_path("kggml-diffusion-lora-", ".gguf");
     ggml_init_params ip{};
     ip.mem_size = ggml_tensor_overhead() * 8 + 4096 * sizeof(float);
@@ -129,7 +129,7 @@ std::string write_tiny_lora(TinyLora variant) {
     const int64_t down_rank = variant == TinyLora::WrongRank ? 3 : 4;
     if (variant != TinyLora::NoTensors) {
         add_tensor(ctx, gguf, stem + ".lora_up.weight", 4, out, lora_values(4 * out, kUpSeed));
-        add_tensor(ctx, gguf, stem + ".lora_down.weight", 16, down_rank, lora_values(16 * down_rank, kDownSeed));
+        add_tensor(ctx, gguf, stem + ".lora_down.weight", in, down_rank, lora_values(in * down_rank, kDownSeed));
         add_tensor(ctx, gguf, stem + ".alpha", 1, 0, {4.0f});
     }
     const bool ok = gguf_write_to_file(gguf, path.c_str(), false);

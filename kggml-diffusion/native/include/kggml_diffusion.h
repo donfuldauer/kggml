@@ -164,7 +164,8 @@ typedef struct kggml_diffusion_context_params {
  * Merges the LoRAs into the model's weights before sampling: no extra cost per step, but a generation whose LoRA set
  * or weights differ from the previous one first subtracts the old and adds the new deltas (one pass over every
  * patched weight per changed LoRA). With mmap the patched pages become private copies (extra resident memory), and
- * quantized weights are re-quantized each time (a loss of precision that accumulates across changes).
+ * quantized weights are re-quantized each time (a loss of precision that accumulates across changes); a weight type the
+ * backend cannot quantize to is KGGML_STATUS_INVALID_ARGUMENT.
  */
 #define KGGML_DIFFUSION_LORA_APPLY_MERGE   1
 /**

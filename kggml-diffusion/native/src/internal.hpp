@@ -61,7 +61,8 @@ struct kggml_diffusion_context {
 
     /// Non-empty once a generation detected that the GPU backend computed on unallocated (nil) buffers (#239): the
     /// backend state is no longer trustworthy, so every later generation on this context fails with this reason
-    /// instead of running. Only touched by generations, which callers serialize per context.
+    /// instead of running. Also set when a buffer allocation (#276) or a LoRA merge failed part-way. Only touched by
+    /// generations, which callers serialize per context.
     std::string failed_reason;
     /// Identities (path, size, modification time) of the LoRA files already checked against this context's model
     /// (#411): each file is loaded for the check once, not on every generation. Only touched by generations.

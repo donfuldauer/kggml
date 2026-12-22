@@ -4,6 +4,9 @@
 // loader, name conversion and delta graph with generated tiny LoRA files.
 #include "fixtures.hpp"
 
+#include "ggml.h"
+
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -51,6 +54,34 @@ std::vector<float> merged(const char * path, float multiplier) {
     EXPECT_EQ(kggml_diffusion_test_merge_lora(path, multiplier, out.data(), out.size()), KGGML_STATUS_OK)
         << kggml_diffusion_last_error();
     return out;
+}
+
+ContextPtr merge_model(ggml_type type = GGML_TYPE_F32) {
+    kggml_diffusion_context * c = nullptr;
+    EXPECT_EQ(kggml_diffusion_test_context_create_merge_model(type, &c), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+    return ContextPtr(c);
+}
+
+std::vector<float> weight_of(const ContextPtr & c) {
+    std::vector<float> out(KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS);
+    EXPECT_EQ(kggml_diffusion_test_merge_model_weight(c.get(), out.data(), out.size()), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+    return out;
+}
+
+kggml_status generate_merged(const ContextPtr & c, const std::vector<kggml_diffusion_lora> & loras,
+                             const char * remove_file = nullptr, bool fail_compute = false) {
+    return kggml_diffusion_test_generate_with_loras(c.get(), loras.data(), static_cast<uint32_t>(loras.size()),
+                                                    remove_file, fail_compute ? 1 : 0);
+}
+
+float max_difference(const std::vector<float> & a, const std::vector<float> & b) {
+    float max = 0.0f;
+    for (size_t i = 0; i < a.size(); ++i) {
+        max = std::max(max, std::fabs(a[i] - b[i]));
+    }
+    return max;
 }
 
 } // namespace
@@ -189,4 +220,70 @@ TEST(DiffusionLora, NonZeroWeightAddsTheScaledDelta) {
         }
         EXPECT_NE(std::memcmp(base.data(), patched.data(), base.size() * sizeof(float)), 0);
     }
+}
+
+TEST(DiffusionLoraMerge, LoraThatFailsToLoadKeepsTrackOfTheOnesAlreadyMerged) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    // stable-diffusion.cpp merges in hash order, so several names cover "A first" as well as "B first".
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const std::string b = write_tiny_lora(TinyLora::Valid, 256);
+        const ContextPtr c = merge_model();
+        const std::vector<float> base = weight_of(c);
+        EXPECT_EQ(generate_merged(c, {{a.c_str(), 1.0f}, {b.c_str(), 1.0f}}, b.c_str()), KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_NE(std::string(kggml_diffusion_last_error()).find(b), std::string::npos) << kggml_diffusion_last_error();
+
+        ASSERT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+        EXPECT_LT(max_difference(weight_of(c), base), 1e-5f) << "a LoRA stayed merged";
+    }
+}
+
+TEST(DiffusionLoraMerge, FailedMergeComputeFailsTheGenerationAndRetiresTheContext) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model();
+    EXPECT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}, nullptr, true), KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_NE(std::string(kggml_diffusion_last_error()).find(a), std::string::npos) << kggml_diffusion_last_error();
+
+    // The weights may hold part of the LoRA: no later generation may use them.
+    EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_NE(std::string(kggml_diffusion_last_error()).find("can no longer generate"), std::string::npos)
+        << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionLoraMerge, UnchangedLorasAreNotMergedAgain) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model();
+    const std::vector<float> base = weight_of(c);
+    ASSERT_EQ(generate_merged(c, {{a.c_str(), 0.5f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    const std::vector<float> with_a = weight_of(c);
+    EXPECT_GT(max_difference(with_a, base), 1e-3f);
+
+    // Every graph compute fails, so this passes only when nothing is merged.
+    EXPECT_EQ(generate_merged(c, {{a.c_str(), 0.5f}}, nullptr, true), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    EXPECT_EQ(weight_of(c), with_a);
+
+    ASSERT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    EXPECT_LT(max_difference(weight_of(c), base), 1e-5f);
+}
+
+TEST(DiffusionLoraMerge, QuantizedWeightsAreRequantizedInsteadOfAborting) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr f32 = merge_model();
+    ASSERT_EQ(generate_merged(f32, {{a.c_str(), 1.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    const std::vector<float> expected = weight_of(f32);
+    for (const auto & [type, tolerance] : {std::pair{GGML_TYPE_Q8_0, 0.02f}, std::pair{GGML_TYPE_Q4_0, 0.3f}}) {
+        const ContextPtr c = merge_model(type);
+        ASSERT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+        EXPECT_LT(max_difference(weight_of(c), expected), tolerance) << ggml_type_name(type);
+    }
+}
+
+TEST(DiffusionLoraMerge, WeightTypeTheBackendCannotWriteFailsTypedBeforeMerging) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model(GGML_TYPE_IQ3_XXS); // the CPU backend cannot quantize to it at run time
+    const std::vector<float> base = weight_of(c);
+    EXPECT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_diffusion_last_error()).find("RUNTIME"), std::string::npos)
+        << kggml_diffusion_last_error();
+    EXPECT_EQ(weight_of(c), base);
+    EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
 }
