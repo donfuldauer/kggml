@@ -409,9 +409,9 @@ public expect fun modelIoDispatcher(): CoroutineDispatcher
 /**
  * One [Mutex] per download destination, shared by every [ModelDownloader] in the process, so two downloads of the
  * same file never append to the same partial file. An entry lives while a download of its destination is running or
- * waiting.
+ * waiting. The metadata sidecars of a [ModelCache], written through a partial file too, are locked the same way.
  */
-private object DestinationLocks {
+internal object DestinationLocks {
     private class Holder(val mutex: Mutex, var users: Int)
 
     private val lock = PlatformLock()
@@ -425,4 +425,10 @@ private object DestinationLocks {
             lock.withLock { if (--holder.users == 0) holders.remove(destination) }
         }
     }
+
+    /**
+     * Runs the short, non-suspending [block] unless [destination] is being written (or waits to be); returns its
+     * result, or `null` when it did not run. No writer of any destination starts while it runs.
+     */
+    fun <T> ifIdle(destination: String, block: () -> T): T? = lock.withLock { if (destination in holders) null else block() }
 }

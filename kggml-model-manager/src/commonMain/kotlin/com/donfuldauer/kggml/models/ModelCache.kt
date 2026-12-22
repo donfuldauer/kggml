@@ -169,15 +169,20 @@ public class ModelCache(
 
     /**
      * Deletes abandoned `*.part` files (for example after the user cancels a download for good) and metadata sidecars
-     * ([METADATA_SUFFIX]) whose model file no longer exists. Returns the deleted file names.
+     * ([METADATA_SUFFIX]) whose model file no longer exists. Files of a model that a [ModelDownloader] of this process
+     * is downloading into this cache are kept. Returns the deleted file names.
      */
-    public fun clearPartialDownloads(): List<String> {
-        val names = fileSystem.list(directory)
-        val present = names.toSet()
-        return names.filter {
-            it.endsWith(DownloadRequest.PARTIAL_SUFFIX) ||
-                (it.endsWith(METADATA_SUFFIX) && it.removeSuffix(METADATA_SUFFIX) !in present)
-        }.filter { fileSystem.delete(joinPath(directory, it)) }
+    public fun clearPartialDownloads(): List<String> = fileSystem.list(directory).filter { name ->
+        val path = joinPath(directory, name)
+        when {
+            name.endsWith(DownloadRequest.PARTIAL_SUFFIX) ->
+                DestinationLocks.ifIdle(path.removeSuffix(DownloadRequest.PARTIAL_SUFFIX)) { fileSystem.delete(path) } == true
+            name.endsWith(METADATA_SUFFIX) -> {
+                val model = path.removeSuffix(METADATA_SUFFIX)
+                DestinationLocks.ifIdle(model) { !fileSystem.exists(model) && fileSystem.delete(path) } == true
+            }
+            else -> false
+        }
     }
 
     /** A use of a file at [atMillis], when its modification time was [modifiedAtTouch]. */

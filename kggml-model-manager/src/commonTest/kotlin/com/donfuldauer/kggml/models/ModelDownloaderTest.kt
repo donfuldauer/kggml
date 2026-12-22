@@ -622,4 +622,22 @@ class ModelDownloaderTest {
         val unavailable = assertFailsWith<DownloadTransportException> { downloader(retries = 0).downloadTo(request) }
         assertEquals("HTTP 503 for https://h/m.bin", unavailable.message)
     }
+
+    @Test
+    fun clearingPartialDownloadsKeepsTheFilesOfARunningDownload() = runTest {
+        val cache = ModelCache("/cache", fs)
+        val sidecar = "$dest${ModelCache.METADATA_SUFFIX}"
+        fs.files["/cache/abandoned.gguf.part"] = ByteArray(3)
+        fs.files[sidecar] = ByteArray(1)
+        val cleared = ArrayList<List<String>>()
+        downloader().download(request(sha256 = null, size = null)).collect { event ->
+            if (event is DownloadEvent.Progress && event.downloadedBytes in 300..310) cleared += cache.clearPartialDownloads()
+        }
+        assertEquals(listOf("abandoned.gguf.part"), cleared.flatten())
+        assertContentEquals(content, fs.files[dest])
+        assertTrue(fs.exists(sidecar))
+        // Nothing runs any more: a leftover partial file of the same model is abandoned.
+        fs.files[part] = ByteArray(3)
+        assertEquals(listOf("model.gguf.part"), cache.clearPartialDownloads())
+    }
 }
