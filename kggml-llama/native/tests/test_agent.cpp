@@ -232,6 +232,65 @@ TEST(LlamaAgentAddon, TheModelsOwnTemplateHasTheBudgetOfAnOverride) {
     const TemplatesPtr own_templates(t);
 }
 
+TEST(LlamaAgentAddon, AConversationThatRendersAlsoStartsASession) {
+    // llama.cpp renders the conversation three times for a session: each rendering has the budget of one
+    // kggml_llama_chat_template_apply(). One rendering of this template builds about 30 MB of strings, almost half of
+    // the byte limit (only for this conversation, so the analysis at init passes).
+    auto model = load_tiny_model();
+    ASSERT_NE(model, nullptr);
+    const std::string source = "{% if messages[0].content == 'go' %}{% set big = '" + std::string(1000, 'x') +
+                               "' * 30000 %}{% endif %}" + std::string(kTinyChatTemplate);
+    kggml_llama_chat_template * plain = nullptr;
+    ASSERT_EQ(kggml_llama_chat_template_init(model.get(), source.data(), source.size(), KGGML_LLAMA_CHAT_TEMPLATE_AUTO,
+                                             &plain),
+              KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    const std::unique_ptr<kggml_llama_chat_template, decltype(&kggml_llama_chat_template_free)> template_owner(
+        plain, &kggml_llama_chat_template_free);
+    kggml_llama_agent_templates * raw = nullptr;
+    ASSERT_EQ(kggml_llama_agent_templates_init(model.get(), source.data(), source.size(), &raw), KGGML_STATUS_OK)
+        << kggml_llama_agent_last_error();
+    const TemplatesPtr t(raw);
+    const std::string user = "go";
+    const std::string assistant = "ok";
+    std::vector<kggml_llama_chat_message> messages = {message(KGGML_LLAMA_CHAT_ROLE_USER, user),
+                                                      message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, assistant)};
+    for (const int32_t generation : {KGGML_LLAMA_CHAT_GENERATION_CONTINUE, KGGML_LLAMA_CHAT_GENERATION_PROMPT}) {
+        if (generation == KGGML_LLAMA_CHAT_GENERATION_PROMPT) messages.pop_back(); // ends with the user
+        size_t length = 0;
+        ASSERT_EQ(kggml_llama_chat_template_apply(plain, messages.data(), static_cast<int32_t>(messages.size()),
+                                                  generation, -1, nullptr, 0, &length),
+                  KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        EXPECT_NE(start(t.get(), messages, generation), nullptr) << "generation " << generation;
+    }
+}
+
+TEST(LlamaAgentAddon, ASessionOfARunawayTemplateExceedsItsBudget) {
+    auto model = load_tiny_model();
+    ASSERT_NE(model, nullptr);
+    // Runs away only for a real conversation, so the analysis at init passes.
+    const std::string source =
+        "{% if messages[0].content == 'go' %}{% for i in range(9000) %}{% for j in range(9000) %}{% endfor %}"
+        "{% endfor %}{% endif %}" +
+        std::string(kTinyChatTemplate);
+    kggml_llama_agent_templates * raw = nullptr;
+    ASSERT_EQ(kggml_llama_agent_templates_init(model.get(), source.data(), source.size(), &raw), KGGML_STATUS_OK)
+        << kggml_llama_agent_last_error();
+    const TemplatesPtr t(raw);
+    const std::string go = "go";
+    const kggml_llama_chat_message m = message(KGGML_LLAMA_CHAT_ROLE_USER, go);
+    kggml_llama_agent_session * s = nullptr;
+    size_t length = 0;
+    EXPECT_EQ(kggml_llama_agent_session_init(t.get(), &m, 1, KGGML_LLAMA_CHAT_GENERATION_PROMPT, -1, nullptr, 0,
+                                             nullptr, 0, &s, &length),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(std::string(kggml_llama_agent_last_error()).rfind("the chat template exceeded its execution budget", 0),
+              0u)
+        << kggml_llama_agent_last_error();
+    EXPECT_EQ(s, nullptr);
+}
+
 TEST(LlamaAgentAddon, ABrokenTemplateIsAnInvalidArgument) {
     auto model = load_tiny_model();
     const std::string broken = "{% for m in messages %}{{ m.content ";
