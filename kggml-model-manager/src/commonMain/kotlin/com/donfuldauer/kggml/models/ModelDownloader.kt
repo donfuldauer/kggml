@@ -343,7 +343,7 @@ public class ModelDownloader(
                 return ChunkOutcome(0, total, finished = false, restarted = true)
             }
             status == 408 || status == 429 || status in 500..599 ->
-                throw DownloadTransportException("HTTP $status for ${request.url}")
+                throw DownloadTransportException("HTTP $status for ${UrlPolicy.redact(request.url)}")
             else -> throw DownloadHttpException(status, request.url)
         }
     }

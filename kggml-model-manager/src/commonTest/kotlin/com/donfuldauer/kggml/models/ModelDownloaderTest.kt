@@ -610,4 +610,16 @@ class ModelDownloaderTest {
         assertEquals(256L, completed.sizeBytes)
         assertEquals(3, server.requests.size)
     }
+
+    @Test
+    fun errorMessagesDoNotContainUrlCredentials() = runTest {
+        val request = DownloadRequest("https://user:pw@h/m.bin?X-Amz-Signature=SECRET", dest)
+        server.script += FakeHttpServer.Behavior.Status(403)
+        val denied = assertFailsWith<DownloadHttpException> { downloader().downloadTo(request) }
+        assertEquals("HTTP 403 for https://h/m.bin", denied.message)
+        assertEquals(request.url, denied.url)
+        server.script += FakeHttpServer.Behavior.Status(503)
+        val unavailable = assertFailsWith<DownloadTransportException> { downloader(retries = 0).downloadTo(request) }
+        assertEquals("HTTP 503 for https://h/m.bin", unavailable.message)
+    }
 }
