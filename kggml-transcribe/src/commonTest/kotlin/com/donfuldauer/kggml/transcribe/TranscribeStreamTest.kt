@@ -234,6 +234,22 @@ class TranscribeStreamTest {
     }
 
     @Test
+    fun aFewSamplesLeftAfterASplitTurnDoNotFailAModelThatDoesNotStream() = runTest {
+        val bridge = FakeTranscribeBridge(streaming = false, minRunSamples = 160)
+        val engine = openTestEngine(bridge)
+        // The first turn is split after 33 frames of 30 ms; five samples of speech are left when the audio ends.
+        val split = 33 * 480
+        val events = engine.transcribeStream(
+            chunks(FakeTranscribeBridge.tone(1.0).copyOf(split + 5), split + 5),
+            options = SpeechStreamOptions(vad = SpeechVadConfig(maxTurnMs = 1_000)),
+        ).toList()
+        assertEquals(TranscriptionEvent.Completed(2, 990), events.last(), events.toString())
+        assertEquals(2, bridge.runs.items.size)
+        assertEquals(990L, committed(events).last().endMs, "the padding is not part of the segment")
+        engine.close()
+    }
+
+    @Test
     fun nonFiniteSamplesAreAnInputErrorWithTheVadToo() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)

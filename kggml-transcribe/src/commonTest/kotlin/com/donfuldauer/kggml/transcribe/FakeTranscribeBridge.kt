@@ -73,6 +73,8 @@ internal class FakeTranscribeBridge(
     var chunkSizesMs: List<Int> = emptyList(),
     /** The model family (`kggml_transcribe_model_family`). */
     val family: String = "moonshine_streaming",
+    /** Fewest samples a non-empty one-shot run accepts (the parakeet family: one 10 ms mel hop, 160). */
+    val minRunSamples: Int = 0,
 ) : NativeTranscribeBridge {
     private class Stream(var language: String?, var fed: Long = 0L, var committedWords: Int = 0, var words: Int = 0)
 
@@ -163,6 +165,10 @@ internal class FakeTranscribeBridge(
         if (aborted(context)) return TranscribeStatus.CANCELLED
         if (count < 0 || (0 until count).any { !samples[it].isFinite() }) { // empty input is a valid run, as natively
             lastErrorText = "invalid samples"
+            return TranscribeStatus.INVALID_ARGUMENT
+        }
+        if (count in 1 until minRunSamples) {
+            lastErrorText = "audio too short"
             return TranscribeStatus.INVALID_ARGUMENT
         }
         return gate.run({ abortRequested(context) }) {

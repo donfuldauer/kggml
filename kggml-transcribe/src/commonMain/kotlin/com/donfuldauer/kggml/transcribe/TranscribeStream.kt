@@ -211,6 +211,7 @@ internal class TranscribeStream(
             preRollMs = vad.preRollMs,
             // Never a turn longer than one decode can take.
             maxTurnMs = msOf(minOf(vad.maxTurnMs * SAMPLES_PER_MS, maxDecodeSamples)).toInt(),
+            minTurnSamples = MIN_RUN_SAMPLES,
         ),
         onTurn = turns::addLast,
     )
@@ -244,9 +245,9 @@ internal class TranscribeStream(
         fedInTurn = copied
     }
 
-    /** A model that does not stream: one `kggml_transcribe_run` per turn. */
+    /** A model that does not stream: one `kggml_transcribe_run` per turn (zero-padded to [MIN_RUN_SAMPLES]). */
     private suspend fun runTurn(turn: SpeechTurn) {
-        val status = engine.abortable(bridge) { bridge.run(engine.context, turn.samples, turn.audioSamples, language) }
+        val status = engine.abortable(bridge) { bridge.run(engine.context, turn.samples, turn.samples.size, language) }
         engine.throwOnFailure(bridge, status, "kggml_transcribe_run")
         val result = bridge.result(engine.context)
         bridge.check(result.status, "kggml_transcribe_text", engine.activeBackend)
@@ -331,6 +332,12 @@ internal class TranscribeStream(
     internal companion object {
         /** Smallest feed: 100 ms of 16 kHz audio (each feed costs a roughly fixed amount of work). */
         const val FEED_SAMPLES = 1_600
+
+        /**
+         * Shortest one-shot run of a turn, 100 ms: the parakeet front end rejects less than one 10 ms mel hop, which is
+         * what a turn split at its maximum length can leave when the audio ends.
+         */
+        const val MIN_RUN_SAMPLES = 1_600
 
         /** `min_decode_interval_ms` for the family's own cadence (no partial hypotheses requested). */
         const val DEFAULT_DECODE_INTERVAL = -1
