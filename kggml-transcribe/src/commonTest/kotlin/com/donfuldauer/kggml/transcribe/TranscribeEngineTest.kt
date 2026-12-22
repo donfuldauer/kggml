@@ -167,6 +167,18 @@ class TranscribeEngineTest {
     }
 
     @Test
+    fun aClipShorterThanTheShortestRunIsZeroPadded() = runTest {
+        val bridge = FakeTranscribeBridge(family = "parakeet", minRunSamples = 160, runText = { "" })
+        val engine = openTestEngine(bridge)
+        assertEquals("", engine.transcribe(FloatArray(100) { 0.01f }).text)
+        assertEquals(6L, engine.transcribe(FloatArray(100) { 0.01f }).audioDurationMs, "the clip's own duration")
+        assertEquals("", engine.transcribe(FloatArray(400) { 0.01f }, sampleRate = 48_000, channels = 2).text)
+        assertEquals("", engine.transcribe(FloatArray(1_601)).text)
+        assertEquals(listOf(1_600, 1_600, 1_600, 1_601), bridge.runs.items.map { it.first })
+        engine.close()
+    }
+
+    @Test
     fun audioLongerThanOneDecodeIsRejectedBeforeItIsConverted() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)

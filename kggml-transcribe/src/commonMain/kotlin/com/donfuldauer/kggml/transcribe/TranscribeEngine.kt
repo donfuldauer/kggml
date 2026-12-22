@@ -432,7 +432,7 @@ public class TranscribeEngine internal constructor(
     private suspend fun runOffline(samples: FloatArray, sampleRate: Int, channels: Int, language: String?): SpeechResult {
         val bridge = bridges.get()
         val frames = samples.size / channels
-        val (pcm, count) = toModelAudio(bridge, samples, frames, channels, sampleRate)
+        val (pcm, count) = padded(toModelAudio(bridge, samples, frames, channels, sampleRate))
         val durationMs = frames * MS_PER_SECOND / sampleRate
         val status = abortable(bridge) { bridge.run(handle, pcm, count, language) }
         throwOnFailure(bridge, status, "kggml_transcribe_run")
@@ -455,6 +455,13 @@ public class TranscribeEngine internal constructor(
             language = detected.ifEmpty { language ?: supportedLanguages.singleOrNull() },
             audioDurationMs = durationMs,
         )
+    }
+
+    /** [audio] (buffer, sample count) zero-padded to [TranscribeStream.MIN_RUN_SAMPLES] unless it is empty. */
+    private fun padded(audio: Pair<FloatArray, Int>): Pair<FloatArray, Int> {
+        val (pcm, count) = audio
+        if (count == 0 || count >= TranscribeStream.MIN_RUN_SAMPLES) return audio
+        return pcm.copyInto(FloatArray(TranscribeStream.MIN_RUN_SAMPLES), 0, 0, count) to TranscribeStream.MIN_RUN_SAMPLES
     }
 
     /**

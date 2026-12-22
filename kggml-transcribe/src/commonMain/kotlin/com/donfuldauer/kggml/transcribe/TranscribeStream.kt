@@ -336,8 +336,8 @@ internal class TranscribeStream(
         const val FEED_SAMPLES = 1_600
 
         /**
-         * Shortest one-shot run of a turn, 100 ms: the parakeet front end rejects less than one 10 ms mel hop, which is
-         * what a turn split at its maximum length can leave when the audio ends.
+         * Shortest one-shot run, 100 ms (shorter audio is zero-padded): the parakeet front end rejects less than one 10 ms mel hop, which a
+         * short clip has and a turn split at its maximum length can leave when the audio ends.
          */
         const val MIN_RUN_SAMPLES = 1_600
 
