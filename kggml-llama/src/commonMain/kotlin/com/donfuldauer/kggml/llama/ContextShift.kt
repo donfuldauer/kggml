@@ -84,8 +84,8 @@ internal fun ContextShift.keepFor(promptLength: Int, bos: Int): Int =
  * A chat conversation split for turn-aligned shifting (#290): the leading SYSTEM messages, the [exchanges] that may be
  * discarded (each a USER message plus the non-USER messages up to the next USER message; non-USER messages before the
  * first USER message form an exchange of their own), and the [current] turn, which is never discarded: the last USER
- * message and an ASSISTANT message after it that the chat continues (#407), or only that ASSISTANT message when the
- * conversation has no USER message.
+ * message and everything after it (the tool calls and TOOL results of an agent loop, an ASSISTANT message the chat
+ * continues, #407). Without a USER message it is the last message, with the tool call and results it follows from.
  */
 internal class ChatConversation(
     val system: List<ChatMessage>,
@@ -100,18 +100,13 @@ internal class ChatConversation(
 
     companion object {
         /**
-         * Splits [messages] (valid for [LlamaEngine.chat]: non-empty, SYSTEM first, a USER message last or an ASSISTANT
-         * message to continue).
+         * Splits [messages] (valid for [LlamaEngine.chat]: non-empty, SYSTEM first, a USER or TOOL message last or an
+         * ASSISTANT message to continue).
          */
         fun of(messages: List<ChatMessage>): ChatConversation {
             val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
-            val continued = messages.last().role == ChatRole.ASSISTANT
             val lastUser = messages.indexOfLast { it.role == ChatRole.USER }
-            val currentStart = when {
-                !continued -> messages.size - 1
-                lastUser == messages.size - 2 -> lastUser
-                else -> messages.size - 1
-            }
+            val currentStart = if (lastUser >= 0) lastUser else lastWithToolCall(messages, firstOther)
             val body = messages.subList(firstOther, currentStart)
             val exchanges = mutableListOf<MutableList<ChatMessage>>()
             for (message in body) {
@@ -119,6 +114,13 @@ internal class ChatConversation(
                 exchanges.last() += message
             }
             return ChatConversation(messages.subList(0, firstOther), exchanges, messages.subList(currentStart, messages.size))
+        }
+
+        /** The index of the last message, or of the tool call (from [first] on) whose results end or precede it. */
+        private fun lastWithToolCall(messages: List<ChatMessage>, first: Int): Int {
+            var start = messages.size - 1
+            while (start > first && (messages[start].role == ChatRole.TOOL || messages[start - 1].role == ChatRole.TOOL)) start--
+            return start
         }
     }
 }
@@ -141,7 +143,7 @@ internal class ChatHistoryTrimmer(
      * them. A binary search over the number dropped (shorter conversations need fewer positions), so a long history
      * costs `O(log n)` renderings.
      *
-     * @throws InvalidInputException when the system messages and the current USER message alone do not fit.
+     * @throws InvalidInputException when the system messages and the current turn alone do not fit.
      */
     fun fit(conversation: ChatConversation, contextLength: Int, fraction: Float, systemLength: Int): Fitted {
         if (measure(conversation.withoutFirst(0)) < contextLength) return Fitted(conversation.withoutFirst(0), emptyList())
@@ -149,7 +151,8 @@ internal class ChatHistoryTrimmer(
         val minimal = measure(conversation.withoutFirst(all))
         if (minimal >= contextLength) {
             throw InvalidInputException(
-                "system messages and the last user message need $minimal tokens; the context fits $contextLength",
+                "system messages and the last user message (with any replies after it) need $minimal tokens; " +
+                    "the context fits $contextLength",
             )
         }
         val target = contextLength - maxOf(1, ceil(fraction.toDouble() * (contextLength - systemLength)).toInt())

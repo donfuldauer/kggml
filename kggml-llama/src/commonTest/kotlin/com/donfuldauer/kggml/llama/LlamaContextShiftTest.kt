@@ -337,6 +337,11 @@ class LlamaContextShiftTest {
     private val exchange1 = listOf(ChatMessage.user("a".repeat(31)), ChatMessage.assistant("b"))
     private val exchange2 = listOf(ChatMessage.user("c"), ChatMessage.assistant("d"))
     private val current = ChatMessage.user("e")
+    private val toolTurn = listOf(
+        ChatMessage.user("c"),
+        ChatMessage.assistant("", toolCalls = listOf(ToolCall("c1", "current_time", "{}"))),
+        ChatMessage.tool("c1", "r".repeat(20)),
+    )
     private val conversation = listOf(system) + exchange1 + exchange2 + current
 
     private fun chatOptions(fraction: Float = 0.5f) = ChatOptions(contextShift = ContextShift(discardFraction = fraction))
@@ -532,6 +537,38 @@ class LlamaContextShiftTest {
     }
 
     @Test
+    fun aSingleAssistantMessageIsContinued() = runTest {
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 64)
+        openTestEngine(bridge).use { engine ->
+            val events = engine.chat(listOf(ChatMessage.assistant("Once upon")), greedy, chatOptions()).events()
+            assertEquals(StopReason.END_OF_GENERATION, events.completed().stopReason)
+        }
+    }
+
+    @Test
+    fun trimmingKeepsTheRequestAndTheToolCallAToolResultAnswers() = runTest {
+        val history = listOf(system, ChatMessage.user("a".repeat(31)), ChatMessage.assistant("b")) + toolTurn
+        val toolRoles = listOf(
+            LlamaChatAbi.ROLE_SYSTEM,
+            LlamaChatAbi.ROLE_USER,
+            LlamaChatAbi.ROLE_ASSISTANT,
+            LlamaAgentBridge.ROLE_TOOL,
+        )
+        val prefill = ChatMessage.assistant("It")
+        for ((messages, roles) in listOf(history to toolRoles, history + prefill to toolRoles + LlamaChatAbi.ROLE_ASSISTANT)) {
+            val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 170)
+            val agent = FakeAgentBridge(bridge)
+            bridge.agentBridge = agent
+            openTestEngine(bridge).use { engine ->
+                val options = ChatOptions(tools = listOf(ChatTool("current_time", "t")), contextShift = ContextShift.DEFAULT)
+                assertTrue(engine.chatReply(messages, greedy, options).message.content.endsWith("ok"))
+                assertEquals(roles, agent.sessions.items.last().roles)
+                assertEquals(2, engine.chatDroppedMessages, "only the first exchange is dropped")
+            }
+        }
+    }
+
+    @Test
     fun visionChatIsTrimmedButNotShiftedWhileGenerating() = runTest {
         val image = LlamaImage.Encoded(FakeLlamaBridge.IMAGE_MAGIC + byteArrayOf(1))
         val bridge = shiftingBridge(count = 100, contextSize = 64)
@@ -561,6 +598,26 @@ class LlamaContextShiftTest {
         assertEquals(listOf(system) + exchange2 + current, split.withoutFirst(2))
         assertEquals(listOf(leadingReply) + exchange1, split.firstExchanges(2))
         assertTrue(ChatConversation.of(listOf(current)).exchanges.isEmpty())
+    }
+
+    @Test
+    fun theCurrentTurnStartsAtTheLastUserMessage() {
+        val prefill = ChatMessage.assistant("It")
+        for (turn in listOf(toolTurn, toolTurn + prefill, listOf(current, prefill), listOf(current, prefill, prefill))) {
+            val split = ChatConversation.of(listOf(system) + exchange1 + turn)
+            assertEquals(listOf(exchange1), split.exchanges)
+            assertEquals(turn, split.current)
+        }
+        // Without a USER message: the last message, with the tool call its results answer.
+        val reply = ChatMessage.assistant("hello")
+        val calls = toolTurn.drop(1)
+        for (turn in listOf(listOf(prefill), calls, calls + prefill)) {
+            assertEquals(turn, ChatConversation.of(turn).current)
+            assertTrue(ChatConversation.of(turn).exchanges.isEmpty())
+            val split = ChatConversation.of(listOf(system, reply) + turn)
+            assertEquals(listOf(listOf(reply)), split.exchanges)
+            assertEquals(turn, split.current)
+        }
     }
 
     @Test
