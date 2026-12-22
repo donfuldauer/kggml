@@ -653,15 +653,19 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
             // callback, so a long clip stops at the next window boundary.
             if (kggml_llama_abort_requested(context) != 0) {
                 *out_n_past = pos;
+                kggml_llama_addon_context_end_decode(context, 0, i > 0 ? 1 : 0);
                 return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
             }
             const bool last = i + 1 == n_chunks;
             // Drops the part of a failed chunk that was stored before the failure (some of its n_batch slices), so
             // *out_n_past describes the cache: earlier chunks and what the sequence held before this call stay.
-            // Memories without partial removal (recurrent models) keep it.
+            // Memories without partial removal (recurrent models) keep it. An earlier chunk, or a stored part of this
+            // one, means that a llama_decode() ran and applied a pending context shift.
             const auto drop_partial_chunk = [&]() noexcept {
                 *out_n_past = pos;
                 try {
+                    const bool decoded = i > 0 || llama_memory_seq_pos_max(memory, seq_id) > stored_before;
+                    kggml_llama_addon_context_end_decode(context, 0, decoded ? 1 : 0);
                     static_cast<void>(llama_memory_seq_rm(memory, seq_id, std::max(pos, stored_before + 1), -1));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
                 }

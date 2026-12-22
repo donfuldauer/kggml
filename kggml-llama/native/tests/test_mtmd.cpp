@@ -626,6 +626,80 @@ TEST(LlamaMtmd, ANonCausalImageNeedsItsTokensInOneMicroBatch) {
     EXPECT_EQ(eval(sliced.get(), &n_past), KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
 }
 
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+TEST(LlamaMtmd, ACancelledEvaluationThatDecodedAppliesThePendingShift) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
+    const kggml_llama_image image = rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize);
+    kggml_llama_mtmd_chunks * raw = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &image, 1, 0, 1, &raw), KGGML_STATUS_OK);
+    const ChunksPtr chunks(raw);
+    auto ctx = make_context(model.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    const auto prompt = letter_prompt(12);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 12, 0, 0, 1), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 4, 4), KGGML_STATUS_OK) << kggml_llama_last_error();
+    size_t size = 0;
+    ASSERT_EQ(kggml_llama_state_size(ctx.get(), 0, &size), KGGML_STATUS_OK);
+    std::vector<uint8_t> state(size * 4);
+    size_t written = 0;
+
+    // Cancelled before anything was decoded: the shift is still pending.
+    kggml_llama_request_abort(ctx.get());
+    int32_t n_past = -1;
+    ASSERT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 8, 0, 1, &n_past),
+              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(n_past, 8);
+    kggml_llama_clear_abort(ctx.get());
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), 0, state.data(), state.size(), &written),
+              KGGML_STATUS_INVALID_ARGUMENT);
+
+    // Cancelled after the first chunk, whose decode applied it.
+    kggml_llama_mtmd_test_abort_after_chunks(1);
+    ASSERT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 8, 0, 1, &n_past),
+              KGGML_STATUS_CANCELLED);
+    ASSERT_GT(n_past, 8);
+    kggml_llama_clear_abort(ctx.get());
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), 0, state.data(), state.size(), &written), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+}
+
+TEST(LlamaMtmd, AnAbortInsideTheFirstChunkAppliesThePendingShift) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    kggml_llama_mtmd_chunks * raw = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), std::string(60, 'q').c_str(), nullptr, 0, 1, 1, &raw),
+              KGGML_STATUS_OK); // four n_batch slices
+    const ChunksPtr chunks(raw);
+    const auto prompt = letter_prompt(12);
+    int32_t applied = 0;
+    for (int32_t polls = 1; polls < 10000; ++polls) {
+        auto ctx = make_context(model.get(), small_context_params());
+        ASSERT_TRUE(ctx);
+        ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 12, 0, 0, 1), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 4, 4), KGGML_STATUS_OK) << kggml_llama_last_error();
+        ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), polls), KGGML_STATUS_OK);
+        int32_t n_past = -1;
+        const kggml_status s = kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 8, 0, 1, &n_past);
+        if (s == KGGML_STATUS_OK) break;
+        ASSERT_EQ(s, KGGML_STATUS_CANCELLED) << kggml_llama_mtmd_last_error();
+        ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), -1), KGGML_STATUS_OK);
+        kggml_llama_clear_abort(ctx.get());
+        size_t size = 0;
+        ASSERT_EQ(kggml_llama_state_size(ctx.get(), 0, &size), KGGML_STATUS_OK);
+        std::vector<uint8_t> state(size);
+        size_t written = 0;
+        if (kggml_llama_state_save(ctx.get(), 0, state.data(), state.size(), &written) == KGGML_STATUS_OK) ++applied;
+    }
+    EXPECT_GE(applied, 1) << "an abort after the first slice comes after the shift was applied";
+}
+#endif
+
 TEST(LlamaMtmd, AbortRequestCancelsEvaluation) {
     auto model = load_tiny_model();
     ASSERT_TRUE(model);
