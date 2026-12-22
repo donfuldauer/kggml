@@ -500,9 +500,10 @@ public class WhisperEngine internal constructor(
      *   [InferenceCancelledException]). It is terminal: no event follows it and the flow then **completes
      *   normally** rather than throwing.
      *
-     * Exceptions thrown by [audioFlow] itself propagate to the collector unchanged. Cancelling the collector aborts
-     * a running native decode through whisper.cpp's abort callback and frees the stream's `whisper_state` and
-     * resampler on the engine thread before the collection finishes.
+     * An `InferenceException` thrown by [audioFlow] itself is reported the same way, as a terminal
+     * [TranscriptionEvent.Error]; any other exception it throws propagates to the collector unchanged. Cancelling the
+     * collector aborts a running native decode through whisper.cpp's abort callback and frees the stream's
+     * `whisper_state` and resampler on the engine thread before the collection finishes.
      *
      * The audio flow is collected on [kotlinx.coroutines.Dispatchers.Default]. If the decoder falls behind by
      * [StreamingOptions.bufferMs], collection of [audioFlow] is suspended (back-pressure) — audio is never dropped.
