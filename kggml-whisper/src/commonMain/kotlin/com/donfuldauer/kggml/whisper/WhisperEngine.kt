@@ -1103,9 +1103,16 @@ public class WhisperEngine internal constructor(
             return engine
         }
 
-        /** `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]. */
+        /**
+         * `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]: like its
+         * `whisper_get_coreml_path_encoder()`, without the extension and a `-qX_Y` quantization suffix.
+         */
         internal fun coreMlEncoderOf(modelPath: String): String =
-            modelPath.substringAfterLast('/').substringBeforeLast(".bin") + "-encoder.mlmodelc"
+            modelPath.substringBeforeLast('.').replace(COREML_QUANTIZATION_SUFFIX, "").substringAfterLast('/') +
+                "-encoder.mlmodelc"
+
+        /** The suffix whisper.cpp drops from the model's name: `-q`, one character, `_`, one character. */
+        private val COREML_QUANTIZATION_SUFFIX = Regex("-q[^-]_[^-]$")
 
         internal fun validateFormat(sampleRate: Int, channels: Int) {
             if (channels !in 1..MAX_CHANNELS) {
