@@ -240,6 +240,9 @@ internal class WhisperStream(
 
         private suspend fun produce() {
             val converter = Converter()
+            // Any other exception of the audio flow fails this coroutine, which cancels the consumer: it must not see an
+            // end of input before that, or it would report the truncated audio as Completed.
+            var ended = false
             try {
                 when (source) {
                     is StreamSource.F32 -> source.flow.collect { chunk ->
@@ -258,17 +261,22 @@ internal class WhisperStream(
                 }
                 val (tail, n) = converter.flush()
                 write(tail, n)
+                ended = true
             } catch (e: InferenceException) {
                 producerError.store(e)
+                ended = true
             } catch (e: CancellationException) {
                 out.ensureActive() // rethrows if the collection itself was cancelled
                 // The audio flow's own cancellation (e.g. a timeout in it) only ends this coroutine, not the collection:
                 // the consumer throws it, so the truncated audio is not reported as complete.
                 producerError.store(e)
+                ended = true
             } finally {
                 converter.close()
-                inputDone.store(true)
-                dataSignal.trySend(Unit)
+                if (ended) {
+                    inputDone.store(true)
+                    dataSignal.trySend(Unit)
+                }
             }
         }
 

@@ -10,11 +10,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -22,6 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -77,6 +81,36 @@ class WhisperStreamSourceFailureTest {
         }
         assertTrue(events.none { it is Completed || it is TranscriptionEvent.Error }, "$events")
         awaitCondition { bridge.liveStateCount == 0 }
+        engine.close()
+    }
+
+    @OptIn(InternalCoroutinesApi::class)
+    @Test
+    fun anUnexpectedFailureOfTheAudioSourceIsNeverPrecededByCompleted() = runTest {
+        val engine = openTestEngine(FakeWhisperBridge())
+        val completed = CompletableDeferred<Unit>()
+        val source = flow {
+            // Runs after the producer has ended and before its failure cancels the collection: gives the consumer time to
+            // take the failed source for the end of the audio.
+            currentCoroutineContext().job.invokeOnCompletion(onCancelling = true) {
+                val deadline = TimeSource.Monotonic.markNow() + 300.milliseconds
+                while (!completed.isCompleted && deadline.hasNotPassedNow()) { // the consumer runs on another thread
+                }
+            }
+            emit(silence(100))
+            throw IllegalStateException("microphone gone")
+        }
+        val events = mutableListOf<TranscriptionEvent>()
+        real {
+            val failure = assertFailsWith<IllegalStateException> {
+                engine.transcribeStream(source, options = noPartials).collect {
+                    events += it
+                    if (it is Completed) completed.complete(Unit)
+                }
+            }
+            assertEquals("microphone gone", failure.message)
+        }
+        assertEquals(emptyList(), events)
         engine.close()
     }
 
