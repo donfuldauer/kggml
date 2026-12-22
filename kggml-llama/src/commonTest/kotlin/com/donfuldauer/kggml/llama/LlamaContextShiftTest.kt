@@ -114,6 +114,21 @@ class LlamaContextShiftTest {
     }
 
     @Test
+    fun theLastRequestedTokenInAFullContextEndsWithMaxTokensWithoutAShift() = runTest {
+        // 3 prompt tokens and 61 decoded ones fill the 64 positions; the 62nd token is the last one requested.
+        val options = greedy.copy(maxTokens = 62)
+        for (shift in listOf(null, ContextShift())) {
+            val bridge = shiftingBridge()
+            openTestEngine(bridge).use { engine ->
+                val events = (if (shift == null) engine.generate("hi", options) else engine.generate("hi", options, shift)).events()
+                assertEquals(62, events.tokens())
+                assertEquals(StopReason.MAX_TOKENS, events.completed().stopReason, "$shift")
+                assertEquals(emptyList(), bridge.shifts.items)
+            }
+        }
+    }
+
+    @Test
     fun keepTokensAndKeepPromptKeepTheStartOfTheSession() = runTest {
         val prompt = listOf(FakeLlamaBridge.BOS) + FakeLlamaBridge.tokensOf("hello")
         for ((shift, keep) in listOf(ContextShift(keepTokens = 3) to 4, ContextShift(keepTokens = ContextShift.KEEP_PROMPT) to 6)) {
