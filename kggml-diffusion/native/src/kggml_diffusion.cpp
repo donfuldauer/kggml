@@ -1051,12 +1051,8 @@ bool poison_on_nil_buffers(kggml_diffusion_context & context, uint64_t nil_lines
     return true;
 }
 
-/// Shared by kggml_diffusion_generate() and the simulation test hook: latched-abort / re-entrancy checks, the
-/// per-thread dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller.
-/// `body` returns the generate_image()-style malloc'd array (one image) or NULL on failure.
-template <typename Body>
-kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
-    install_hooks();
+/// Whether `g` may generate: not re-entrant, no abort latched or requested, and a context that is still usable.
+kggml_status check_can_generate(const Generation & g) {
     if (t_generation != nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     "kggml_diffusion_generate() called re-entrantly from a progress / abort callback");
@@ -1074,6 +1070,16 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
                      "; close it and load the model again, e.g. with the CPU backend")
                         .c_str());
     }
+    return KGGML_STATUS_OK;
+}
+
+/// Shared by kggml_diffusion_generate() and the simulation test hook: check_can_generate(), the per-thread
+/// dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller. `body` returns
+/// the generate_image()-style malloc'd array (one image) or NULL on failure.
+template <typename Body>
+kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
+    install_hooks();
+    if (const auto s = check_can_generate(g); s != KGGML_STATUS_OK) return s;
 
     ensure_ggml_log_tap();
     const uint64_t tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
@@ -1660,6 +1666,15 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
+
+        d::Generation g;
+        g.context = context;
+        g.progress_cb = progress_cb;
+        g.abort_cb = abort_cb;
+        g.user_data = user_data;
+        d::set_preview(g, p);
+        // Before the LoRA files are loaded to check them; run_generation() repeats it, so an abort during that counts too.
+        if (const auto s = d::check_can_generate(g); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
 
         sd_img_gen_params_t gp;
@@ -1694,12 +1709,6 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
             }
         }
 
-        d::Generation g;
-        g.context = context;
-        g.progress_cb = progress_cb;
-        g.abort_cb = abort_cb;
-        g.user_data = user_data;
-        d::set_preview(g, p);
         sd_ctx_t * sd = context->sd;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * { return generate_image(sd, &gp); });
     });

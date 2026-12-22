@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -286,4 +287,70 @@ TEST(DiffusionLoraMerge, WeightTypeTheBackendCannotWriteFailsTypedBeforeMerging)
         << kggml_diffusion_last_error();
     EXPECT_EQ(weight_of(c), base);
     EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionLoraMerge, LoraAtWeightZeroIsNotMergedSoItsFileMayDisappear) {
+    const std::string never_merged = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model();
+    ASSERT_EQ(generate_merged(c, {{never_merged.c_str(), 0.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    ASSERT_TRUE(std::filesystem::remove(never_merged));
+    EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+
+    const std::string lowered = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr other = merge_model();
+    ASSERT_EQ(generate_merged(other, {{lowered.c_str(), 1.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    ASSERT_EQ(generate_merged(other, {{lowered.c_str(), 0.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    ASSERT_TRUE(std::filesystem::remove(lowered));
+    EXPECT_EQ(generate_merged(other, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionLoraMerge, DeletedFileOfAMergedLoraIsStillRefused) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model();
+    ASSERT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
+    ASSERT_TRUE(std::filesystem::remove(a));
+    EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_diffusion_last_error()).find("changed or deleted"), std::string::npos)
+        << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionLoraMerge, LatchedAbortAndRetiredContextComeBeforeTheModelCheck) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const std::string bad = write_tiny_lora(TinyLora::WrongShape, 256);
+    const ContextPtr c = merge_model();
+    kggml_diffusion_request_abort(c.get());
+    const auto [aborted, abort_message] = generate(c.get(), lora_params({{bad.c_str(), 1.0f}}));
+    EXPECT_EQ(aborted, KGGML_STATUS_CANCELLED) << abort_message;
+    kggml_diffusion_clear_abort(c.get());
+
+    ASSERT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}, nullptr, true), KGGML_STATUS_NATIVE_FAILURE);
+    const auto [retired, retired_message] = generate(c.get(), lora_params({{bad.c_str(), 1.0f}}));
+    EXPECT_EQ(retired, KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_NE(retired_message.find("can no longer generate"), std::string::npos) << retired_message;
+}
+
+TEST(DiffusionLoraMerge, ReentrantGenerationIsRefusedBeforeTheModelCheck) {
+    const std::string bad = write_tiny_lora(TinyLora::WrongShape, 256);
+    const ContextPtr outer = merge_model();
+    const ContextPtr inner = merge_model();
+    struct Nested {
+        const std::string & lora;
+        kggml_diffusion_context * context;
+        kggml_status status;
+        std::string message;
+    } nested{bad, inner.get(), KGGML_STATUS_OK, {}};
+    int32_t held = 0;
+    // The abort callback is first polled before the generation starts: the last poll, inside it, is the one checked.
+    ASSERT_EQ(kggml_diffusion_test_run_model_phase(
+                  outer.get(), KGGML_DIFFUSION_PHASE_DENOISING,
+                  [](void * user_data) -> int32_t {
+                      auto & n = *static_cast<Nested *>(user_data);
+                      std::tie(n.status, n.message) = generate(n.context, lora_params({{n.lora.c_str(), 1.0f}}));
+                      return 0;
+                  },
+                  &nested, &held),
+              KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+    EXPECT_EQ(nested.status, KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(nested.message.find("re-entrantly"), std::string::npos) << nested.message;
 }

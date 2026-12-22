@@ -160,7 +160,9 @@ std::map<std::string, float> kggml_sd_merged_loras(const sd_ctx_t * sd_ctx) {
         return merged;
     }
     for (const auto & [path, weight] : sd_ctx->sd->curr_lora_state) {
-        merged.emplace(path, weight);
+        if (weight != 0.0f) { // upstream also records LoRAs applied at weight 0, which left the weights as they were
+            merged.emplace(path, weight);
+        }
     }
     return merged;
 }

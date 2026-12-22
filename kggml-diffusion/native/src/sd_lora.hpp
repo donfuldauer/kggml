@@ -44,8 +44,8 @@ inline constexpr int kSdVersionUnknown = -1;
 void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path);
 
 /// The LoRAs stable-diffusion.cpp has merged into `sd_ctx`'s weights (path -> weight): its current state in MERGE
-/// mode (LORA_APPLY_IMMEDIATELY), always empty in RUNTIME mode. A generation whose LoRAs differ un-merges the others by
-/// loading their files again.
+/// mode (LORA_APPLY_IMMEDIATELY) without those at weight 0, always empty in RUNTIME mode. A generation whose LoRAs
+/// differ un-merges the others by loading their files again.
 std::map<std::string, float> kggml_sd_merged_loras(const sd_ctx_t * sd_ctx);
 
 /// Whether a merge into `sd_ctx`'s weights failed after it may have changed some of them: they then hold an unknown part
