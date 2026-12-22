@@ -67,8 +67,11 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
         /** Ignores Range and returns 200 with the full body. */
         data object IgnoreRange : Behavior
 
-        /** Responds with [status] and no body. */
-        data class Status(val status: Int) : Behavior
+        /** Responds with [status], no body and [contentRange] as the `Content-Range` header, if any. */
+        data class Status(val status: Int, val contentRange: String? = null) : Behavior
+
+        /** Ignores Range: 200 without a Content-Length, whose connection fails right after the last body byte. */
+        data object IgnoreRangeDropAtEnd : Behavior
 
         /** 206 with a Content-Range starting at a wrong offset. */
         data object WrongOffset : Behavior
@@ -94,7 +97,11 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
         requests += headers
         val behavior = script.removeFirstOrNull() ?: Behavior.Normal
         if (behavior == Behavior.ConnectFail) throw DownloadTransportException("connection refused")
-        if (behavior is Behavior.Status) return handle(response(behavior.status, ByteArray(0), emptyMap()))
+        if (behavior is Behavior.Status) {
+            val statusHeaders = behavior.contentRange?.let { mapOf("content-range" to it) }.orEmpty()
+            return handle(response(behavior.status, ByteArray(0), statusHeaders))
+        }
+        if (behavior == Behavior.IgnoreRangeDropAtEnd) return handle(response(200, content, emptyMap(), dropAfter = content.size))
         if (behavior == Behavior.IgnoreRange) {
             return handle(response(200, content, mapOf("content-length" to content.size.toString())))
         }

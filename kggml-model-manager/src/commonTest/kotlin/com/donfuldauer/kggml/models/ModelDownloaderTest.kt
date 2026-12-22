@@ -568,4 +568,46 @@ class ModelDownloaderTest {
         assertContentEquals(content, fs.files[dest])
         assertEquals(10L, completed.resumedFromBytes)
     }
+
+    @Test
+    fun interruptionsThatMakeProgressDoNotUseUpTheRetries() = runTest {
+        repeat(8) { server.script += FakeHttpServer.Behavior.DropAfter(100) }
+        val _ = downloader(retries = 2).downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
+    fun interruptionsOfRestartedFullBodiesThatGetNoFurtherAreBounded() = runTest {
+        // Every response starts over at byte 0 and ends before more than the first one delivered: no progress.
+        listOf(300, 200, 300, 100, 300, 300).forEach { server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(it) }
+        assertFailsWith<DownloadTransportException> { downloader(retries = 2).downloadTo(request()) }
+        assertEquals(3, server.requests.size)
+    }
+
+    @Test
+    fun aConnectFailureOnTheFirstRequestKeepsTheExpectedSize() = runTest {
+        server.script += FakeHttpServer.Behavior.ConnectFail
+        repeat(20) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        val events = downloader().download(request()).toList()
+        assertEquals(listOf<Long?>(1000L), events.filterIsInstance<DownloadEvent.Progress>().map { it.totalBytes }.distinct())
+        assertEquals("bytes=896-999", server.requests.last()["Range"])
+    }
+
+    @Test
+    fun aConnectionLostAfterTheLastByteEndsTheDownload() = runTest {
+        server.script += FakeHttpServer.Behavior.IgnoreRangeDropAtEnd
+        val _ = downloader(retries = 0).downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+        assertEquals(listOf<String?>("bytes=0-127"), server.requests.map { it["Range"] })
+    }
+
+    @Test
+    fun chunkAlignedUnknownSizeEndsOn416WithAnUnknownTotal() = runTest {
+        server.content = content.copyOf(256)
+        repeat(2) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        server.script += FakeHttpServer.Behavior.Status(416, contentRange = "bytes */*")
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(256L, completed.sizeBytes)
+        assertEquals(3, server.requests.size)
+    }
 }

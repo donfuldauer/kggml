@@ -126,7 +126,8 @@ public sealed interface DownloadEvent {
  * - Data is requested in [chunkSizeBytes] ranges and appended to `<destination>.part`. An interrupted download
  *   (network error, cancellation, app kill) resumes from the partial file's size.
  * - Network errors and HTTP 408/429/5xx are retried up to [maxRetries] times in a row with exponential backoff
- *   starting at [initialRetryDelay]; the counter resets after every chunk that makes progress.
+ *   starting at [initialRetryDelay]; the counter resets whenever the download gets further than it was, also when the
+ *   request that got it there then failed.
  * - Servers that ignore `Range` (HTTP 200) restart the download from byte 0.
  * - A range response announcing a different total size than an earlier response of the same download means the remote
  *   file changed: the partial file is discarded and the download restarts from byte 0, so bytes of two versions are
@@ -197,6 +198,9 @@ public class ModelDownloader(
         val buffer = ByteArray(readBufferSize)
         val state = TransferState(fetchedFromStart = position == 0L)
         var failures = 0
+        // The furthest position reached since the last restart: a server that starts every response over at byte 0 and
+        // fails at the same point makes no progress.
+        var furthest = position
         var done = total != null && position == total
         while (!done) {
             currentCoroutineContext().ensureActive()
@@ -204,24 +208,32 @@ public class ModelDownloader(
             val chunkEnd = if (position > Long.MAX_VALUE - chunkSizeBytes) Long.MAX_VALUE else position + chunkSizeBytes - 1
             val end = if (total != null) minOf(chunkEnd, total - 1) else chunkEnd
             val headers = request.headers + ("Range" to "bytes=$position-$end")
+            // Before the request: a connection that fails without a response must not forget the size.
+            state.total = total
             val outcome = try {
                 transport.get(request.url, headers) { response ->
-                    state.total = total
                     handleResponse(request, response, position, end, buffer, state)
                 }
             } catch (e: DownloadTransportException) {
-                failures++
-                if (failures > maxRetries) throw e
                 // A truncated whole-file response announced the size (#387): keep it for the size check.
                 total = state.total
-                delay(initialRetryDelay * (1 shl minOf(failures - 1, 16)))
                 position = fileSystem.size(part).coerceAtLeast(0)
+                done = total != null && position >= total // failed after the last byte: nothing left to request
+                if (done) continue
+                if (position > furthest) {
+                    furthest = position
+                    failures = 0
+                }
+                failures++
+                if (failures > maxRetries) throw e
+                delay(initialRetryDelay * (1 shl minOf(failures - 1, 16)))
                 continue
             }
             if (outcome.total != null) total = outcome.total
             if (outcome.newPosition > position || outcome.restarted) failures = 0
             if (outcome.restarted) state.fetchedFromStart = true
             position = outcome.newPosition
+            furthest = if (outcome.restarted) position else maxOf(furthest, position)
             done = outcome.finished || (total != null && position >= total)
         }
 
@@ -319,11 +331,10 @@ public class ModelDownloader(
                 val range = ContentRange.parse(response.header("Content-Range"))
                 val total = range?.total ?: knownTotal
                 if (total != null && position == total) return ChunkOutcome(position, total, finished = true, restarted = false)
-                // Size unknown and not announced: when this call fetched every byte so far, the requested range starts
-                // exactly at the end of the file (the file is a multiple of the chunk size). Restarting would only
-                // fetch the same bytes and end here again, forever.
-                val endOfUnknownSize = total == null && range == null
-                if (endOfUnknownSize && state.fetchedFromStart && position > 0) {
+                // Size unknown and not announced (no Content-Range, or an invalid "bytes */*"): when this call fetched
+                // every byte so far, the requested range starts exactly at the end of the file (the file is a multiple
+                // of the chunk size). Restarting would only fetch the same bytes and end here again, forever.
+                if (total == null && state.fetchedFromStart && position > 0) {
                     return ChunkOutcome(position, null, finished = true, restarted = false)
                 }
                 // The partial file is longer than the remote file (or the remote changed): start over.
