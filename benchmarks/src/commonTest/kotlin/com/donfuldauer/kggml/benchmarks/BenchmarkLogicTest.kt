@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -430,6 +431,32 @@ class BenchmarkReportTest {
             scenario,
         )
         assertEquals("draft model vocabulary is incompatible: draft.gguf vs target.gguf", message)
+    }
+}
+
+class BenchmarkRunnerFailureTest {
+    private val scenario = BenchmarkScenario.WhisperTranscribe("w", "/home/someone/models/tiny.bin", "/home/someone/audio/jfk.wav")
+    private val options = BenchmarkOptions.from(
+        mapOf("scenario" to "w", "engine" to "whisper", "model" to scenario.modelPath, "audio" to scenario.audioPath),
+    )
+
+    /** Stands in for the platforms' `java.io.IOException`: neither an argument nor a state exception. */
+    private class ReadFailure(message: String) : Exception(message)
+
+    @Test
+    fun unreadableAudioBecomesAFailedReportWithoutItsDirectory() = runTest {
+        val report = BenchmarkRunner(options, readFile = { throw ReadFailure("$it (No such file or directory)") }).run(scenario)
+        assertEquals(ScenarioStatus.FAILED, report.scenario.status)
+        val error = report.scenario.error.orEmpty()
+        assertTrue("jfk.wav (No such file or directory)" in error, error)
+        assertFalse("/home/someone" in error, error)
+    }
+
+    @Test
+    fun cancellationIsNotReportedAsAFailure() = runTest {
+        assertFailsWith<CancellationException> {
+            BenchmarkRunner(options, readFile = { throw CancellationException("stop") }).run(scenario)
+        }
     }
 }
 
