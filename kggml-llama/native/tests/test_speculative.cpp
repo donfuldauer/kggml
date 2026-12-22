@@ -515,6 +515,78 @@ TEST_F(LlamaSpeculativeTest, TheTargetsAbortStopsTheDraftAndStepsLeaveTheCachesA
     kggml_llama_clear_abort(target_.get());
 }
 
+TEST_F(LlamaSpeculativeTest, FreeingOneObjectKeepsTheAbortLinkOfAnotherOnTheSameDraft) {
+    kggml_llama_context * draft = draft_context(TinyVariant::BASE);
+    auto other_target = make_context(target_model_.get(), small_context_params());
+    ASSERT_NE(other_target, nullptr);
+    const auto prompt = letter_prompt(6);
+    const auto params = spec_params();
+    // The second object belongs to another target, then to the same one.
+    for (kggml_llama_context * target : {other_target.get(), target_.get()}) {
+        auto first = create(draft);
+        kggml_llama_speculative * raw = nullptr;
+        ASSERT_EQ(kggml_llama_speculative_create(target, draft, &params, &raw), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        const SpecPtr second(raw);
+        first.reset();
+        kggml_llama_request_abort(target);
+        EXPECT_EQ(kggml_llama_speculative_sync(second.get(), prompt.data(), 6), KGGML_STATUS_CANCELLED);
+        kggml_llama_clear_abort(target);
+        EXPECT_EQ(kggml_llama_speculative_sync(second.get(), prompt.data(), 6), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+    }
+}
+
+TEST_F(LlamaSpeculativeTest, AFailingSampleAfterAcceptedDraftsKeepsThem) {
+    // Plain greedy decoding of the grammar below delivers t0, t1 and then fails: its third token is banned.
+    const auto prompt = letter_prompt(8);
+    auto free_run = make_sampler(target_model_.get(), 0.0f);
+    const auto t = plain(target_.get(), free_run.get(), prompt, 2);
+    const kggml_llama_token banned = t[0] == kTinyLetterBase || t[1] == kTinyLetterBase ? kTinySpaceZ : kTinyLetterBase;
+    ASSERT_NE(t[0], banned);
+    ASSERT_NE(t[1], banned);
+    const std::string grammar =
+        "root ::= <[" + std::to_string(t[0]) + "]> <[" + std::to_string(t[1]) + "]> <[" + std::to_string(banned) + "]>";
+    const kggml_llama_logit_bias bias{banned, -INFINITY};
+    kggml_llama_sampler_params p{};
+    kggml_llama_sampler_default_params(&p);
+    p.temperature = 0.0f;
+    p.grammar = grammar.c_str();
+    p.logit_bias = &bias;
+    p.n_logit_bias = 1;
+    p.n_top_logprobs = 1;
+    kggml_llama_sampler * raw = nullptr;
+    ASSERT_EQ(kggml_llama_sampler_create(target_model_.get(), &p, &raw), KGGML_STATUS_OK) << kggml_llama_last_error();
+    const SamplerPtr sampler(raw);
+
+    auto spec = create(draft_context(TinyVariant::BASE));
+    ASSERT_NE(spec, nullptr);
+    ASSERT_EQ(kggml_llama_memory_clear(target_.get()), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_decode(target_.get(), prompt.data(), 8, 0, 0, 1), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_speculative_sync(spec.get(), prompt.data(), 8), KGGML_STATUS_OK);
+    kggml_llama_token pending = -1;
+    ASSERT_EQ(kggml_llama_sampler_sample(sampler.get(), target_.get(), -1, &pending), KGGML_STATUS_OK);
+    ASSERT_EQ(pending, t[0]);
+
+    std::vector<kggml_llama_token> out(17, -1);
+    int32_t count = 0;
+    int32_t drafted = 0;
+    ASSERT_EQ(kggml_llama_speculative_step(spec.get(), sampler.get(), pending, 8, 16, out.data(), 17, &count, &drafted),
+              KGGML_STATUS_OK)
+        << "the accepted token is lost: " << kggml_llama_last_error();
+    EXPECT_GE(drafted, 1);
+    ASSERT_EQ(count, 1);
+    EXPECT_EQ(out[0], t[1]);
+    EXPECT_EQ(pos_max(target_.get()), 8) << "the target holds the prompt and `pending`";
+    EXPECT_STREQ(kggml_llama_last_error(), "");
+
+    // The next step continues from the delivered token and reports the failure, as plain decoding does.
+    EXPECT_EQ(kggml_llama_speculative_step(spec.get(), sampler.get(), out[0], 9, 16, out.data(), 17, &count, &drafted),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(count, 0);
+    EXPECT_EQ(pos_max(target_.get()), 8);
+}
+
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 TEST_F(LlamaSpeculativeTest, ADraftFailureFallsBackToPlainStepsUntilTheNextSync) {
     auto spec = create(draft_context(TinyVariant::BASE));

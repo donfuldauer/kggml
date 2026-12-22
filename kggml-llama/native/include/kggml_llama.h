@@ -693,6 +693,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_sync(kggml_llama_speculativ
  * `pending` and the m accepted drafts; out_tokens[m] is the next `pending`. Each sample appends one log-probability
  * record to `sampler` (kggml_llama_sampler_get_logprobs(): record i belongs to out_tokens[i]).
  *
+ * When sampling fails after at least one accepted draft (e.g. the grammar admits no further token), the step succeeds
+ * with the samples taken so far, the last of them as the next `pending`; the next step then reports the failure.
+ *
  * KGGML_STATUS_CANCELLED (an abort of the target) and every other failure leave the target's sequence 0 at
  * [0, n_past); a draft failure is not an error, the step is then a plain one and drafting stays off until the next
  * kggml_llama_speculative_sync(). KGGML_STATUS_INVALID_ARGUMENT for n_past outside 0 .. the known history, n_max_out < 1,
