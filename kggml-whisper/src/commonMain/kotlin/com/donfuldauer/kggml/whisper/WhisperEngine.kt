@@ -1204,7 +1204,7 @@ internal class StreamSlot(
 
 /**
  * The body of `WhisperEngine.abortable`: runs [call] on [current] with this gate (of [engine], whose abort action is
- * [abort]) armed for it and the calling coroutine's job wired to [WhisperEngine.abortActiveTranscription].
+ * [abort]) armed for it and the calling coroutine's job wired to that abort.
  */
 private suspend inline fun <T> AbortGate.armedFor(
     bridge: NativeWhisperBridge,
@@ -1216,15 +1216,16 @@ private suspend inline fun <T> AbortGate.armedFor(
     val job = currentCoroutineContext().job
     // Drop a stale request before arming: one that fires after this point stays latched through native entry.
     if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
-    arm(current)
+    val arming = arm(current)
     // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
     // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
     if (engine.isClosed) abort(bridge, current)
     // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
     // completion handler would only run after the job completes, i.e. after whisper finished).
+    // Fires at this call's arming only: a handler still running after dispose() must not abort the next call.
     @OptIn(InternalCoroutinesApi::class)
     val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) engine.abortActiveTranscription()
+        if (cause != null) fire(arming) { abort(bridge, it) }
     }
     try {
         return call()

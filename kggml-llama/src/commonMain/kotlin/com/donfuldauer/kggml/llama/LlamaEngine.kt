@@ -1301,7 +1301,7 @@ public class LlamaEngine internal constructor(
      * on entry and stays armed for the whole call, so an abort landing between two decodes is not lost.
      */
     private suspend inline fun <T> abortable(bridge: NativeLlamaBridge, ctx: Long, call: () -> T): T =
-        abortGate.armedFor(bridge, ctx, { isClosed }, { abortActiveGeneration() }, call)
+        abortGate.armedFor(bridge, ctx, { isClosed }, call)
 
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
@@ -1465,25 +1465,25 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
 
 /**
  * The body of `LlamaEngine.abortable`: runs [call] on context [ctx] with this gate armed for it and the calling
- * coroutine's job wired to [abort]. The abort latch is cleared once on entry and stays armed for the whole call.
+ * coroutine's job wired to its native abort. The abort latch is cleared once on entry and stays armed for the whole call.
  */
 private suspend inline fun <T> AbortGate.armedFor(
     bridge: NativeLlamaBridge,
     ctx: Long,
     closed: () -> Boolean,
-    crossinline abort: () -> Unit,
     call: () -> T,
 ): T {
     val job = currentCoroutineContext().job
     bridge.clearAbort(ctx)
-    arm(ctx)
+    val arming = arm(ctx)
     // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
     // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
     if (closed()) bridge.requestAbort(ctx)
     // onCancelling = true: the handler must run while this thread is still blocked in native code.
+    // Fires at this call's arming only: a handler still running after dispose() must not abort the next call.
     @OptIn(InternalCoroutinesApi::class)
     val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) abort()
+        if (cause != null) fire(arming) { bridge.requestAbort(it) }
     }
     try {
         return call()
