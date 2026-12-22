@@ -856,6 +856,73 @@ class AndroidInputTest(unittest.TestCase):
                         bench.push_input("emu", local, digest)
 
 
+class AndroidInstrumentationTest(unittest.TestCase):
+    """cmd_android with a fake adb whose instrumentation leaves an `ok` report and prints `output`."""
+
+    def scenario(self, output: str, report: str | None = None) -> tuple[int, dict[str, Any]]:
+        if report is None:
+            report = json.dumps(
+                {
+                    "scenario": {
+                        "status": "ok",
+                        "backend": {"requested": "CPU_ONLY"},
+                        "metrics": {},
+                        "details": {"peakRssRawMb": 100.0},
+                    }
+                }
+            )
+
+        def adb(_serial: str, *args: str, **_options: Any) -> str:
+            if args[:3] == ("shell", "pm", "list"):
+                return f"instrumentation:{bench.ANDROID_PACKAGE}/androidx.test.runner.AndroidJUnitRunner (target=x)\n"
+            if args[0] == "shell" and args[1].startswith("am instrument"):
+                return output
+            return report if args[0] == "exec-out" else ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            patches: list[Any] = [
+                unittest.mock.patch.object(bench, "adb", side_effect=adb),
+                unittest.mock.patch.object(bench.glob, "glob", return_value=[str(Path(tmp))]),
+                unittest.mock.patch.object(bench, "select_models", return_value=[]),
+                unittest.mock.patch.object(bench, "verified_inputs", return_value={}),
+                unittest.mock.patch.object(bench, "plan_scenarios", return_value=[]),
+                unittest.mock.patch.object(bench, "android_host", return_value={"fingerprint": FP_A}),
+                unittest.mock.patch.object(bench, "submodule_commits", return_value={}),
+                unittest.mock.patch.object(bench, "run_text", return_value="0" * 40),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ]
+            with contextlib.ExitStack() as stack:
+                for patch in patches:
+                    stack.enter_context(patch)
+                rc = bench.main(["android", "--serial", "emu", "--skip-build", "--cache", tmp, "--out", str(out)])
+            return rc, json.loads((out / "report.json").read_text(encoding="utf-8"))["scenarios"][0]
+
+    def test_a_passed_instrumentation_keeps_the_report(self) -> None:
+        for newline in ("\n", "\r\n"):
+            rc, entry = self.scenario(newline.join(["", "Time: 1.234", "", "OK (1 test)", "", ""]))
+            self.assertEqual((rc, entry["status"]), (0, "ok"))
+            self.assertNotIn("error", entry)
+
+    def test_a_failed_instrumentation_fails_the_scenario_despite_an_ok_report(self) -> None:
+        for output in (
+            "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n",
+            "There was 1 failure:\n1) benchmark\n\nFAILURES!!!\nTests run: 1,  Failures: 1\n",
+            "",
+        ):
+            with self.subTest(output=output):
+                rc, entry = self.scenario(output)
+                self.assertEqual((rc, entry["status"]), (1, "failed"))
+                self.assertIn("the instrumentation did not pass", entry["error"])
+                self.assertIn(output.strip()[-20:], entry["error"])
+
+    def test_a_missing_report_is_named(self) -> None:
+        rc, entry = self.scenario("OK (1 test)\n", report="cat: no such file")
+        self.assertEqual((rc, entry["status"]), (1, "failed"))
+        self.assertIn("wrote no report", entry["error"])
+
+
 class ChildTimeoutTest(Workspace):
     @unittest.skipUnless(os.name == "posix", "process groups are POSIX")
     def test_timeout_kills_the_whole_process_group(self) -> None:

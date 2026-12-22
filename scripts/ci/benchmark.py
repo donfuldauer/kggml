@@ -133,6 +133,8 @@ SUBMODULES = {
 
 URL_RE = re.compile(r"^https://huggingface\.co/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/resolve/([0-9a-f]{40})/([^/?#]+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# The line JUnit prints when every test of an `am instrument` run passed (a crash or a failure prints none).
+INSTRUMENTATION_OK_RE = re.compile(r"^OK \(\d+ tests?\)\s*$", re.MULTILINE)
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]*")  # matched with fullmatch
 # Free-form labels recorded in a report (the runner name): never a path, never whitespace.
 LABEL_RE = re.compile(r"[A-Za-z0-9._:+-]{1,64}")  # matched with fullmatch
@@ -996,6 +998,26 @@ def jvm_scenario_entry(
     return entry
 
 
+def android_scenario_entry(
+    scenario_id: str,
+    model_id: str | None,
+    requested: str,
+    child: dict[str, Any] | None,
+    output: str,
+    noop_raw: float | None,
+) -> dict[str, Any]:
+    """The scenarios[] entry of one `am instrument` run: `failed` unless its output says the test passed, even with a
+    readable report (the process may have crashed after writing it; `am instrument` exits with 0 either way)."""
+    passed = INSTRUMENTATION_OK_RE.search(output) is not None
+    if child is None:
+        error: str | None = f"the instrumentation wrote no report: {output[-2000:]}"
+    elif not passed:
+        error = f"the instrumentation did not pass: {output[-2000:]}"
+    else:
+        error = None
+    return scenario_entry(scenario_id, model_id, requested, child, None, noop_raw, error, force_failed=not passed)
+
+
 def write_outputs(out_dir: Path, report: dict[str, Any], backends: Sequence[str]) -> None:
     names = {v: k for k, v in BACKENDS.items()}
     for scenario in report["scenarios"]:
@@ -1216,15 +1238,11 @@ def cmd_android(args: argparse.Namespace) -> int:
                 child = json.loads(raw)
             except ValueError:
                 child = None
-            error = None
             if not isinstance(child, dict):
                 child = None
-                error = f"the instrumentation wrote no report: {output[-2000:]}"
-            entry = scenario_entry(
-                scenario_id, model["id"] if model else None, BACKENDS[cli_backend], child, None, noop_raw
+            entry = android_scenario_entry(
+                scenario_id, model["id"] if model else None, BACKENDS[cli_backend], child, output, noop_raw
             )
-            if error:
-                entry["error"] = error
             if draft:
                 entry["details"]["draftModel"] = draft
             return child, scrub_tree(entry, replacements)
