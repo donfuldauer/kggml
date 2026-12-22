@@ -13,9 +13,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -90,6 +92,65 @@ class WhisperBackgroundFallbackTest {
         awaitCondition { !engine.usesGpu }
         bridge.gate.blocking = false
         assertEquals(ComputeBackend.CPU_ONLY, engine.transcribe(FloatArray(16_000)).backend)
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun cpuOnlySpeechDetectionSurvivesTheBackground() = runTest {
+        val hold = NativeHold()
+        val fake = FakeWhisperBridge()
+        val bridge = object : NativeWhisperBridge by fake {
+            override fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult {
+                hold.hold()
+                return fake.vadDetectSpeech(vad, samples, count, params)
+            }
+        }
+        val engine = openTestEngine(bridge, metal, available, WhisperEngineOptions(vadModelPath = "/models/vad.bin"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        val running = async(Dispatchers.Default) { runCatching { engine.detectSpeech(FloatArray(16_000)) } }
+        awaitCondition { hold.isHeld }
+
+        fallback.onEnterBackground()
+        hold.release()
+        assertNull(running.await().exceptionOrNull())
+        awaitCondition { engine.runsLoadedCpuModel }
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun aGpuReloadQueuedBeforeTheBackgroundIsFollowedByTheCpuReload() = runTest {
+        val hold = NativeHold()
+        val fake = FakeWhisperBridge()
+        val bridge = object : NativeWhisperBridge by fake {
+            override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int {
+                hold.hold()
+                return fake.transcribe(handle, samples, count, params)
+            }
+        }
+        val engine = openTestEngine(bridge, BackendConfig.CPU, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        val running = async(Dispatchers.Default) { engine.transcribe(FloatArray(16_000)) }
+        awaitCondition { hold.isHeld }
+        val reload = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { engine.reinitialize(metal) } // now queued
+
+        fallback.onEnterBackground()
+        withContext(Dispatchers.Default) { delay(50) } // the transition is applied while the reload is still queued
+        hold.release()
+        assertEquals(ComputeBackend.CPU_ONLY, running.await().backend)
+        assertEquals(ComputeBackend.GPU_METAL, reload.await())
+        awaitCondition { engine.runsLoadedCpuModel }
+        assertTrue(fallback.isFallbackActive)
+        fallback.onEnterForeground()
+        awaitCondition { engine.usesGpu }
+        assertEquals(metal, engine.backendConfig)
 
         fallback.close()
         scope.cancel()

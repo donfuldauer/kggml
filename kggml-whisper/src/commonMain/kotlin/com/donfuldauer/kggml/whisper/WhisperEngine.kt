@@ -597,6 +597,28 @@ public class WhisperEngine internal constructor(
     public fun abortActiveTranscription(): Boolean = abortGate.fire { abortAction.load()(bridges.get(), it) }
 
     /**
+     * [abortActiveTranscription] for a call that runs the Whisper model only: a Silero VAD call, which always runs on
+     * the CPU ([detectSpeech], a stream's speech detection), is left running.
+     */
+    internal fun abortActiveModelCall() {
+        // The action read while the gate fires belongs to the armed call: it is only swapped while disarmed.
+        val _ = abortGate.fire { handle ->
+            if (abortAction.load() === CONTEXT_ABORT) CONTEXT_ABORT(bridges.get(), handle)
+        }
+    }
+
+    /** Suspends until every call queued on the engine thread before this one has finished; returns at once when closed. */
+    internal suspend fun awaitQueuedCalls() {
+        try {
+            executor.execute { }
+        } catch (e: CancellationException) {
+            throw e // a CancellationException is an IllegalStateException: never treat it as "closed"
+        } catch (e: IllegalStateException) {
+            if (!isClosed) throw e
+        }
+    }
+
+    /**
      * This engine as an engine-neutral [SpeechToTextEngine] (#402), so code written for it runs on Whisper and on the
      * natively streaming engines alike. The view delegates to this engine: [SpeechOptions] map to
      * [TranscriptionOptions] (`language` only; every other option keeps its default), [SpeechStreamOptions] to

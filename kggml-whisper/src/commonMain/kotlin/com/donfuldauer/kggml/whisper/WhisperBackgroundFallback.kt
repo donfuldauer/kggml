@@ -51,7 +51,7 @@ public class WhisperBackgroundFallback(
 
     /** Call when the app enters the background (e.g. `UIApplicationDidEnterBackgroundNotification`). */
     public fun onEnterBackground() {
-        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveTranscription()
+        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveModelCall()
         transitions.trySend(true)
     }
 
@@ -89,6 +89,9 @@ public class WhisperBackgroundFallback(
 
     /** Moves the engine to the CPU fallback and records the foreground configuration to restore. */
     private suspend fun enterBackground() {
+        // A reload to the GPU may be queued behind the running call: decide on the model it leaves loaded.
+        if (engine.runsLoadedCpuModel) engine.awaitQueuedCalls()
+        if (engine.isClosed) return
         val saved = foregroundConfig.load()
         // Already on the CPU, or on the fallback this controller installed. With no model loaded at all (a reload
         // and its rollback both failed) the CPU reload is retried, even with a foreground configuration saved (#387).
