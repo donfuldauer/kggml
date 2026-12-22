@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -112,7 +113,8 @@ internal class TranscribeStream(
         var cancellation: CancellationException? = null
         val collector = launch {
             try {
-                audioFlow.flowOn(audioDispatcher).collect(::accept)
+                // flowOn queues chunks: each is copied before emit() returns, as the flow may reuse its buffer.
+                audioFlow.map { it.copyOf() }.flowOn(audioDispatcher).collect(::accept)
             } catch (e: CancellationException) {
                 cancellation = e
                 throw e

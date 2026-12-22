@@ -6,6 +6,8 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.SpeechVadConfig
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -81,6 +83,33 @@ class TranscribeStreamTest {
         val feeds = bridge.feeds.items
         assertTrue(feeds.all { it >= 1_600 }, feeds.toString())
         assertEquals(16_000, feeds.sum())
+        engine.close()
+    }
+
+    @Test
+    fun aFlowThatReusesItsBufferIsFedIntact() = runTest {
+        val fake = FakeTranscribeBridge()
+        val fed = ConcurrentLog<Float>()
+        val producing = NativeHold()
+        val bridge = object : NativeTranscribeBridge by fake {
+            override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult {
+                samples.copyOfRange(offset, offset + count).distinct().forEach(fed::add)
+                // The first decode is slow: the flow emits (and overwrites its buffer) meanwhile.
+                producing.hold()
+                return fake.streamFeed(context, samples, offset, count)
+            }
+        }
+        val engine = openTestEngine(bridge)
+        val audio = flow {
+            val buffer = FloatArray(1_600)
+            for (value in 1..20) {
+                buffer.fill(value / 100f)
+                emit(buffer)
+            }
+            producing.release()
+        }
+        assertIs<TranscriptionEvent.Completed>(engine.transcribeStream(audio).toList().last())
+        assertEquals((1..20).map { it / 100f }, fed.items)
         engine.close()
     }
 
