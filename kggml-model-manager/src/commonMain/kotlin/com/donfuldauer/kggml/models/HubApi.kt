@@ -13,6 +13,7 @@ private val SHA256_ANY_CASE = Regex("^[0-9a-fA-F]{64}$")
 /** Most bytes of one Hub API response body. */
 internal const val MAX_HUB_BODY_BYTES: Int = 8 * 1024 * 1024
 private const val INITIAL_BODY_BUFFER = 4 * 1024
+private val IDENTITY_ENCODINGS = setOf(null, "", "identity")
 private const val READ_CHUNK = 16 * 1024
 private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
@@ -102,7 +103,10 @@ private fun notFoundKind(errorCode: String?): HuggingFaceNotFoundException.Kind 
     else -> HuggingFaceNotFoundException.Kind.REPOSITORY
 }
 
-/** Reads the whole body of [response], failing beyond [MAX_HUB_BODY_BYTES]. */
+/**
+ * Reads the whole body of [response], failing beyond [MAX_HUB_BODY_BYTES]. A body shorter than its `Content-Length`
+ * was cut off by the connection: that is a (retried) [DownloadTransportException].
+ */
 internal suspend fun readHubBody(response: HttpResponse, file: HuggingFaceFile): ByteArray {
     var bytes = ByteArray(INITIAL_BODY_BUFFER)
     var size = 0
@@ -114,6 +118,12 @@ internal suspend fun readHubBody(response: HttpResponse, file: HuggingFaceFile):
         if (size + n > bytes.size) bytes = bytes.copyOf(maxOf(size + n, minOf(bytes.size * 2, MAX_HUB_BODY_BYTES)))
         chunk.copyInto(bytes, size, 0, n)
         size += n
+    }
+    // The length counts encoded bytes, so it says nothing about a body the transport decoded.
+    val encoding = response.header("Content-Encoding")?.trim()?.lowercase()
+    val declared = response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { encoding in IDENTITY_ENCODINGS }
+    if (declared != null && size < declared) {
+        throw DownloadTransportException("$file: Hub response ended after $size of $declared bytes")
     }
     return bytes.copyOf(size)
 }
