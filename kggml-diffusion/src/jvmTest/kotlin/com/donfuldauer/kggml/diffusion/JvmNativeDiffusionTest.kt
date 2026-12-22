@@ -172,6 +172,29 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     }
 
     @Test
+    fun aFailureInsideTheJniLayerDoesNotReportThePreviousError() {
+        requireHooks()
+        val handle = LongArray(1)
+        assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestContextCreateStub(handle))
+        try {
+            fun generate(ints: IntArray): Int = KggmlDiffusionJni.nativeGenerate(
+                handle[0], "p".encodeToByteArray(), null, ints, floatArrayOf(1f, 1f, 1f), 1L,
+                null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+            )
+
+            // width, height, steps, ...: 7x7 is rejected by kggml_diffusion_generate().
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, generate(intArrayOf(7, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0)))
+            assertTrue("7x7" in KggmlDiffusionJni.nativeLastError().orEmpty(), KggmlDiffusionJni.nativeLastError())
+
+            // Too few parameters: rejected before any kggml_diffusion call.
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, generate(IntArray(2)))
+            assertEquals("", KggmlDiffusionJni.nativeLastError())
+        } finally {
+            KggmlDiffusionJni.nativeContextFree(handle[0])
+        }
+    }
+
+    @Test
     fun progressAndTheRgbImageCrossTheJniBridge() = nativeTest {
         requireHooks()
         stubEngine().use { engine ->
