@@ -221,7 +221,6 @@ expect_exact(
         "scripts/ci-local.sh",
         "scripts/install-git-hooks.sh",
         "scripts/ci/run-android-instrumented.sh",
-        "scripts/ci/upload-central-bundle.sh",
     ],
     {"shell_lint"},
 )
@@ -654,6 +653,11 @@ expect_exact(
     "samples-at-tag.sh + its test -> test_samples_at_tag only (no ci.yml)",
     ["scripts/ci/samples-at-tag.sh", "scripts/tests/test-samples-at-tag.sh"],
     {"test_samples_at_tag", "shell_lint"},
+)
+expect_exact(
+    "upload-central-bundle.sh + its test -> test_verify_release (no ci.yml)",
+    ["scripts/ci/upload-central-bundle.sh", "scripts/tests/test_upload_central_bundle.py"],
+    {"test_verify_release", "shell_lint", "python_lint"},
 )
 # Its only CI run is the Ubuntu job's sample packaging, so a change to the test alone must start that.
 expect_exact(

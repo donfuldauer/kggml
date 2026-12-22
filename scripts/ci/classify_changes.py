@@ -780,7 +780,8 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_verify_release": re.compile(
         r"^scripts/(?:ci/verify_release\.py|ci/python\.sh|tests/test-verify-release\.sh|"
         r"ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh|"
-        r"ci/release_notes\.py|ci/release-notes-template\.md|tests/test-release-notes\.sh)$"
+        r"ci/release_notes\.py|ci/release-notes-template\.md|tests/test-release-notes\.sh|"
+        r"ci/upload-central-bundle\.sh|tests/test_upload_central_bundle\.py)$"
     ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"

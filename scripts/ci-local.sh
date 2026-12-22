@@ -381,6 +381,7 @@ for step in "${all_steps[@]}"; do
       run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
       run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh
       run_when test_verify_release notes-test ./scripts/tests/test-release-notes.sh
+      run_when test_verify_release upload-test python3 -I ./scripts/tests/test_upload_central_bundle.py
       run_when test_check_native_arch arch-test ./scripts/tests/test-check-native-arch.sh
       run_when test_check_c_abi cabi-test ./scripts/tests/test-check-c-abi.sh
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
