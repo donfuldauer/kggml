@@ -41,6 +41,9 @@ internal object JvmNativeLibraryLoader {
      */
     val BACKEND_MODULES: List<String> = listOf("ggml-vulkan")
 
+    /** The [BackendKind] each of [BACKEND_MODULES] registers. */
+    private val MODULE_KINDS: Map<String, Int> = mapOf("ggml-vulkan" to BackendKind.VULKAN)
+
     /** Library base names in dependency (load) order, and whether each is required. */
     val LOAD_ORDER: List<Pair<String, Boolean>> = listOf(
         "ggml-base" to true,
@@ -90,7 +93,10 @@ internal object JvmNativeLibraryLoader {
         }
     }
 
-    /** Loads the runtime; returns its origin and the file names loaded (empty for `java.library.path`). */
+    /**
+     * Loads the runtime; returns its origin and the file names loaded. For `java.library.path`, where the system's
+     * linker finds the bridge's dependencies, these are the files of the [linkedBackendModules] only.
+     */
     private fun loadRuntime(): Pair<String, List<String>> {
         val explicit = System.getProperty(PATH_PROPERTY)?.takeIf { it.isNotBlank() }
             ?: System.getenv(PATH_ENV)?.takeIf { it.isNotBlank() }
@@ -105,7 +111,7 @@ internal object JvmNativeLibraryLoader {
             return "jar:$platform" to names
         }
         System.loadLibrary(JNI_LIBRARY)
-        return "java.library.path" to emptyList()
+        return "java.library.path" to linkedBackendModules(JniRuntimeBridge {}).map(System::mapLibraryName)
     }
 
     /** Loads every library of [LOAD_ORDER] present in [dir], failing if a required one is missing. */
@@ -123,6 +129,20 @@ internal object JvmNativeLibraryLoader {
     /** Backend modules that are added on: those not already linked into the runtime (`KGGML_ENABLE_VULKAN` builds). */
     fun addonModules(runtimeFiles: List<String>): List<String> =
         BACKEND_MODULES.filter { module -> runtimeFiles.none { isLibraryFile(it, module) } }
+
+    /**
+     * The [BACKEND_MODULES] already registered in the loaded runtime of [bridge], before any add-on: those linked into
+     * it. Asks the runtime, initialized just for this; empty when that fails (the caller's own initialization reports it).
+     */
+    fun linkedBackendModules(bridge: NativeRuntimeBridge): List<String> {
+        if (bridge.init() != RuntimeStatus.OK) return emptyList()
+        try {
+            val linked = bridge.getBackends(BackendKind.COUNT).entries.filter { it.compiled }.map { it.kind }
+            return BACKEND_MODULES.filter { MODULE_KINDS[it] in linked }
+        } finally {
+            val _ = bridge.shutdown() // Releases the reference taken above; nothing to do about a failure.
+        }
+    }
 
     /** Whether [fileName] is the shared library `name` (`libname.so[.N]`, `libname[.N].dylib`, `name.dll`). */
     fun isLibraryFile(fileName: String, name: String): Boolean =
