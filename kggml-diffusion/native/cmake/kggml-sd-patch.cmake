@@ -72,6 +72,9 @@
 # again with a delta of 0. lora.hpp casts quantized tensors to F32 with ggml_cast() instead of ggml_ext_cast_f32(), whose
 # ggml_mul_mat() with a quantized second operand aborts the process on the CPU backend (Vulkan keeps upstream's cast).
 #
+# kggml_sd_free_compute_buffers() (src/sd_compute_buffers.hpp) is appended to the patched stable-diffusion.cpp: a
+# generation left by an exception (an abort) frees the compute buffers upstream frees only on its return paths.
+#
 # #410: stable-diffusion.cpp's live-preview hook (sd_set_preview_callback()) and its mode / denoised / noisy settings are
 # process-wide, and its interval is never applied. The patched copy reads them from the generation running on the
 # calling thread instead (src/sd_preview.hpp): prepare_sample_preview_context() takes kggml_sd_preview_callback() /
@@ -508,6 +511,42 @@ function(_kggml_sd_patch_lora_merge content_var)
     set(${content_var} "${_content}" PARENT_SCOPE)
 endfunction()
 
+# Appends kggml_sd_free_compute_buffers() (src/sd_compute_buffers.hpp).
+function(_kggml_sd_append_free_compute_buffers content_var)
+    cmake_path(
+        SET _kggml_sd_buffers_header
+        NORMALIZE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_compute_buffers.hpp"
+    )
+    set(${content_var}
+        "${${content_var}}
+// Appended by kggml-sd-patch.cmake: frees the compute buffers of a generation left by an exception.
+#include \"${_kggml_sd_buffers_header}\"
+void kggml_sd_free_compute_buffers(sd_ctx_t* sd_ctx) noexcept {
+    if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
+        return;
+    }
+    StableDiffusionGGML& sd = *sd_ctx->sd;
+    for (const auto& model : {sd.diffusion_model, sd.high_noise_diffusion_model}) {
+        if (model) {
+            model->free_compute_buffer();
+        }
+    }
+    if (sd.control_net) {
+        sd.control_net->free_control_ctx();
+        sd.control_net->free_compute_buffer();
+    }
+    for (const auto& vae : {sd.first_stage_model, sd.preview_vae}) {
+        if (vae) {
+            vae->free_compute_buffer();
+        }
+    }
+}
+"
+        PARENT_SCOPE
+    )
+endfunction()
+
 # #411: appends the LoRA check (src/sd_lora_check.inl) to the patched stable-diffusion.cpp.
 function(_kggml_sd_append_lora_check content_var)
     foreach(
@@ -569,6 +608,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     file(READ "${src_dir}/lora.hpp" _kggml_sd_lora_hpp)
     _kggml_sd_append_lora_check(_sd)
     _kggml_sd_patch_lora_merge(_sd)
+    _kggml_sd_append_free_compute_buffers(_sd)
     _kggml_sd_append_test_model(_sd)
     _kggml_sd_patch_lora(_kggml_sd_lora_hpp)
     _kggml_sd_patch_phases(_sd)

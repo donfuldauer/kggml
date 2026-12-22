@@ -18,6 +18,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_compute_buffers.hpp"
 #include "sd_lora.hpp"
 #include "sd_phase.hpp"
 #include "sd_preview.hpp"
@@ -45,6 +46,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -1077,8 +1079,22 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     const uint64_t tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
     const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
+    // An exception (abort, failed allocation, ...) skips the places where stable-diffusion.cpp frees its compute buffers.
+    struct FreeComputeBuffersOnThrow {
+        sd_ctx_t * sd;
+        int uncaught = std::uncaught_exceptions();
+        explicit FreeComputeBuffersOnThrow(sd_ctx_t * context_sd) : sd(context_sd) {}
+        ~FreeComputeBuffersOnThrow() {
+            if (std::uncaught_exceptions() > uncaught) kggml_sd_free_compute_buffers(sd);
+        }
+        FreeComputeBuffersOnThrow(const FreeComputeBuffersOnThrow &) = delete;
+        FreeComputeBuffersOnThrow & operator=(const FreeComputeBuffersOnThrow &) = delete;
+        FreeComputeBuffersOnThrow(FreeComputeBuffersOnThrow &&) = delete;
+        FreeComputeBuffersOnThrow & operator=(FreeComputeBuffersOnThrow &&) = delete;
+    };
     try {
         GenerationScope scope(g);
+        const FreeComputeBuffersOnThrow free_compute_buffers(g.context->sd);
         result.images = std::forward<Body>(body)();
         result.count = result.images != nullptr ? 1 : 0;
     } catch (const AbortSignal &) {

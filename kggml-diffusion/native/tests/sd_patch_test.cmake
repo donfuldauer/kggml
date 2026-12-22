@@ -43,6 +43,7 @@ foreach(
     "encode_to_vae_latents(const sd::Tensor<float>& x) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_ENCODE);"
     "bool decode_video = false) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);"
     "sd_lora_check.inl"
+    "void kggml_sd_free_compute_buffers(sd_ctx_t* sd_ctx) noexcept {"
     "kggml_lora_merge_incomplete = true;"
     "curr_lora_state.erase(kv.first);"
     "sd_preview.hpp"
