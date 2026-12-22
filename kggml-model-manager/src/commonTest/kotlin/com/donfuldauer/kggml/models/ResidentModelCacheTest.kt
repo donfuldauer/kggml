@@ -9,6 +9,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class ResidentModelCacheTest {
@@ -287,5 +290,22 @@ class ResidentModelCacheTest {
         assertEquals("close failed", failure.message)
         assertTrue(cache.remove("k"), "no caller holds a lease")
         assertEquals(1, resident.closeCount)
+    }
+
+    @Test
+    fun getOrPutKeepsTheResidentModelWhenTheLoaderReturnsThatInstance() = runTest {
+        val cache = ResidentModelCache()
+        val shared = CompletableDeferred<FakeModel>() // one memoized load, awaited by both callers
+        val first = async { cache.getOrPut("k", 1) { shared.await() } }
+        val second = async { cache.getOrPut("k", 1) { shared.await() } }
+        runCurrent()
+        val model = FakeModel("shared")
+        shared.complete(model)
+        val leases = listOf(first.await(), second.await())
+        leases.forEach { assertSame(model, it.resource) }
+        assertEquals(0, model.closeCount, "the model is leased")
+        leases.forEach { it.close() }
+        cache.close()
+        assertEquals(1, model.closeCount)
     }
 }

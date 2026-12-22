@@ -114,9 +114,9 @@ public class ResidentModelCache(
 
     /**
      * Leases the model under [key], loading it with [loader] if it is not resident. If another caller loaded the same
-     * key concurrently, the extra copy is closed and the resident one is returned. If [put] fails (the cache is closed,
-     * or another caller registered a model under [key] that is in use), the loaded model is closed before the failure
-     * is rethrown, unless it became resident.
+     * key concurrently, the extra copy is closed (unless [loader] returned the resident instance itself) and the
+     * resident one is returned. If [put] fails (the cache is closed, or another caller registered a model under [key]
+     * that is in use), the loaded model is closed before the failure is rethrown, unless it became resident.
      */
     public suspend fun <T : AutoCloseable> getOrPut(key: String, estimatedBytes: Long, loader: suspend () -> T): ModelLease<T> {
         acquire<T>(key)?.let { return it }
@@ -124,7 +124,8 @@ public class ResidentModelCache(
         val existing = acquire<T>(key)
         if (existing != null) {
             try {
-                loaded.close()
+                // A loader that shares its result between callers returns the resident instance: it is no extra copy.
+                if (loaded !== existing.resource) loaded.close()
             } catch (t: Throwable) {
                 // The caller never receives the lease: release it, or the resident model could never be evicted.
                 existing.close()
