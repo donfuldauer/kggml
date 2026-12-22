@@ -273,4 +273,19 @@ class ResidentModelCacheTest {
         cache.put("b", Long.MAX_VALUE, FakeModel("b")).close()
         assertEquals(Long.MAX_VALUE, cache.residentBytes)
     }
+
+    @Test
+    fun getOrPutReturnsItsLeaseWhenClosingTheDuplicateFails() = runTest {
+        val cache = ResidentModelCache()
+        val resident = FakeModel("resident")
+        val failure = assertFailsWith<IllegalStateException> {
+            cache.getOrPut<AutoCloseable>("k", 1) {
+                cache.put("k", 1, resident).close() // another caller loads the same key meanwhile
+                AutoCloseable { error("close failed") }
+            }
+        }
+        assertEquals("close failed", failure.message)
+        assertTrue(cache.remove("k"), "no caller holds a lease")
+        assertEquals(1, resident.closeCount)
+    }
 }

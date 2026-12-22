@@ -123,7 +123,13 @@ public class ResidentModelCache(
         val loaded = loader()
         val existing = acquire<T>(key)
         if (existing != null) {
-            loaded.close()
+            try {
+                loaded.close()
+            } catch (t: Throwable) {
+                // The caller never receives the lease: release it, or the resident model could never be evicted.
+                existing.close()
+                throw t
+            }
             return existing
         }
         // Closed here only while nothing else owns it: once inserted, the cache owns (and eventually closes) it, even
