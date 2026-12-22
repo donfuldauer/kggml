@@ -5,6 +5,173 @@ fragments in [`changelog.d/`](changelog.d/README.md); the release pull request f
 and its GitHub release notes are rendered from that section ([`docs/RELEASING.md`](docs/RELEASING.md#release-notes)).
 Issue and pull request numbers (#123) refer to this repository.
 
+## 0.6.0 — 2026-12-22
+
+### New APIs
+
+- **Engine-neutral speech-to-text API** (#402, experimental): `SpeechToTextEngine` in `kggml-core-api`, with `SpeechOptions`, `SpeechStreamOptions`, `SpeechResult`, `TranscriptionSegment` and an energy `SpeechVadConfig`, so the same `transcribe` / `transcribeStream` code runs on Whisper today and on the natively streaming engines that follow (Moonshine streaming). `WhisperEngine.asSpeechToTextEngine()` returns Whisper as one; `WhisperEngine`'s own API is unchanged.
+- **Moonshine streaming speech-to-text** (#402, experimental): the new optional module `com.donfuldauer:kggml-transcribe`
+  (in `kggml-bom`) runs [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)'s Moonshine streaming models
+  (MIT) on the shared `kggml-runtime` ggml. `TranscribeEngine(modelPath, backendConfig, options)` implements
+  `SpeechToTextEngine`: `transcribe` for whole recordings and `transcribeStream` for live audio, which commits text as
+  it becomes stable (`CommittedSegment`, append-only) with the rest as `PartialHypothesis`, and with
+  `SpeechStreamOptions.vad` starts a fresh stream per speech turn. CPU, Metal and Vulkan backends; Android, iOS, macOS
+  and JVM desktop (Linux, macOS, Windows x86_64 and arm64).
+- **`kggml-transcribe-fastconformer`** (#403): a new optional, experimental add-on of `kggml-transcribe` that runs NVIDIA's FastConformer models (Nemotron 3.5 ASR streaming, Parakeet TDT v3) in `TranscribeEngine`. Add `com.donfuldauer:kggml-transcribe-fastconformer` and call `FastConformer.install()` once before loading such a model; without it the model fails to load with a `ModelLoadException` naming the module.
+- **Stream chunk size** (#403): `TranscribeEngineOptions.streamChunkMs` picks the chunk size a cache-aware streaming model encodes per step (Nemotron 3.5 ASR: 1120, 560, 320 or 80 ms; smaller is faster to commit, larger more accurate), and `TranscribeModelInfo.streamChunkSizesMs` lists the sizes a model offers. A size the model does not offer fails the engine's construction with `InvalidInputException`.
+- **Stream chunk size of FastConformer models** (#403): the `kggml_transcribe` C ABI lists the chunk sizes a cache-aware streaming model was trained for (`kggml_transcribe_stream_chunk_count` / `_stream_chunk_ms`; Nemotron 3.5 ASR: 1120, 560, 320 and 80 ms) and `kggml_transcribe_stream_begin` takes one (`chunk_ms`, -1 for the model's default).
+- **Reasoning apart from the answer** (#407): `LlamaEngine.chatEvents` streams a reasoning model's chain of thought
+  (`ChatEvent.ReasoningDelta`) apart from its answer (`ChatEvent.ContentDelta`), and ends with `ChatEvent.Completed`
+  carrying the parsed `ChatReply` (the assistant `ChatMessage`, its stop reason and token count); `chatReply` returns
+  that reply in one call. The reply is parsed by llama.cpp's own chat parser (the one `llama-server` uses: DeepSeek-R1,
+  Qwen3, gpt-oss and the other formats it knows, plus a template analysis for the rest), which lives in the new
+  optional add-on `com.donfuldauer:kggml-llama-agent`: add it and call `LlamaAgent.install()` once.
+  `ChatOptions.reasoning` picks `ChatReasoning.PARSE` (the default), `HIDE` (drop the reasoning) or `RAW` (no parsing,
+  the whole reply as content, no add-on needed). Without the add-on, `PARSE` and `HIDE` fail with an
+  `InvalidInputException` naming the coordinate to add. Experimental.
+- **Reasoning in the history** (#407): `ChatMessage.reasoning` (and `ChatMessage.assistant(content, reasoning)`)
+  passes an earlier turn's reasoning back to the chat template as the message's `reasoning_content`, which reasoning
+  models' templates render or drop as they were trained to.
+- **Prefill** (#407): a conversation that ends with an ASSISTANT message is continued: `chat`, `chatEvents` and
+  `formatChat` render the template without opening a new turn and the model goes on writing that message, so an app
+  can put words in the model's mouth (start of a JSON object, a forced first sentence). A template that cannot
+  continue a message (its generation prompt opens no assistant turn) is rejected with an
+  `InvalidInputException`; continuing a message that has `reasoning` needs the `kggml-llama-agent` add-on.
+- **Tool calling** (#408): `ChatOptions.tools` gives a model `ChatTool`s (name, description, JSON Schema of the
+  parameters), rendered by its chat template as `llama-server` does. With the `kggml-llama-agent` add-on,
+  `chatEvents` / `chatReply` constrain each call with llama.cpp's grammar for the model's format (lazy with the default
+  `ToolChoice.Auto`, so the model still writes free text until it starts a call), emit
+  `ChatEvent.ToolCallParsed` for each completed call and return the calls as `ChatMessage.toolCalls` (`ToolCall`: id,
+  name, JSON arguments). `ChatOptions.toolChoice` (`Auto`, `None`, `Required`, `Named`) and `parallelToolCalls` steer
+  them; `ChatRole.TOOL` / `ChatMessage.tool(callId, content)` passes a tool's result back, and
+  `ChatMessage.assistant(content, reasoning, toolCalls)` an earlier call. Works for the formats llama.cpp's chat parser
+  knows (Qwen 2.5 / 3, Llama 3.x, Mistral Nemo, Hermes, gpt-oss, ...) or finds from the template. Experimental.
+- C ABI (#408): `kggml_llama_sampler_params` gained lazy grammars (`grammar_lazy`, trigger patterns and tokens) and a
+  grammar prefill; the agent add-on's `kggml_llama_agent_session_init` takes a tools document, and
+  `kggml_llama_agent_session_tool_call_count` / `kggml_llama_agent_session_json` return the parsed calls and the
+  sampling constraints.
+- **Progress and live segments for long Whisper transcriptions** (#409): `WhisperEngine.transcribeEvents(samples)` (`FloatArray` and `ShortArray`) returns a `Flow<TranscriptionEvent>` that emits the new `TranscriptionEvent.Progress(percent, processedMs)` and each `CommittedSegment` as soon as whisper.cpp finalizes it, then `Completed`; its segments equal `transcribe()`'s. Cancelling the collection stops the native decode promptly and keeps the segments already emitted. `transcribe(samples, …, onEvent)` reports the same events and still returns the full `TranscriptionResult`. Both are experimental (`@ExperimentalKggmlApi`) extension functions on `WhisperEngine` in `com.donfuldauer.kggml.whisper` (import `transcribeEvents` / `transcribe`). New C ABI function `kggml_whisper_transcribe_with_callbacks`.
+- **Live image previews while denoising** (#410, experimental): `DiffusionGenerationParams(preview = DiffusionPreview(mode, everySteps, denoised))` adds `DiffusionEvent.Preview(step, totalSteps, image)` events to `DiffusionEngine.generate`, so an app can show the picture forming and cancel a bad seed early. `DiffusionPreviewMode.PROJECTION` is nearly free (a latent-to-RGB projection), `TAESD` decodes with the tiny autoencoder of `DiffusionModelFiles.taesdPath`, `VAE` with the full VAE. Previews never stall the sampler: a slow collector gets only the newest one. Concurrent engines each receive only their own previews. The showcase's Image Studio shows them.
+- `DiffusionEngineOptions(previewTaesdOnly = true)` (#410, experimental): with a `taesdPath`, use TAESD only for previews and keep the full VAE for the final image.
+- C ABI (#410): `kggml_diffusion_generate_params` gained `preview_mode`, `preview_interval`, `preview_noisy` and `preview_cb`, and `kggml_diffusion_context_params` gained `tae_preview_only` (appended; initialise both with their `*_default_params()` functions).
+- **LoRA adapters for image generation** (#411): `DiffusionGenerationParams.loras` takes up to 16 `DiffusionLora(path, weight)` files (`.safetensors`, `.ckpt`, GGUF; kohya / diffusers / ComfyUI layouts) per generation, and `DiffusionEngineOptions.loraApplyMode` (`AUTO`, `MERGE`, `RUNTIME`) chooses whether they are merged into the weights or applied during sampling. A missing, empty or oversized file, a LoRA for another model architecture or one whose shapes do not fit the model throws `InvalidInputException` naming the file instead of being silently ignored or aborting the process. Experimental API.
+- The showcase's Diffusion Studio has a LoRA file field and strength slider (#411).
+- `RuntimeInfo.cpuKleidiAi` (experimental) and the C function `kggml_runtime_cpu_kleidiai_active()` report whether the
+  KleidiAI kernels run on this device (#412); the engines' system info strings list `KLEIDIAI = 1` too.
+- **Inference timing statistics** (#413): `TokenEvent.Completed.timings` and `GenerationResult.timings` report the prompt and generation speed (tokens per second) and the time to first token of every llama generation and chat (and `ChatReply.timings` of `chatEvents` / `chatReply`), `TranscriptionResult.timings` and the `TranscriptionEvent.Completed.timings` of a stream or of `transcribeEvents` (#409) the Whisper encoder and decoder time and the real-time factor, and `LlamaEngine.loadMs` / `WhisperEngine.loadMs` the model load time. Times are measured on the engine's thread, so waiting for the engine or for a slow collector is left out (`InferenceTimings`, experimental). The native whisper library exports `kggml_whisper_get_timings()` / `kggml_whisper_state_get_timings()`.
+- The showcase's chat and Whisper Studio status lines show the engine-reported tok/s, time to first token and real-time factor (#413).
+
+### Fixes
+
+- **Concurrent transcription** (#495). Independent TranscribeEngine instances can start decoding in parallel
+  without racing on the native tensor dumper's initialization. This also covers the FastConformer add-on.
+- **Moonshine streams keep committing after a revision** (#501): when Moonshine revised text it had already committed
+  (a comma, a capital), `TranscribeEngine.transcribeStream` stopped emitting `CommittedSegment` events until the stream
+  or VAD turn ended and reported the rest only as `PartialHypothesis`. The committed text now keeps growing with the
+  words the model has settled on after it; text already committed is still never rewritten.
+
+### Performance
+
+- **Arm KleidiAI kernels in the CPU backend** (#412): on arm64 Android, iOS, macOS and Linux, ggml's CPU backend now
+  runs matrix multiplications of Q4_0, Q4_K, Q8_0, Q6_K and F32 weights (on SME2 cores also multi-row F16 ones,
+  such as attention over an F16 KV cache) with Arm's KleidiAI micro-kernels when the CPU has the dot product
+  instructions, for faster llama prompt processing and decoding on the CPU. It needs no code change. Each Android
+  dot-product CPU module grows by about 131 KiB (stripped); the ARMv8.0 module, Windows arm64 and x86_64 are
+  unchanged.
+
+### Platforms & distribution
+
+- `kggml-transcribe` adds about 0.34 MB of native code per Android ABI (`libkggml_transcribe` with the Moonshine
+  streaming family only, plus its JNI bridge); it is never pulled in by `kggml-whisper` (#402).
+- **FastConformer native add-on** (#403): `libkggml_transcribe_fastconformer` holds transcribe.cpp's `parakeet` family (NVIDIA FastConformer: Parakeet TDT v3, the cache-aware streaming Nemotron 3.5 ASR) as an add-on to `libkggml_transcribe`, so apps that use only Moonshine do not ship its ~460 KB (Android arm64-v8a). It registers with the engine at run time; a FastConformer model loaded without it fails with an error naming `com.donfuldauer:kggml-transcribe-fastconformer` and `FastConformer.install()`.
+- New optional artifact `com.donfuldauer:kggml-llama-agent` (#407), in `kggml-bom`, on Android, iOS, macOS and the JVM
+  desktop: about 2.3 MB stripped per Android ABI (2.5 MB on `x86_64`), only for apps that parse reasoning.
+- KleidiAI v1.32.0 (Apache-2.0) is a new pinned native dependency of `kggml-runtime`, compiled from the
+  `kggml-runtime/native/third_party/kleidiai` submodule (`git submodule update --init` when building from source;
+  `-DKGGML_CPU_KLEIDIAI=OFF` builds without it). Its symbols stay internal to the Kggml libraries, so an app that also
+  ships another KleidiAI copy links and runs both (#412).
+
+### Upgrading
+
+- **`TranscribeEngineOptions` and `TranscribeModelInfo` gained a property** (#403; experimental, new in this release): code compiled against a 0.6.0 snapshot that calls their constructors or `copy` must be recompiled; source that names its arguments, or leaves the new ones at their defaults, needs no change.
+- A conversation passed to `chat`, `chatText` or `formatChat` whose last message is an ASSISTANT message is now
+  continued (prefill) instead of being followed by a new assistant turn (#407). To keep the old behaviour, end the
+  conversation with a USER message.
+- C ABI: `kggml_llama_chat_message` gained `reasoning` / `reasoning_len` (#407); C code that fills the struct
+  positionally must set them (`NULL` / `0` for none).
+- `ChatEvent` has a new subtype, `ChatEvent.ToolCallParsed` (#408): an exhaustive `when` over `ChatEvent` needs a
+  branch for it (`is ChatEvent.ToolCallParsed -> Unit` when tools are not used). `ChatMessage` gained `toolCalls` and
+  `toolCallId`, `ChatMessage.assistant` a `toolCalls` parameter and `ChatOptions` the `tools`, `toolChoice` and
+  `parallelToolCalls` options, all with defaults; code compiled against an earlier 0.6.0 snapshot recompiles.
+- C ABI: `kggml_llama_sampler_params` gained the lazy-grammar and prefill fields at its end (#408); C code that fills
+  the struct field by field rather than through `kggml_llama_sampler_default_params` must zero them.
+- `TranscriptionEvent` has a new subclass, `TranscriptionEvent.Progress` (#409), emitted only by the new offline APIs: `transcribeStream` never emits it, but an exhaustive `when` over `TranscriptionEvent` needs a branch for it (`else -> Unit`, or `is TranscriptionEvent.Progress` with `@OptIn(ExperimentalKggmlApi::class)`).
+- `DiffusionEvent` has a new subclass, `DiffusionEvent.Preview` (#410): a `when` over `DiffusionEvent` without an `else` branch needs a `Preview` branch (with `@OptIn(ExperimentalKggmlApi::class)`) to compile. It is only emitted when `DiffusionGenerationParams.preview` is set.
+- The full constructors and `copy` of `DiffusionEngineOptions` and `DiffusionGenerationParams` gained `previewTaesdOnly` / `preview` after `loraApplyMode` / `loras` (#410): source with named arguments is unaffected; code compiled against a 0.6.0 snapshot that passed `loraApplyMode` or `loras` must be recompiled.
+- `TokenEvent.Completed` and `TranscriptionEvent.Completed` emitted by the engines now carry `timings` (#413), which take part in their data-class equality: a test that compares them with one built by hand compares `copy(timings = null)` or the individual properties instead. `GenerationResult` and `TranscriptionResult` equality ignores `timings`, so two runs of the same deterministic call still give equal results.
+- The experimental `ChatReply` (#407) gained a fourth constructor parameter, `timings` (#413, default `null`); its `copy` and `componentN` functions changed with it, and two replies with different `timings` are no longer equal (compare `copy(timings = null)`).
+
+### Internal
+
+- The cinterop definitions of `kggml-diffusion` and `kggml-llama` now list `macosArm64` among the Kotlin/Native targets they bind, as the add-on definitions already did; the bindings themselves are unchanged (documentation drift fix).
+- **Shared voice-activity gate** (#402): the energy VAD turn detector and the lock-free PCM ring buffer behind
+  `WhisperEngine.transcribeStream` moved from `:kggml-whisper` into `:kggml-core-api` (`@InternalKggmlApi`), so the
+  upcoming Moonshine streaming engine cuts its stream into turns with the same code. Whisper's streaming behaviour and
+  its `VadConfig` / `VadDetector` API are unchanged.
+- **One PCM converter for every speech engine** (#402): the native resampler and downmixer moved from `libkggml_whisper`
+  into `libkggml_runtime` as the `kggml_pcm_*` C functions (`kggml_pcm.h`), so Whisper and the upcoming
+  Moonshine engine share one copy. `WhisperEngine`, its Kotlin API and the `kggml_whisper_pcm_*` /
+  `kggml_whisper_resampler_*` C functions behave as before (they forward to the runtime), and `libkggml_whisper`
+  shrinks by the converter's size.
+- **Moonshine in the showcase and benchmarks** (#402): the showcase's Model Manager offers Moonshine streaming tiny
+  (`kggml-transcribe`) next to the Whisper models, and its Whisper screen dictates and transcribes files with either
+  engine through `SpeechToTextEngine`. The benchmark suite gains `transcribe` scenarios (whole clip and 20 ms
+  streaming, with real-time factor and word error rate), and the root README documents `kggml-transcribe`.
+- **transcribe.cpp native layer** (#402): `libkggml_transcribe`, the pinned transcribe.cpp runtime with its Moonshine
+  streaming model family behind a `kggml_transcribe_*` C ABI, linked against `:kggml-runtime`'s ggml, is built and
+  tested on Linux, macOS and Windows. It is not published yet: the Kotlin `TranscribeEngine` follows.
+- **FastConformer benchmarks** (#403): the extended benchmark set runs Nemotron 3.5 ASR streaming and Parakeet TDT v3 (Q4_K_M) through `TranscribeEngine`, next to the Whisper and Moonshine scenarios on the same clip.
+- **FastConformer models in the showcase** (#506): the showcase's Model Manager offers NVIDIA's Nemotron 3.5 ASR
+  streaming and Parakeet TDT v3 (with its CC BY 4.0 attribution), and its Whisper screen installs
+  `kggml-transcribe-fastconformer` (`FastConformer.install()`) to dictate and transcribe with them, with a stream chunk
+  size picker for Nemotron 3.5 (`TranscribeEngineOptions.streamChunkMs`).
+
+### Known limitations
+
+- **PowerVR Vulkan exclusion:** Imagination PowerVR GPUs (e.g., Pixel 10/11 Tensor) are excluded from Vulkan by default and fall back to CPU (`KGGML_VULKAN_ALLOW_POWERVR=1` overrides); `backendFallbackReason` says so.
+- **Desktop Vulkan:** `kggml-runtime-vulkan` ships desktop modules for `linux-x86_64` and `windows-x86_64` only (no `linux-aarch64` / `windows-aarch64`; Apple platforms use Metal).
+- **One ggml per app:** an app cannot ship another copy of ggml, whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml. A second static copy fails the Apple link and a second dynamic copy is warned about at runtime, but a static library that only calls ggml links against Kggml's copy undetected, and copies built with hidden symbols are not seen (#285; README, "One ggml per app").
+- **No KleidiAI kernels on Windows arm64:** Arm's KleidiAI matrix-multiplication kernels run in the CPU backend on arm64 Android, iOS, macOS and Linux (`RuntimeInfo.cpuKleidiAi`), but not in the `windows-aarch64` desktop library: its LLVM clang build cannot assemble KleidiAI's Windows assembly, which is written for MSVC's `armasm64` (#412).
+- **No Swift-only distribution:** the Apple native code ships only inside the Kotlin klibs; there is no Swift package or xcframework for apps without a Kotlin shared module (#285).
+- **Android GPU `AUTO` policies** (#245) are based on Galaxy S22+ measurements; per-quantization device benchmarks are still pending.
+- **llama on Android OpenCL is not yet verified on a Kggml build:** on a Galaxy S22+ (Adreno 730), Qwen2.5-0.5B's greedy text on `GPU_OPENCL` differs from the CPU's at a near-tie (its third token, 0.04 logits apart), as any two backends may; its distribution matches the CPU's as closely as another CPU kernel's (KL divergence 0.0036, top-1 agreement 96.7 %). That was measured on upstream builds at Kggml's pins, without Kggml's OpenCL patches and against a different CPU variant; the teacher-forced benchmark on a Kggml build is pending (#339). `AUTO` uses the CPU for llama on Android, so only explicit requests are affected.
+- **OpenCL errors outside a tensor transfer still abort:** ggml's OpenCL backend reports a failed OpenCL call while uploading or reading tensors as an error Kggml can handle (a diffusion load falls back to the CPU, #317), but a failed call during graph compute, or another `GGML_ASSERT` in the backend, still ends the process; on Android its message is logged at FATAL priority (tag `ggml`) first. A failed transfer may also leave that one tensor's temporary OpenCL buffer allocated until the process exits.
+- **Whisper RAM estimates ignore extra decoders:** `ModelInspector` / `estimatedPeakRam` sizes a Whisper model's decoder KV cache for one decoder. Temperature fallback (best of 5 by default) and `WhisperDecoding.BeamSearch` grow it to `decoders + 2` units of that cache, e.g. from about 84 MB to 587 MB on `large` with 5 decoders (README, "Memory and quantization"; #300).
+- **Chat with images re-encodes them every turn:** a `LlamaEngine.chat` conversation that carries images starts a new session on each call, like `generate` with images, so every turn re-encodes its images and re-evaluates the whole prompt (#289).
+- **Context shifting is not available everywhere:** M-RoPE vision models (Qwen2-VL and later) and recurrent or hybrid models (Mamba, RWKV, Jamba, Granite-H, LFM2) cannot shift (`LlamaEngine.supportsContextShift` is `false`), and a session holding images or audio does not shift either: with a `ContextShift` their generations still end with `StopReason.CONTEXT_FULL` (#290).
+- **Audio prompts cost whole 30 s chunks and are not streamed:** `LlamaAudio` clips are encoded in 30 s chunks, so even a short clip costs one full encoder pass and the projector's tokens per chunk, and cancellation waits for the chunk being encoded. Realtime (streaming) audio input, stream-only projectors such as Voxtral Realtime, speech output (TTS) and AAC / M4A / Opus files (decode them to PCM with the platform first) are not supported (#297).
+- **Prompt reuse on recurrent and hybrid models only extends the session:** the memory of a recurrent or hybrid model (Mamba, RWKV, Jamba, Granite-H, LFM2, Qwen3.5) keeps no state per position, so `GenerationOptions.reusePromptCache` reuses its session only when the new prompt extends all of it; a prompt that diverges earlier (another suffix after a shared prefix, or the same prompt again) clears the session and evaluates the whole prompt. To reuse a shared prefix, save it once (`score` the prefix, `saveSession`) and `restoreSession` it before each prompt (#388).
+- **Encoded images have a size cap:** an encoded image (`LlamaImage`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before decoding, so a few bytes cannot allocate gigabytes; downscale larger images first (#387).
+- **Chat scope:** tool calls (#408) are parsed only by `LlamaEngine.chatEvents` / `chatReply` with the `kggml-llama-agent` add-on and a Jinja template, for the formats llama.cpp's chat parser knows or finds from the template; tools cannot be combined with `GenerationOptions.grammar`, and the engine never runs a tool itself. Reasoning is separated from the answer only by `LlamaEngine.chatEvents` with the `kggml-llama-agent` add-on, for the formats llama.cpp's chat parser finds from the template; a template it cannot analyse is parsed as content only, and builtin templates are never parsed. Prefill continues a final assistant message's content with `chat`; continuing inside its reasoning needs `chatEvents` with the add-on (#407).
+- **Sampler history of image prompts:** the repetition penalties and DRY (`SamplerOptions`) see only the generated tokens of a prompt with images, not its text, since a multimodal prompt is evaluated in chunks without token ids (#298).
+- **Mirostat v1 with few admissible tokens:** when a grammar or `-infinity` logit biases leave fewer candidates than llama.cpp's Mirostat v1 estimate reads (its 100 most likely tokens), the estimate degenerates (upstream computes `log(0/0)` and converts the resulting NaN cutoff to an integer, which C++ leaves undefined), so that step's truncation is unspecified, in practice usually the single most likely token; use `Mirostat.V2`, which has no such window, with grammars or bans (#298).
+- **LoRA adapter scope:** `LlamaEngine` loads its LoRA adapters with the model and only changes their scales afterwards (create another engine for other adapter files); activated LoRA (aLoRA) adapters and control vectors are not supported, and an adapter llama.cpp rejects after Kggml's header checks (wrong tensor shapes, a truncated file, a buffer that could not be allocated) fails with one message that cannot tell these apart (the native log says which) (#296).
+- **Speculative decoding scope:** `LlamaDraftModel` supports a separate draft model with greedy drafting only: recurrent and hybrid models (as model or draft), drafters with model-specific heads (EAGLE-3, MTP, DFlash), n-gram drafting and rejection-sampling verification are not supported; image prompts decode without the draft, and the draft drafts without the generation's grammar and LoRA adapters, which lowers acceptance but never changes the output (#299).
+- **Diffusion on GPUs that cannot build some Vulkan pipelines** (e.g. Adreno 730, #231): only SD 2.x models (SD 2.1, SD-Turbo) compute on the GPU while loading, so only they fall back to the CPU at load; for other model families (SD 1.x, SDXL, SD3, Flux) `AUTO` / `GPU_VULKAN` load on Vulkan and the first generation throws `NativeFailureException`; reload with `CPU_ONLY` (#318).
+- **Diffusion image-to-image inputs:** `DiffusionImageToImageParams` takes one RGB init image of exactly the requested size and an optional mask; reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2), ControlNet control images, PhotoMaker, hires fix and encoded (PNG / JPEG) input are not supported, and a non-tiled VAE encode, like a non-tiled decode, cannot be cancelled midway (#291).
+- **Diffusion LoRAs** (#411): Wan high-noise LoRAs and the `<lora:name:w>` prompt syntax are not supported; loading (and with `MERGE`, merging) LoRAs before the first denoising step cannot be cancelled midway; with `DiffusionLoraApplyMode.MERGE` a LoRA file must not change while it is merged (a changed file fails the next generation until the engine is reloaded). The CI tests check LoRA parsing, the model check and the merge arithmetic on generated tensors, not whole images: no SD model is small enough to be a test fixture (`docs/MANUAL_VERIFICATION.md`).
+- **Diffusion live previews:** `DiffusionPreviewMode.PROJECTION` sends no previews for models stable-diffusion.cpp has no latent-to-RGB projection for (a warning in the native log), a `TAESD` or `VAE` preview decode in flight is not interrupted by a cancellation (like a non-tiled final decode), and a collector slower than the previews receives only the newest one (#410).
+- **Diffusion native libraries are a matched set:** `kggml_diffusion`, `kggml_diffusion_jni` and the `kggml-diffusion` jar / klib must come from the same Kggml version. The C parameter structs and JNI arrays grow under the same entry points and are not versioned, so a native override (`kggml.diffusion.native.path`, `KGGML_DIFFUSION_NATIVE_PATH`) holding libraries of another version silently ignores newer options such as live previews (#410), or passes too small a struct to a newer library; the libraries Kggml ships are always matched (`kggml-diffusion/README.md`, "Platform bindings").
+- **Whisper language detection reads one window:** `WhisperEngine.detectLanguage` (and the detection of an `"auto"` transcription) only uses the first 30 s of the audio, and a stream with `"auto"` reports no language per turn: `TranscriptionEvent.CommittedSegment` carries none, so call `detectLanguage` on the turn's audio if you need it (#301).
+- **Whisper cannot tell what a model was trained for:** language and translation checks go by the model's vocabulary. The distil-whisper models (`distil-large-v3`, `distil-large-v3.5`) report 100 languages (`isMultilingual` `true`) although they were trained on English only, and `large-v3-turbo` accepts `translate = true` although it was trained without translation data; such calls run and give poor results instead of failing. Only English-only (`.en`) models reject other languages and translation (README, "Choosing a Whisper model"; #400).
+- **A fitted Whisper encoder window can cost accuracy:** `WhisperEncoderWindow.FitAudio` encodes less than the 30 s window Whisper was trained on; tiny.en repeats or invents words with it (word error rate 8 instead of 0.09 on the benchmark clip), and upstream reports the same for large-v3 and its turbo variant, while base.en showed no loss. `Full` stays the default; measure your model before turning it on (README, "Shorter encoder window for live dictation"; #399).
+- **Silero VAD scope:** the VAD runs on the CPU only (whisper.cpp disables its GPU path), a detection can only be cancelled between its 30.72 s blocks of audio, `TranscriptionOptions.vad` is not available inside `transcribeStream` (streams use `VadConfig.detector`), and Kggml ships no VAD model: apps download `ggml-silero-v6.2.0.bin` themselves (#302).
+- **Whisper progress is coarse:** `WhisperEngine.transcribeEvents` and `transcribe(…, onEvent)` report progress once per 30 s decoder window (whisper.cpp's `progress_callback`), so a clip under 30 s goes from 0 straight to 100 %, and with `TranscriptionOptions.vad` the percentage counts the detected speech, so `Progress.processedMs` is an estimate. `TranscriptionEvent.Completed` carries no language: use `transcribe(…, onEvent)`, whose result has it (#409).
+- **Microphone consent on macOS cannot be detected:** without the user's microphone consent, macOS (Kotlin/Native and the JVM) hands `kggml-audio` silence instead of an error, so `MicrophoneCapture` cannot report `PERMISSION_DENIED` there. iOS reports it; Android reports it when `AudioRecord` throws, but some devices hand out an uninitialized recorder instead, reported as `UNAVAILABLE` (its message names the missing permission as one cause) (#287).
+- **FastConformer scope (`kggml-transcribe-fastconformer`):** NVIDIA's Nemotron 3.5 ASR streaming and Parakeet TDT v3 are 0.6B-parameter models (about 0.5 GB at Q4_K_M, Whisper small to medium in cost), meant for high-end phones and desktops. A cache-aware streaming model streams only at the chunk sizes it was trained with (`TranscribeModelInfo.streamChunkSizesMs`); Parakeet TDT v3 is offline, so `transcribeStream` transcribes it voice-activity turn by turn instead of as a native stream. The family's multi-talker and diarization paths are not exposed, and the same backend limits as Moonshine apply (`GPU_OPENCL` and `NPU_COREML` fall back). CI runs synthetic models only; real-model accuracy and speed are checked by hand before a release. As for diffusion, `kggml_transcribe`, `kggml_transcribe_jni`, the add-on's libraries and the jars must come from the same Kggml version: a native override (`kggml.transcribe.native.path`) holding libraries of another version is not supported (#403).
+- **Upscaler on Metal: no nil-buffer detection:** `kggml-upscaler` refuses a Metal device whose working set cannot hold the model plus a 256 MiB compute reserve, but unlike `DiffusionEngine` (#239) it does not watch ggml's log for graphs computed on unallocated Metal buffers, so a Metal device that runs out of memory mid-upscale could return a garbage image instead of failing; use `CPU_ONLY` if a result looks wrong (#292).
+- **Moonshine streaming scope (`kggml-transcribe`):** only transcribe.cpp's `moonshine_streaming` family is built, and its published models are English only; Moonshine reports no timestamps (a `CommittedSegment` spans the audio fed since the previous one, words carry none) and no language detection. A Moonshine decode covers at most 81.92 s of audio (its position table): `transcribe` rejects a longer recording with `InvalidInputException` (split it, or stream it with a VAD), and a stream continues in a new native stream after 81.92 s, which can cut a word at that boundary; the decode cost of a stream also grows with its length, so long dictation needs `SpeechStreamOptions.vad`. When the model revises text it already committed (a comma, a capital), the committed text keeps its first form (committed text is never rewritten) and only the words after it follow the revised hypothesis (#501). `GPU_OPENCL` and `NPU_COREML` fall back (transcribe.cpp has no such backend), `gpuLayers` and device profiles are ignored, and unlike `WhisperEngine` there is no iOS app-lifecycle hook that moves a Metal engine to the CPU when the app goes to the background: use `CPU_ONLY` for background transcription on iOS (#402).
+
 ## 0.5.0 — 2026-12-17
 
 ### New APIs
