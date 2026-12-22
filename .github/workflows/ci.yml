@@ -74,6 +74,8 @@ on:
       - "!.github/workflows/*.yaml"
       - ".github/workflows/ci.yml"
       - "!scripts/tests/**"
+      # Needs a JDK and the Android SDK, so this workflow's Ubuntu job runs it (ci_samples_packaging).
+      - "scripts/tests/test-sample-sdk.sh"
       - "!scripts/bench/**"
       - "!.sauce/**"
       - "!kggml-benchmark/results/**"

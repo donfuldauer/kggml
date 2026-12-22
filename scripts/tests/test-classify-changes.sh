@@ -655,6 +655,12 @@ expect_exact(
     ["scripts/ci/samples-at-tag.sh", "scripts/tests/test-samples-at-tag.sh"],
     {"test_samples_at_tag", "shell_lint"},
 )
+# Its only CI run is the Ubuntu job's sample packaging, so a change to the test alone must start that.
+expect_exact(
+    "test-sample-sdk.sh -> Linux + samples_packaging, which runs it",
+    ["scripts/tests/test-sample-sdk.sh"],
+    {"ci_apple_device", "ci_linux", "ci_samples_packaging", "shell_lint"},
+)
 expect_exact(
     "commonTest Kotlin only -> Linux + macOS only (drops Windows, skips native/release/packaging)",
     ["kggml-core-api/src/commonTest/kotlin/com/donfuldauer/kggml/core/BackendConfigTest.kt"],
