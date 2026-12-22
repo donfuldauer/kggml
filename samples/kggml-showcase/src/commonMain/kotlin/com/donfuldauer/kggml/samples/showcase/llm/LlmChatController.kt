@@ -604,7 +604,11 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.EMBEDDING) }
                 val a = model.embed(current.embedTextA)
                 val b = model.embed(current.embedTextB)
-                mutableState.update { it.copy(similarity = cosineSimilarity(a, b), embeddingDimensions = a.size) }
+                mutableState.update {
+                    // Like a score: the similarity of texts the fields no longer hold is dropped.
+                    val unchanged = it.embedTextA == current.embedTextA && it.embedTextB == current.embedTextB
+                    if (unchanged) it.copy(similarity = cosineSimilarity(a, b), embeddingDimensions = a.size) else it
+                }
             }
         }
     }
@@ -652,10 +656,12 @@ class LlmChatController(
                 promptCacheEmpty = false
                 val result = model.chat(listOf(question), generationOptions(current), current.chatOptionsFor(model))
                     .streamInto(answer) { text ->
-                        mutableState.update { it.copy(visionAnswer = text.trim()) }
+                        // Another image (or none) may be attached by now: this answer does not describe it.
+                        mutableState.update { if (it.image === image) it.copy(visionAnswer = text.trim()) else it }
                     }
                 mutableState.update {
-                    it.copy(visionAnswer = answer.toString().trim(), status = "Image analyzed: ${result.tokens} token(s)")
+                    val status = "Image analyzed: ${result.tokens} token(s)"
+                    if (it.image === image) it.copy(visionAnswer = answer.toString().trim(), status = status) else it
                 }
             }
         }
