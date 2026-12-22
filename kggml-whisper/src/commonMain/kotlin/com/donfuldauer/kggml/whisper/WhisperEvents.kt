@@ -179,7 +179,7 @@ internal class SegmentAnnouncer(
     val segments: MutableList<WhisperSegment> = ArrayList()
 
     /** The failure that made a callback stop the decode, rethrown by the caller after the native call. */
-    var failure: InferenceException? = null
+    var failure: Throwable? = null
         private set
 
     override fun onNewSegments(firstIndex: Int, count: Int): Int = report {
@@ -192,13 +192,11 @@ internal class SegmentAnnouncer(
 
     override fun onProgress(percent: Int): Int = report { sink.onProgress(percent) }
 
-    /** Runs [block]; a typed failure stops the decode (never unwinds through native frames) and is kept in [failure]. */
-    private inline fun report(block: () -> Unit): Int = try {
-        block()
-        WhisperStatus.OK
-    } catch (e: InferenceException) {
-        failure = e
-        WhisperStatus.NATIVE_FAILURE
+    /** Runs [block]; a failure stops the decode (never unwinds through native frames) and is kept in [failure]. */
+    private fun report(block: () -> Unit): Int {
+        // Any Throwable, not only the typed ones: the platform bridges would drop it.
+        failure = runCatching(block).exceptionOrNull() ?: return WhisperStatus.OK
+        return WhisperStatus.NATIVE_FAILURE
     }
 }
 
