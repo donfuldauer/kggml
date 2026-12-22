@@ -105,17 +105,27 @@ internal class TranscribeStream(
 
     /**
      * Collects [audioFlow] until it ends. [TranscribeEngine.close] stops a collection that is waiting for audio: it
-     * then fails with the engine's closed error.
+     * then fails with the engine's closed error. A [CancellationException] the flow itself raises (e.g. a timeout in it)
+     * is rethrown.
      */
     private suspend fun collect(audioFlow: Flow<FloatArray>) = coroutineScope {
-        val collector = launch { audioFlow.flowOn(audioDispatcher).collect(::accept) }
+        var cancellation: CancellationException? = null
+        val collector = launch {
+            try {
+                audioFlow.flowOn(audioDispatcher).collect(::accept)
+            } catch (e: CancellationException) {
+                cancellation = e
+                throw e
+            }
+        }
         val watcher = launch {
             engine.closedSignal.await()
             collector.cancel()
         }
         collector.join()
         watcher.cancel()
-        if (collector.isCancelled) throw engine.closedError() // only the watcher cancels it while this scope lives
+        // While this scope lives, the collector is cancelled by the watcher or by the audio flow's own cancellation.
+        if (collector.isCancelled) throw cancellation?.takeUnless { engine.isClosed } ?: engine.closedError()
     }
 
     private suspend fun accept(chunk: FloatArray) {

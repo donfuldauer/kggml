@@ -13,13 +13,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 /** [TranscribeEngine.transcribeStream] over [FakeTranscribeBridge]: committed / partial events, VAD turns, errors. */
 class TranscribeStreamTest {
@@ -301,6 +304,31 @@ class TranscribeStreamTest {
         assertFailsWith<IllegalArgumentException> {
             engine.transcribeStream(flow<FloatArray> { throw IllegalArgumentException("boom") }).toList()
         }
+        engine.close()
+    }
+
+    @Test
+    fun aCancellationRaisedByTheAudioFlowReachesTheCollector() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge())
+        val cancelled = assertFailsWith<CancellationException> {
+            engine.transcribeStream(
+                flow {
+                    emit(FakeTranscribeBridge.tone(0.5))
+                    throw CancellationException("microphone channel cancelled")
+                },
+            ).toList()
+        }
+        assertEquals("microphone channel cancelled", cancelled.message)
+        assertFailsWith<TimeoutCancellationException> {
+            engine.transcribeStream(
+                flow {
+                    emit(FakeTranscribeBridge.tone(0.5))
+                    withTimeout(1) { awaitCancellation() }
+                },
+            ).toList()
+        }
+        // The engine was never closed and stays usable.
+        assertTrue(committed(engine.transcribeStream(chunks(FakeTranscribeBridge.tone(1.0), 4_000)).toList()).isNotEmpty())
         engine.close()
     }
 
