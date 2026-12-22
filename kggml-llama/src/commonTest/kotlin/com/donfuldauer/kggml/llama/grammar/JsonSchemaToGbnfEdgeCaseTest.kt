@@ -39,6 +39,16 @@ class JsonSchemaToGbnfEdgeCaseTest {
     }
 
     @Test
+    fun dynamicAndRecursiveReferencesAreRejected() {
+        val anchor = """{"${d}dynamicAnchor":"n","type":"integer"}"""
+        assertRejected("""{"${d}defs":{"n":$anchor},"${d}dynamicRef":"#n"}""", "keyword '${d}dynamicRef' is not supported")
+        assertRejected(
+            """{"type":"object","properties":{"c":{"${d}recursiveRef":"#"}}}""",
+            "keyword '${d}recursiveRef' is not supported",
+        )
+    }
+
+    @Test
     fun schemaShapesAreValidated() {
         assertRejected("""{"type":5}""", "'type' must be a string or an array of strings")
         assertRejected("""{"type":[1]}""", "'type' must be a string or an array of strings")
@@ -224,6 +234,27 @@ class JsonSchemaToGbnfEdgeCaseTest {
         assertEquals("""string ":" space integer""", g["root-kv"])
         assertEquals(""""{" space ( root-kv ( "," space root-kv )* )? "}" space""", g["root-1"])
         assertEquals("""string ":" space value""", rules("""{"type":"object","additionalProperties":true}""")["root-kv"])
+    }
+
+    @Test
+    fun keywordsThatRestrictNothingImplyNoType() {
+        for (keyword in listOf(
+            """"additionalProperties":true""",
+            """"additionalProperties":{}""",
+            """"items":true""",
+            """"items":{}""",
+            """"properties":{}""",
+        )) {
+            assertEquals("value", rules("{$keyword}")["root"], keyword)
+        }
+        val payload = rules("""{"type":"object","properties":{"payload":{"items":{}}},"required":["payload"]}""")
+        assertEquals(""""\"payload\"" space ":" space value""", payload["root-payload-kv"])
+        // Next to a keyword that does restrict, the type of that one counts.
+        assertEquals(
+            """"[" space ( boolean ( "," space boolean )* )? "]" space""",
+            rules("""{"additionalProperties":true,"items":{"type":"boolean"}}""")["root-1"],
+        )
+        assertEquals(""""{" space "}" space""", rules("""{"properties":{},"additionalProperties":false}""")["root-1"])
     }
 
     @Test

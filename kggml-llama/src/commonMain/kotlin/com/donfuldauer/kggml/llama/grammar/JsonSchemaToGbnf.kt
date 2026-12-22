@@ -14,7 +14,7 @@ internal object JsonSchemaToGbnf {
     private val UNSUPPORTED = listOf(
         "pattern", "patternProperties", "not", "if", "then", "else", "dependentSchemas", "dependentRequired", "dependencies",
         "minProperties", "maxProperties", "propertyNames", "unevaluatedProperties", "uniqueItems", "contains", "minContains",
-        "maxContains", "unevaluatedItems",
+        "maxContains", "unevaluatedItems", "\$dynamicRef", "\$recursiveRef",
     )
 
     /** Values of restricting keywords that accept every instance, so they are allowed (e.g. `uniqueItems: false`). */
@@ -214,10 +214,13 @@ internal object JsonSchemaToGbnf {
         }
 
         /** The type a schema without `type` describes, judged by its type-specific keywords; `null`: any value. */
-        private fun impliedType(schema: Json.Obj): String? = when {
-            schema["properties"] != null || schema["additionalProperties"] != null -> "object"
-            schema["items"] != null || schema["prefixItems"] != null -> "array"
-            else -> TYPE_KEYWORDS.entries.firstOrNull { (k, _) -> schema[k]?.let { !isNoOp(k, it) } == true }?.value
+        private fun impliedType(schema: Json.Obj): String? {
+            fun restricts(keyword: String) = schema[keyword]?.let { !isNoOp(keyword, it) } == true
+            return when {
+                restricts("properties") || restricts("additionalProperties") -> "object"
+                restricts("items") || schema["prefixItems"] != null -> "array" // `prefixItems: []` is the empty array
+                else -> TYPE_KEYWORDS.entries.firstOrNull { (k, _) -> restricts(k) }?.value
+            }
         }
 
         /**

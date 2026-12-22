@@ -399,8 +399,8 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
          *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
          *   `uniqueItems: true`, `contains`, `propertyNames`, `dependentRequired`, `unevaluatedProperties`, remote
-         *   `$ref`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` / `const` inside an
-         *   `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
+         *   `$ref`, `$dynamicRef`, `$recursiveRef`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` /
+         *   `const` inside an `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
          *   `additionalProperties: false` in an `allOf` component that does not declare every merged property,
          *   `properties`, `required` or another restricting keyword next to `$ref`, `anyOf` or `oneOf`): such
          *   keywords are rejected, never ignored.
