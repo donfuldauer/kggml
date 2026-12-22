@@ -102,7 +102,7 @@ internal object ChatTools {
         return calls.items.mapIndexed { index, item ->
             val call = item as? Json.Obj ?: throw InvalidInputException("the agent add-on returned an invalid tool call")
             val id = (call["id"] as? Json.Str)?.value.orEmpty()
-            val name = (call["name"] as? Json.Str)?.value.orEmpty().ifEmpty { "unknown" }
+            val name = (call["name"] as? Json.Str)?.value.orEmpty().ifBlank { "unknown" }
             val arguments = (call["arguments"] as? Json.Str)?.value.orEmpty()
             ToolCall(id.ifEmpty { ids.of(index) }, name, arguments)
         }
