@@ -151,7 +151,7 @@ internal expect fun platformWhisperAutoPolicy(): WhisperAutoPolicy
  * [close].
  *
  * Audio crosses into native code zero-copy: 16 kHz mono `FloatArray`s are read in place by whisper.cpp; other
- * rates / channel counts and `ShortArray` input are converted natively (pinned input, one output buffer).
+ * rates / channel counts and `ShortArray` input are converted natively (one output buffer).
  *
  * Cancellation is cooperative and prompt: cancelling the coroutine that called [transcribe] sets the native
  * abort flag, which whisper.cpp polls inside every ggml graph computation, so decoding stops within one graph
@@ -342,8 +342,8 @@ public class WhisperEngine internal constructor(
     }
 
     /**
-     * Transcribes interleaved signed 16-bit PCM (normalized as `sample / 32768`). The array is read in place by
-     * the native converter; see the `FloatArray` overload for the remaining semantics.
+     * Transcribes interleaved signed 16-bit PCM (normalized as `sample / 32768`). The array is
+     * converted natively, without a copy in Kotlin; see the `FloatArray` overload for the remaining semantics.
      */
     public suspend fun transcribe(
         samples: ShortArray,

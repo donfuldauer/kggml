@@ -7,10 +7,11 @@
 //    InferenceException hierarchy of :kggml-core-api.
 //  * PCM to transcribe is copied once into native memory (GetFloatArrayRegion) before whisper.cpp runs, never
 //    pinned: a JNI critical region blocks the GC of the whole process on ART, so it is never held across an
-//    inference (#218). PinnedArray (GetPrimitiveArrayCritical, released on every path by RAII) is used only for
-//    short, bounded work: the resampler / downmixer and copying their output into a Java array. No other JNI
-//    function is called on the same thread while an array is pinned (a review rule).
-//    scripts/ci/check-jni-critical.sh rejects a PinnedArray in scope at a direct inference call.
+//    inference (#218). PCM to resample / downmix is copied slice by slice (kggml/jni_pcm_slices.hpp), since a recording
+//    can take seconds to convert. PinnedArray (GetPrimitiveArrayCritical, released on every path by RAII) is used
+//    only for short, bounded work: the resampler's tail. No other JNI function is called on the same thread while an
+//    array is pinned (a review rule). scripts/ci/check-jni-critical.sh rejects a PinnedArray in scope at a direct
+//    inference or one-shot conversion call.
 //  * Streaming transcriptions and transcribeEvents call back into Kotlin (WhisperSegmentListener.onNewSegments,
 //    WhisperTranscriptionListener.onNewSegments / onProgress, #409) on the calling
 //    thread; pending Java exceptions raised by the listener are cleared and turned into an error status that
@@ -21,6 +22,7 @@
 
 #include <jni.h>
 
+#include <kggml/jni_pcm_slices.hpp>
 #include <kggml/jni_pinned_array.hpp>
 
 #include "kggml_whisper.h"
@@ -33,6 +35,7 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <new>
 #include <string>
 #include <algorithm>
@@ -399,7 +402,22 @@ std::vector<float> copy_samples(JNIEnv * env, jfloatArray samples, jint count) {
     return pcm;
 }
 
-jint resampler_process(JNIEnv * env, jlong handle, jarray in, jint frames, jint samples_per_frame, jfloatArray out,
+/// Feeds `frames` interleaved frames of `in` (jfloatArray / jshortArray of `Sample`) to `resampler`, slice by slice
+/// (kggml/jni_pcm_slices.hpp).
+template <typename Sample, typename Array>
+kggml_status resample(JNIEnv * env, kggml_whisper_resampler * resampler, Array in, jint frames, jint channels,
+                      jfloatArray out, size_t & produced) {
+    return kggml::jni::resample_in_slices<Sample>(
+        env, in, frames, channels, out,
+        [&](size_t n, size_t * bound) { return kggml_whisper_resampler_max_output(resampler, n, bound); },
+        [&](const void * src, size_t n, float * dst, size_t capacity, size_t * written) {
+            return kggml_whisper_resampler_process(resampler, src, n, dst, capacity, written);
+        },
+        produced);
+}
+
+template <typename Sample, typename Array>
+jint resampler_process(JNIEnv * env, jlong handle, Array in, jint frames, jint samples_per_frame, jfloatArray out,
                        jintArray out_frames) {
     if (in == nullptr || out == nullptr || out_frames == nullptr || env->GetArrayLength(out_frames) < 1 || frames < 0 ||
         samples_per_frame <= 0) {
@@ -408,23 +426,17 @@ jint resampler_process(JNIEnv * env, jlong handle, jarray in, jint frames, jint 
     if (static_cast<int64_t>(env->GetArrayLength(in)) < static_cast<int64_t>(frames) * samples_per_frame) {
         return KGGML_STATUS_INVALID_ARGUMENT;
     }
-    const jsize capacity = env->GetArrayLength(out);
     size_t produced = 0;
-    kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
-    {
-        PinnedArray src(env, in, JNI_ABORT);
-        PinnedArray dst(env, out, 0);
-        if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-        status =
-            kggml_whisper_resampler_process(resampler_from_handle(handle), src.get(), static_cast<size_t>(frames),
-                                            static_cast<float *>(dst.get()), static_cast<size_t>(capacity), &produced);
-    }
+    const kggml_status status =
+        resample<Sample>(env, resampler_from_handle(handle), in, frames, samples_per_frame, out, produced);
     const jint jproduced = produced > static_cast<size_t>(INT32_MAX) ? INT32_MAX : static_cast<jint>(produced);
     env->SetIntArrayRegion(out_frames, 0, 1, &jproduced);
     return static_cast<jint>(status);
 }
 
-jint pcm_to_whisper(JNIEnv * env, jarray in, jint format, jint frames, jint channels, jint sample_rate, jint quality,
+/// kggml_whisper_pcm_to_whisper() of a Java array of any length: the same resampler, fed slice by slice.
+template <typename Sample, typename Array>
+jint pcm_to_whisper(JNIEnv * env, Array in, jint format, jint frames, jint channels, jint sample_rate, jint quality,
                     jfloatArray out, jintArray out_frames) {
     if (in == nullptr || out == nullptr || out_frames == nullptr || env->GetArrayLength(out_frames) < 1 || frames < 0 ||
         channels <= 0) {
@@ -433,16 +445,26 @@ jint pcm_to_whisper(JNIEnv * env, jarray in, jint format, jint frames, jint chan
     if (static_cast<int64_t>(env->GetArrayLength(in)) < static_cast<int64_t>(frames) * channels) {
         return KGGML_STATUS_INVALID_ARGUMENT;
     }
-    const jsize capacity = env->GetArrayLength(out);
     size_t produced = 0;
-    kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
-    {
-        PinnedArray src(env, in, JNI_ABORT);
-        PinnedArray dst(env, out, 0);
-        if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-        status =
-            kggml_whisper_pcm_to_whisper(src.get(), format, static_cast<size_t>(frames), channels, sample_rate, quality,
-                                         static_cast<float *>(dst.get()), static_cast<size_t>(capacity), &produced);
+    kggml_whisper_resampler * created = nullptr;
+    kggml_status status =
+        kggml_whisper_resampler_create(sample_rate, KGGML_WHISPER_SAMPLE_RATE, channels, format, quality, &created);
+    const std::unique_ptr<kggml_whisper_resampler, decltype(&kggml_whisper_resampler_free)> resampler(
+        created, &kggml_whisper_resampler_free);
+    if (status == KGGML_STATUS_OK) {
+        // Rejects an `out` smaller than the whole output, tail included (for a new resampler that is the bound).
+        status = resample<Sample>(env, resampler.get(), in, frames, channels, out, produced);
+    }
+    if (status == KGGML_STATUS_OK) {
+        size_t tail = 0;
+        status = kggml::jni::flush_resampler(
+            env, out, produced,
+            [&](size_t n, size_t * bound) { return kggml_whisper_resampler_max_output(resampler.get(), n, bound); },
+            [&](float * dst, size_t capacity, size_t * written) {
+                return kggml_whisper_resampler_flush(resampler.get(), dst, capacity, written);
+            },
+            tail);
+        produced += tail;
     }
     const jint jproduced = produced > static_cast<size_t>(INT32_MAX) ? INT32_MAX : static_cast<jint>(produced);
     env->SetIntArrayRegion(out_frames, 0, 1, &jproduced);
@@ -1093,18 +1115,18 @@ JNIEXPORT jlong JNICALL KGGML_JNI(nativeResamplerMaxOutput)(JNIEnv *, jclass, jl
     }
 }
 
-/** Feeds `frames` interleaved float frames (pinned zero-copy). `outFrames[0]` = frames written. */
+/** Feeds `frames` interleaved float frames (copied in slices). `outFrames[0]` = frames written. */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeResamplerProcessF32)(JNIEnv * env, jclass, jlong handle, jfloatArray in,
                                                             jint frames, jint channels, jfloatArray out,
                                                             jintArray outFrames) {
-    return jni_guard([&] { return resampler_process(env, handle, in, frames, channels, out, outFrames); });
+    return jni_guard([&] { return resampler_process<jfloat>(env, handle, in, frames, channels, out, outFrames); });
 }
 
-/** Feeds `frames` interleaved int16 frames (pinned zero-copy). `outFrames[0]` = frames written. */
+/** Feeds `frames` interleaved int16 frames (copied in slices). `outFrames[0]` = frames written. */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeResamplerProcessS16)(JNIEnv * env, jclass, jlong handle, jshortArray in,
                                                             jint frames, jint channels, jfloatArray out,
                                                             jintArray outFrames) {
-    return jni_guard([&] { return resampler_process(env, handle, in, frames, channels, out, outFrames); });
+    return jni_guard([&] { return resampler_process<jshort>(env, handle, in, frames, channels, out, outFrames); });
 }
 
 /** Emits the resampler's tail. `outFrames[0]` = frames written. */
@@ -1144,20 +1166,22 @@ JNIEXPORT jlong JNICALL KGGML_JNI(nativeResampledLength)(JNIEnv *, jclass, jlong
     }
 }
 
-/** Converts interleaved float PCM to 16 kHz mono (both arrays pinned zero-copy). Returns a kggml_status. */
+/** Converts interleaved float PCM to 16 kHz mono (both arrays copied in slices, never pinned). Returns a kggml_status. */
 JNIEXPORT jint JNICALL KGGML_JNI(nativePcmF32ToWhisper)(JNIEnv * env, jclass, jfloatArray in, jint frames,
                                                         jint channels, jint sampleRate, jint quality, jfloatArray out,
                                                         jintArray outFrames) {
-    return jni_guard(
-        [&] { return pcm_to_whisper(env, in, KGGML_PCM_F32, frames, channels, sampleRate, quality, out, outFrames); });
+    return jni_guard([&] {
+        return pcm_to_whisper<jfloat>(env, in, KGGML_PCM_F32, frames, channels, sampleRate, quality, out, outFrames);
+    });
 }
 
-/** Converts interleaved int16 PCM to 16 kHz mono float (both arrays pinned zero-copy). Returns a kggml_status. */
+/** Converts interleaved int16 PCM to 16 kHz mono float (both arrays copied in slices, never pinned). Returns a kggml_status. */
 JNIEXPORT jint JNICALL KGGML_JNI(nativePcmS16ToWhisper)(JNIEnv * env, jclass, jshortArray in, jint frames,
                                                         jint channels, jint sampleRate, jint quality, jfloatArray out,
                                                         jintArray outFrames) {
-    return jni_guard(
-        [&] { return pcm_to_whisper(env, in, KGGML_PCM_S16, frames, channels, sampleRate, quality, out, outFrames); });
+    return jni_guard([&] {
+        return pcm_to_whisper<jshort>(env, in, KGGML_PCM_S16, frames, channels, sampleRate, quality, out, outFrames);
+    });
 }
 
 /* ---------------------------------------------------------------------------------------------------- */

@@ -5,8 +5,10 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
+import kotlin.random.Random
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -62,6 +64,32 @@ class JvmNativeTranscribeTest : NativeTranscribeContract() {
             "67b68af0890ecab8f2529f7a2660f1b896523c615329b7eeb3cd82c7035946f1",
             digest.joinToString("") { "%02x".format(it) },
         )
+    }
+
+    @Test
+    fun aRecordingLongerThanOneSliceConvertsLikeAStreamOfSmallChunks() {
+        // The JNI bridge converts in slices of 65,536 samples; the result must not depend on where they are cut.
+        val bridge = JniTranscribeBridge(jvmTranscribeLoader::load)
+        val frames = 100_001
+        val input = Random(206).let { random -> FloatArray(frames * 2) { random.nextFloat() * 2f - 1f } }
+        val expected = ArrayList<Float>()
+        val buffer = FloatArray(4_096)
+        val resampler = bridge.resamplerCreate(48_000, 2).handle
+        for (start in 0 until frames step 1_000) {
+            val n = minOf(1_000, frames - start)
+            val result = bridge.resamplerProcess(resampler, input.copyOfRange(start * 2, (start + n) * 2), n, 2, buffer)
+            assertEquals(TranscribeStatus.OK, result.status)
+            repeat(result.value) { expected += buffer[it] }
+        }
+        repeat(bridge.resamplerFlush(resampler, buffer).value) { expected += buffer[it] }
+        bridge.resamplerFree(resampler)
+
+        val out = FloatArray(expected.size)
+        assertEquals(RawIntResult(TranscribeStatus.OK, out.size), bridge.pcmConvert(input, frames, 2, 48_000, out))
+        assertContentEquals(expected.toFloatArray(), out)
+        val short = FloatArray(out.size - 1)
+        assertEquals(TranscribeStatus.BUFFER_TOO_SMALL, bridge.pcmConvert(input, frames, 2, 48_000, short).status)
+        assertTrue(short.all { it == 0f }, "nothing is written")
     }
 
     @Test
