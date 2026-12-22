@@ -1480,6 +1480,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                          std::to_string(n_batch) + ")")
                             .c_str());
         }
+        // llama.cpp pools each micro-batch on its own, so the vector would cover the last one only. LAST reads just the
+        // final token, whichever micro-batch holds it.
+        const auto n_ubatch = static_cast<int32_t>(llama_n_ubatch(context->ctx));
+        const enum llama_pooling_type pooling = llama_pooling_type(context->ctx);
+        if (context->embeddings && pooling != LLAMA_POOLING_TYPE_NONE && pooling != LLAMA_POOLING_TYPE_LAST &&
+            n_tokens > n_ubatch) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("a pooled embedding needs all " + std::to_string(n_tokens) +
+                         " tokens in one micro-batch (n_ubatch " + std::to_string(n_ubatch) + ")")
+                            .c_str());
+        }
 
         llama_memory_t memory = llama_get_memory(context->ctx);
         const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);

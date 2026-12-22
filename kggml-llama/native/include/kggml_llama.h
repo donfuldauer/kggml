@@ -277,7 +277,8 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
  * kggml_llama_get_embeddings(). Returns KGGML_STATUS_CANCELLED if an abort was requested before or during the
  * call (the KV cache then holds a partial batch: remove it with kggml_llama_memory_seq_rm()),
  * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids (and, in a
- * pooled embeddings context, for more than n_batch tokens: the pooled embedding covers one batch), and
+ * pooled embeddings context, for more than n_batch tokens, or more than n_ubatch unless the pooling is LAST: the
+ * pooled embedding covers one micro-batch), and
  * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full). On any other
  * failure than CANCELLED the positions of this batch that the sequence did not hold before the call are removed
  * again, so no partial batch stays in the KV cache (except in memories without partial removal, such as recurrent
