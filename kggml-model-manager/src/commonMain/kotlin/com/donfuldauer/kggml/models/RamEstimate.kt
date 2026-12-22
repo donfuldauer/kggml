@@ -70,6 +70,11 @@ private const val MIB = 1024L * 1024L
 private const val F32_BYTES = 4L
 private const val F16_BYTES = 2L
 
+private const val MINIMAX_01 = "minimax-01"
+
+/** Hybrid architectures whose layers each run attention and a state-space model side by side, keeping both states. */
+private val PARALLEL_HYBRID_ARCHITECTURES = setOf("falcon-h1")
+
 /** Architectures llama.cpp runs with an encoder (`llama_model_has_encoder`): `n_outputs_max` stays `n_batch`. */
 private val ENCODER_ARCHITECTURES = setOf("t5", "t5encoder", "eagle3", "dflash")
 
@@ -88,13 +93,14 @@ private val ENCODER_ARCHITECTURES = setOf("t5", "t5encoder", "eagle3", "dflash")
  *
  * Hybrid models keep a KV cache only for their attention layers, like llama.cpp: the recurrent layers are those
  * `<arch>.attention.recurrent_layers` marks, else all but every `<arch>.full_attention_interval`-th layer (default 4
- * for the `qwen3next` / `qwen35` / `qwen35moe` / `qwen4exp` architectures), else those with zero KV heads in a
- * per-layer `<arch>.attention.head_count_kv` array (whose other entries size their layer's KV cache), and every layer
- * of a model without attention heads but with a recurrent state (Mamba, RWKV); `nextn_predict_layers` trailing
- * layers are never recurrent. Each recurrent layer adds one sequence's F32 state from the `<arch>.ssm.*` keys
- * (`(conv_kernel - 1) * (inner_size + 2 * group_count * state_size) + state_size * inner_size` elements), the
- * `wkv.head_size` / `token_shift_count` keys (RWKV) or `shortconv.l_cache` (LFM2). Recurrent layers of other kinds
- * count no state.
+ * for the `qwen3next` / `qwen35` / `qwen35moe` / `qwen4exp` architectures, 8 for `minimax-01`), else those with
+ * zero KV heads in a per-layer `<arch>.attention.head_count_kv` array (whose other entries size their layer's KV
+ * cache), and every layer of a model without attention heads but with a recurrent state (Mamba, RWKV);
+ * `nextn_predict_layers` trailing layers are never recurrent. Each recurrent layer adds one sequence's F32 state from
+ * the `<arch>.ssm.*` keys (`(conv_kernel - 1) * (inner_size + 2 * group_count * state_size) + state_size * inner_size`
+ * elements), the `wkv.head_size` / `token_shift_count` keys (RWKV), `shortconv.l_cache` (LFM2) or the attention head
+ * size (`minimax-01` linear attention: `key_length * key_length * head_count` elements). Recurrent layers of other kinds
+ * count no state. Every layer of a `falcon-h1` model keeps both a KV cache and a recurrent state.
  *
  * Missing hyper-parameters (non-LLM GGUF files such as CLIP projectors or diffusion models) count as zero, so the
  * estimate degrades to the weights plus overhead.
@@ -163,8 +169,9 @@ public fun estimateLlmPeakRam(
 }
 
 /**
- * Which layers of an LLM keep a KV cache and how many KV heads each has, and the recurrent state of the others,
- * mirroring llama.cpp's `llama_hparams::is_recr`, `n_embd_r` and `n_embd_s`.
+ * Which layers of an LLM keep a KV cache and how many KV heads each has, and the recurrent state of the others (of
+ * every layer for [PARALLEL_HYBRID_ARCHITECTURES]), mirroring llama.cpp's `llama_hparams::is_recr`, `n_embd_r` and
+ * `n_embd_s`.
  *
  * @property kvLayers attention layers grouped by KV head count: heads -> number of layers.
  * @property recurrentStateBytes F32 recurrent state of one sequence over every recurrent layer.
@@ -177,22 +184,33 @@ private class LlmLayerLayout(val kvLayers: Map<Long, Long>, val recurrentStateBy
             val headsKv = header.headCountKv ?: 0L
             val stateBytes = checkedMultiply(keys.recurrentStateElements(), F32_BYTES)
             val pattern = RecurrentPattern.of(keys, allRecurrent = headsKv == 0L && stateBytes > 0)
-            // Closed form for plain transformers, and for block counts no real model has (a corrupt header, which
-            // the size arithmetic then reports instead of a per-layer loop running for ever).
+            val parallel = keys.architecture in PARALLEL_HYBRID_ARCHITECTURES
+            // Closed form for models whose layers are all alike, and for block counts no real model has (a corrupt
+            // header, which the size arithmetic then reports instead of a per-layer loop running for ever).
             if (pattern == null || blockCount !in 0..MAX_PER_LAYER_BLOCKS) {
-                return LlmLayerLayout(mapOf(headsKv to blockCount), 0L)
+                return LlmLayerLayout(mapOf(headsKv to blockCount), if (parallel) checkedMultiply(blockCount, stateBytes) else 0L)
             }
+            return ofLayers(keys, pattern, blockCount, headsKv, stateBytes)
+        }
+
+        /** The layout of a model whose layers differ, or have per-layer keys, counted layer by layer. */
+        private fun ofLayers(
+            keys: LayoutKeys,
+            pattern: RecurrentPattern,
+            blockCount: Long,
+            headsKv: Long,
+            stateBytes: Long,
+        ): LlmLayerLayout {
+            val parallel = keys.architecture in PARALLEL_HYBRID_ARCHITECTURES
             val trunkLayers = blockCount - minOf(keys.nonNegative("nextn_predict_layers"), blockCount)
             val kvLayers = LinkedHashMap<Long, Long>()
             var recurrentLayers = 0L
             for (il in 0 until blockCount) {
                 val heads = pattern.kvHeads(il) ?: headsKv
                 if (heads < 0) throw ModelFormatException("negative KV head count $heads in layer $il")
-                if (il < trunkLayers && pattern.isRecurrent(il, heads)) {
-                    recurrentLayers++
-                } else if (heads > 0) {
-                    kvLayers[heads] = (kvLayers[heads] ?: 0L) + 1
-                }
+                val recurrent = parallel || (il < trunkLayers && pattern.isRecurrent(il, heads))
+                if (recurrent) recurrentLayers++
+                if ((parallel || !recurrent) && heads > 0) kvLayers[heads] = (kvLayers[heads] ?: 0L) + 1
             }
             return LlmLayerLayout(kvLayers, checkedMultiply(recurrentLayers, stateBytes))
         }
@@ -216,7 +234,7 @@ private class LayoutKeys(private val header: GgufModelHeader) {
         return value
     }
 
-    /** `n_embd_r() + n_embd_s()` of llama.cpp for RWKV, LFM2 short-convolution and Mamba-style layers. */
+    /** `n_embd_r() + n_embd_s()` of llama.cpp for RWKV, LFM2 short-convolution, MiniMax-01 and Mamba-style layers. */
     fun recurrentStateElements(): Long {
         val embd = header.embeddingLength ?: 0L
         val wkvHeadSize = nonNegative("wkv.head_size")
@@ -224,6 +242,10 @@ private class LayoutKeys(private val header: GgufModelHeader) {
         return when {
             wkvHeadSize > 0 -> checkedAdd(checkedMultiply(nonNegative("token_shift_count"), embd), checkedMultiply(embd, wkvHeadSize))
             shortConvCache > 0 -> checkedMultiply(embd, shortConvCache - 1)
+            architecture == MINIMAX_01 -> {
+                val headSize = header.keyLength ?: 0L
+                checkedMultiply(checkedMultiply(headSize, headSize), header.headCount ?: 0L)
+            }
             else -> {
                 val convKernel = nonNegative("ssm.conv_kernel")
                 val inner = nonNegative("ssm.inner_size")
@@ -262,16 +284,15 @@ private class RecurrentPattern(
     }
 
     companion object {
-        /** Architectures whose llama.cpp loader defaults `full_attention_interval` to 4 when the key is absent. */
-        private val INTERVAL_4_ARCHITECTURES = setOf("qwen3next", "qwen35", "qwen35moe", "qwen4exp")
-        private const val DEFAULT_FULL_ATTENTION_INTERVAL = 4L
+        /** The `full_attention_interval` llama.cpp's loader assumes, per architecture, when the key is absent. */
+        private val DEFAULT_FULL_ATTENTION_INTERVALS =
+            mapOf("qwen3next" to 4L, "qwen35" to 4L, "qwen35moe" to 4L, "qwen4exp" to 4L, MINIMAX_01 to 8L)
 
         /** The pattern of the model [keys] describe, or `null` for a plain transformer (every layer attention). */
         fun of(keys: LayoutKeys, allRecurrent: Boolean): RecurrentPattern? {
             val flags = keys.array("attention.recurrent_layers")
             val headArray = keys.array("attention.head_count_kv")
-            val interval = keys.long("full_attention_interval")
-                ?: DEFAULT_FULL_ATTENTION_INTERVAL.takeIf { keys.architecture in INTERVAL_4_ARCHITECTURES }
+            val interval = keys.long("full_attention_interval") ?: DEFAULT_FULL_ATTENTION_INTERVALS[keys.architecture]
             if (interval != null && interval <= 0) {
                 throw ModelFormatException("${keys.key("full_attention_interval")} $interval is not positive")
             }
