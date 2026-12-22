@@ -116,6 +116,9 @@ class ModelManagerController(
      * the row.
      */
     private val downloadGenerations = HashMap<String, Int>()
+
+    /** Per catalog id, bumped when its file is deleted, so [verify] and [inspect] never put a deleted file's result on the row. */
+    private val deletions = HashMap<String, Int>()
     private var closed = false
 
     init {
@@ -238,11 +241,12 @@ class ModelManagerController(
         val row = mutableState.value.row(id)
         if (!row.isInstalled || row.working) return
         updateRow(id) { it.copy(working = true, error = null) }
+        val deletion = deletions[id]
         scope.launch {
             try {
                 val digest = withContext(ioDispatcher) { store.sha256(row.model.fileName) }
                 val expected = row.model.sha256?.lowercase()
-                updateRow(id) {
+                updateRowUnlessDeleted(id, deletion) {
                     it.copy(
                         sha256 = digest,
                         verification = when {
@@ -255,9 +259,9 @@ class ModelManagerController(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                updateRow(id) { it.copy(error = t.describe()) }
+                updateRowUnlessDeleted(id, deletion) { it.copy(error = t.describe()) }
             } finally {
-                updateRow(id) { it.copy(working = false) }
+                updateRowUnlessDeleted(id, deletion) { it.copy(working = false) }
             }
         }
     }
@@ -266,10 +270,11 @@ class ModelManagerController(
     fun inspect(id: String) {
         val row = mutableState.value.row(id)
         val path = row.installedPath ?: return
+        val deletion = deletions[id]
         scope.launch {
             val result = withContext(ioDispatcher) { runCatching { store.inspect(path) } }
             result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-            updateRow(id) {
+            updateRowUnlessDeleted(id, deletion) {
                 it.copy(
                     metadata = result.getOrNull(),
                     metadataError = result.exceptionOrNull()?.let { e -> "Header not inspectable: ${e.describe()}" },
@@ -285,6 +290,7 @@ class ModelManagerController(
         scope.launch {
             try {
                 withContext(ioDispatcher) { store.delete(row.model.fileName) }
+                deletions[id] = (deletions[id] ?: 0) + 1
                 updateRow(id) { CatalogRow(it.model) }
                 mutableState.update { it.copy(status = "Deleted ${row.model.fileName}") }
             } catch (e: CancellationException) {
@@ -452,6 +458,11 @@ class ModelManagerController(
 
     private fun updateRow(id: String, transform: (CatalogRow) -> CatalogRow) = mutableState.update { state ->
         state.copy(rows = state.rows.map { if (it.model.id == id) transform(it) else it })
+    }
+
+    /** [updateRow], unless the file of [id] was deleted since [deletion] (its [deletions] entry) was read. */
+    private fun updateRowUnlessDeleted(id: String, deletion: Int?, transform: (CatalogRow) -> CatalogRow) {
+        if (deletions[id] == deletion) updateRow(id, transform)
     }
 
     private companion object {
