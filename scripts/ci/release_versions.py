@@ -17,7 +17,8 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
                            release (`0.1.0`, v0.1.0) in the user-facing documents, except statements about that
-                           release ("from 0.1.0 on", "since 0.1.0", "0.1.0 or later"). Prints each changed file.
+                           release ("from 0.1.0 on", "since 0.1.0", "0.1.0 or later", "written against 0.1.0"). Prints
+                           each changed file.
   sample-version           Print the Kggml version the standalone samples pin (fails unless they all pin the same one).
   set-sample-version X.Y.Z Release tooling: pin the standalone samples (`kggml = "..."` in
                            samples/*/gradle/libs.versions.toml) to X.Y.Z. The release pull request moves them to the
@@ -42,10 +43,11 @@ SNAPSHOT = re.compile(r"^(\d+)\.(\d+)\.(\d+)-SNAPSHOT$")
 MAINTENANCE_BRANCH = re.compile(r"^release/(\d+)\.(\d+)\.x$")
 PROPERTIES = "gradle.properties"
 # Text around a version that makes it a statement about that release, which stays true after the next one: "from X on",
-# "since X", "before X", "until X", "new / moved to ... in X", "X or later", "X and earlier".
+# "since X", "before X", "until X", "new / moved to ... in X", "written against (the) X", "X or later", "X and earlier".
 RELEASE_NAME = r"(?:(?:version|release|Kggml)\s+)?`?$"
 HISTORY_BEFORE = re.compile(
-    rf"\b(?:since|before|until|(?:new|added|introduced|changed|removed|moved|split|shipped)\b[^.;:|()]{{0,80}}?\bin)\s+{RELEASE_NAME}",
+    r"\b(?:since|before|until|written\s+against(?:\s+the)?|"
+    rf"(?:new|added|introduced|changed|removed|moved|split|shipped)\b[^.;:|()]{{0,80}}?\bin)\s+{RELEASE_NAME}",
     re.IGNORECASE,
 )
 FROM_BEFORE = re.compile(rf"\bfrom\s+{RELEASE_NAME}", re.IGNORECASE)

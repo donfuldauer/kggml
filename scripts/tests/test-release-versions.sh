@@ -70,6 +70,8 @@ The add-on (from 0.1.0 on; earlier releases had it in the engine), from `0.1.0` 
 Needs 0.1.0 or later; 0.1.0 and earlier had no add-on; before 0.1.0 it was built in.
 Download from v0.1.0 or see 0.1.0 on GitHub; the samples run on 0.1.0.
 EOF
+  printf '%s\n' '/** Code written against the v0.1.0 API that must keep compiling, also when written against 0.1.0. */' \
+    >"${repo}/docs-snippets/Compat.kt"
   printf 'Third-party: libfoo 0.1.0 (MIT)\n' >"${repo}/NOTICE"
   printf 'implementation(platform("com.donfuldauer:kggml-bom:0.1.0"))\nval kggmlVersion = "0.1.0"\n' \
     >"${repo}/docs-snippets/Snippets.kts"
@@ -139,6 +141,9 @@ expect_out "historical statements (from X on, since X, new in X, X or later) kee
   head -n 3 "${repo}/samples/README.md"
 expect_grep "...while plain mentions next to them move" \
   'Download from v0.2.0 or see 0.2.0 on GitHub; the samples run on 0.2.0' "${repo}/samples/README.md"
+expect_out "...and so does the release a compatibility snippet was written against" \
+  '/** Code written against the v0.1.0 API that must keep compiling, also when written against 0.1.0. */' \
+  cat "${repo}/docs-snippets/Compat.kt"
 expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
 # post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.
