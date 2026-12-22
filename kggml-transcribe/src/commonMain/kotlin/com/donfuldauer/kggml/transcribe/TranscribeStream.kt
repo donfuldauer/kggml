@@ -61,6 +61,9 @@ internal class TranscribeStream(
     private var pending = FloatArray(FEED_SAMPLES * 2)
     private var pendingCount = 0
 
+    /** Most audio of one native stream or turn: only Moonshine decodes have a limit. */
+    private val maxDecodeSamples = maxDecodeSamples(engine.modelInfo.family)
+
     // VAD: turns committed by the detector during the last accept(), and how much of the turn in progress was fed.
     private val turns = ArrayDeque<SpeechTurn>()
     private var fedInTurn = 0
@@ -174,17 +177,17 @@ internal class TranscribeStream(
         if (pendingCount >= FEED_SAMPLES) feedPending()
     }
 
-    /** Feeds the buffered audio; a native stream that reaches [MAX_DECODE_MS] ends and the next one starts there. */
+    /** Feeds the buffered audio; a native stream that reaches [maxDecodeSamples] ends and the next one starts there. */
     private suspend fun feedPending() {
         val total = pendingCount
         pendingCount = 0
         var offset = 0
         while (offset < total) {
             if (!streamActive) beginStream(base = streamBase + streamFed)
-            val count = minOf((total - offset).toLong(), MAX_DECODE_SAMPLES - streamFed).toInt()
+            val count = minOf((total - offset).toLong(), maxDecodeSamples - streamFed).toInt()
             feed(pending, offset, count)
             offset += count
-            if (streamFed >= MAX_DECODE_SAMPLES) finalizeStream()
+            if (streamFed >= maxDecodeSamples) finalizeStream()
         }
     }
 
@@ -196,7 +199,8 @@ internal class TranscribeStream(
             minSpeechMs = vad.minSpeechMs,
             trailingSilenceMs = vad.trailingSilenceMs,
             preRollMs = vad.preRollMs,
-            maxTurnMs = minOf(vad.maxTurnMs, MAX_DECODE_MS), // never a turn longer than one decode can take
+            // Never a turn longer than one decode can take.
+            maxTurnMs = msOf(minOf(vad.maxTurnMs * SAMPLES_PER_MS, maxDecodeSamples)).toInt(),
         ),
         onTurn = turns::addLast,
     )
@@ -326,6 +330,8 @@ internal class TranscribeStream(
 
         const val MS_PER_SECOND = 1_000L
 
+        private const val SAMPLES_PER_MS = SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
+
         /**
          * The most audio one Moonshine decode covers (transcribe.cpp's `max_audio_ms`: 4,096 encoder positions of
          * 20 ms); a native stream ignores the audio after it, so a VAD turn is split there and a stream without VAD
@@ -335,6 +341,12 @@ internal class TranscribeStream(
 
         /** [MAX_DECODE_MS] in 16 kHz samples. */
         const val MAX_DECODE_SAMPLES = MAX_DECODE_MS * SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
+
+        /** The only family with a decode limit ([TranscribeModelInfo.family]). */
+        private const val MOONSHINE_FAMILY = "moonshine_streaming"
+
+        /** The most 16 kHz samples one decode of a [family] model covers; `Long.MAX_VALUE` when it has no limit. */
+        fun maxDecodeSamples(family: String): Long = if (family == MOONSHINE_FAMILY) MAX_DECODE_SAMPLES else Long.MAX_VALUE
 
         fun msOf(sample: Long): Long = sample * MS_PER_SECOND / SpeechToTextEngine.SAMPLE_RATE
     }

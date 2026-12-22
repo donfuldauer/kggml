@@ -170,6 +170,36 @@ class TranscribeStreamTest {
     }
 
     @Test
+    fun aStreamOfAnotherFamilyIsNotCutAtTheMoonshineDecodeLimit() = runTest {
+        for (vad in listOf(null, SpeechVadConfig(maxTurnMs = 200_000))) {
+            val bridge = FakeTranscribeBridge(family = "parakeet")
+            val engine = openTestEngine(bridge)
+            val events = engine.transcribeStream(
+                chunks(FakeTranscribeBridge.tone(83.0), 16_000),
+                options = SpeechStreamOptions(vad = vad),
+            ).toList()
+            assertEquals(1, bridge.begins.items.size, "vad=$vad")
+            assertEquals(1, bridge.finalizes.items.size, "vad=$vad")
+            assertEquals(83 * 16_000, bridge.feeds.items.sum(), "vad=$vad")
+            assertEquals(TranscriptionEvent.Completed(committed(events).size, 83_000), events.last(), "vad=$vad")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aTurnOfAnotherFamilyThatDoesNotStreamIsNotCutAtTheMoonshineDecodeLimit() = runTest {
+        val bridge = FakeTranscribeBridge(streaming = false, family = "parakeet")
+        val engine = openTestEngine(bridge)
+        val events = engine.transcribeStream(
+            chunks(FakeTranscribeBridge.tone(83.0), 16_000),
+            options = SpeechStreamOptions(vad = SpeechVadConfig(maxTurnMs = 200_000)),
+        ).toList()
+        assertEquals(1, bridge.runs.items.size)
+        assertEquals(1, committed(events).size)
+        engine.close()
+    }
+
+    @Test
     fun silenceAloneNeverReachesNativeCodeWithVad() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)

@@ -71,6 +71,8 @@ internal class FakeTranscribeBridge(
     var word: (index: Int) -> String = { " w$it" },
     /** The stream chunk sizes the model offers (`kggml_transcribe_stream_chunk_ms`), default first. */
     var chunkSizesMs: List<Int> = emptyList(),
+    /** The model family (`kggml_transcribe_model_family`). */
+    val family: String = "moonshine_streaming",
 ) : NativeTranscribeBridge {
     private class Stream(var language: String?, var fed: Long = 0L, var committedWords: Int = 0, var words: Int = 0)
 
@@ -142,7 +144,7 @@ internal class FakeTranscribeBridge(
         }
         return RawModelInfo(
             status = TranscribeStatus.OK,
-            family = "moonshine_streaming".encodeToByteArray(),
+            family = family.encodeToByteArray(),
             variant = "tiny".encodeToByteArray(),
             backendName = name.encodeToByteArray(),
             languageCount = languages.size,

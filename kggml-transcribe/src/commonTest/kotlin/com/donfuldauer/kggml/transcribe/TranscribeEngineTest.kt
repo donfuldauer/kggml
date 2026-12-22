@@ -180,6 +180,14 @@ class TranscribeEngineTest {
     }
 
     @Test
+    fun theLengthLimitOfAMoonshineDecodeDoesNotApplyToOtherFamilies() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge(family = "parakeet"))
+        assertEquals(90_000L, engine.transcribe(FloatArray(90_000), sampleRate = 1_000).audioDurationMs)
+        assertEquals(82_000L, engine.transcribe(FloatArray(82 * 16_000)).audioDurationMs)
+        engine.close()
+    }
+
+    @Test
     fun malformedInputIsRejected() = runTest {
         val engine = openTestEngine(FakeTranscribeBridge())
         val audio = FakeTranscribeBridge.tone(0.5)
