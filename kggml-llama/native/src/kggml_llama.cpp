@@ -774,6 +774,55 @@ constexpr float kMinRepeatPenalty = KGGML_LLAMA_MIN_REPEAT_PENALTY;
 /// Longest repetition / DRY window (kggml_llama.h): llama.cpp allocates the whole window up front.
 constexpr int32_t kMaxPenaltyWindow = KGGML_LLAMA_MAX_PENALTY_LAST_N;
 
+/// Locally typical sampling over the candidates that have a probability: llama.cpp's sampler computes the entropy as a
+/// sum of p * log(p), which is NaN once a candidate has p = 0 (a grammar, a -INFINITY logit bias, top-n-sigma, or a
+/// logit so low that its softmax underflows), and then keeps an arbitrary set.
+struct TypicalSampler {
+    llama_sampler * typical;
+};
+
+const TypicalSampler * typical_of(const llama_sampler * sampler) {
+    return static_cast<const TypicalSampler *>(sampler->ctx);
+}
+
+/// Removes the candidates whose softmax probability is 0; keeps `arr` as it is when none has a probability.
+void drop_impossible(llama_token_data_array & arr) {
+    float max_logit = -std::numeric_limits<float>::infinity();
+    for (size_t i = 0; i < arr.size; ++i) max_logit = std::max(max_logit, rank_of(arr.data[i].logit));
+    if (!std::isfinite(max_logit)) return;
+    float sum = 0.0f;
+    for (size_t i = 0; i < arr.size; ++i) sum += std::exp(rank_of(arr.data[i].logit) - max_logit);
+    llama_token_data * const end = std::remove_if(arr.data, arr.data + arr.size, [&](const llama_token_data & c) {
+        return !(std::exp(rank_of(c.logit) - max_logit) / sum > 0.0f);
+    });
+    arr.size = static_cast<size_t>(end - arr.data);
+}
+
+llama_sampler_i typical_interface() {
+    llama_sampler_i iface{};
+    iface.name = [](const llama_sampler * s) { return llama_sampler_name(typical_of(s)->typical); };
+    iface.apply = [](llama_sampler * s, llama_token_data_array * arr) {
+        drop_impossible(*arr);
+        llama_sampler_apply(typical_of(s)->typical, arr);
+    };
+    iface.clone = [](const llama_sampler * s) -> llama_sampler * {
+        auto owned = std::make_unique<TypicalSampler>(TypicalSampler{llama_sampler_clone(typical_of(s)->typical)});
+        return llama_sampler_init(s->iface, owned.release());
+    };
+    iface.free = [](llama_sampler * s) {
+        const std::unique_ptr<TypicalSampler> owned(static_cast<TypicalSampler *>(s->ctx));
+        llama_sampler_free(owned->typical);
+    };
+    return iface;
+}
+
+/// llama_sampler_init_typical(p, 1) behind drop_impossible().
+llama_sampler * init_typical(float p) {
+    static llama_sampler_i iface = typical_interface(); // llama.cpp takes a non-const pointer
+    auto owned = std::make_unique<TypicalSampler>(TypicalSampler{llama_sampler_init_typical(p, 1)});
+    return llama_sampler_init(&iface, owned.release());
+}
+
 /// Adds the enabled samplers of `p` to `chain` in the order of kggml_llama_sampler_create() (kggml_llama.h).
 void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params & p, const llama_vocab * vocab) {
     const int32_t n_vocab = llama_vocab_n_tokens(vocab);
@@ -830,7 +879,7 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
     }
     if (p.top_n_sigma > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_n_sigma(p.top_n_sigma));
     if (p.top_k > 0) llama_sampler_chain_add(chain, llama_sampler_init_top_k(p.top_k));
-    if (p.typical_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_typical(p.typical_p, 1));
+    if (p.typical_p < 1.0f) llama_sampler_chain_add(chain, init_typical(p.typical_p));
     if (p.top_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_p(p.top_p, 1));
     if (p.min_p > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_min_p(p.min_p, 1));
     if (p.xtc_probability > 0.0f) {
