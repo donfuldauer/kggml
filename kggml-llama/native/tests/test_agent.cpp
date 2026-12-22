@@ -213,6 +213,25 @@ TEST(LlamaAgentAddon, AModelWithoutATemplateNeedsOne) {
     EXPECT_EQ(t, nullptr);
 }
 
+TEST(LlamaAgentAddon, TheModelsOwnTemplateHasTheBudgetOfAnOverride) {
+    // The analysis budget grows with the template's size, whether it comes from the caller or from the model.
+    const std::string source = "{# " + std::string(1000000, 'x') + " #}{% for i in range(40000) %}{% endfor %}" +
+                               std::string(kTinyChatTemplate);
+    const std::string path = write_tiny_chat_model(source);
+    kggml_llama_model * m = nullptr;
+    const kggml_status loaded = kggml_llama_model_load(path.c_str(), nullptr, &m);
+    const ModelPtr model(m);
+    ASSERT_EQ(loaded, KGGML_STATUS_OK) << kggml_llama_last_error();
+    kggml_llama_agent_templates * t = nullptr;
+    EXPECT_EQ(kggml_llama_agent_templates_init(model.get(), source.data(), source.size(), &t), KGGML_STATUS_OK)
+        << kggml_llama_agent_last_error();
+    const TemplatesPtr override_templates(t);
+    t = nullptr;
+    EXPECT_EQ(kggml_llama_agent_templates_init(model.get(), nullptr, 0, &t), KGGML_STATUS_OK)
+        << kggml_llama_agent_last_error();
+    const TemplatesPtr own_templates(t);
+}
+
 TEST(LlamaAgentAddon, ABrokenTemplateIsAnInvalidArgument) {
     auto model = load_tiny_model();
     const std::string broken = "{% for m in messages %}{{ m.content ";

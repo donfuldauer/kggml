@@ -383,8 +383,15 @@ common_chat_session make_session(const kggml_llama_agent_templates & t, common_c
 kggml_status templates_init(const std::string & source, const llama_model * model, const std::string & bos,
                             const std::string & eos, kggml_llama_agent_templates & t) {
     return chat_guarded([&]() -> kggml_status {
+        size_t template_size = source.size();
+        if (source.empty() && model != nullptr) {
+            // The model's own templates, as common_chat_templates_init() picks them for an empty source.
+            for (const char * name : {static_cast<const char *>(nullptr), "tool_use"}) {
+                if (const char * own = llama_model_chat_template(model, name)) template_size += std::strlen(own);
+            }
+        }
         // The analysis renders the template many times with sample conversations; it runs under one budget.
-        const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(source.size(), 0));
+        const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(template_size, 0));
         t.tmpls = common_chat_templates_init(model, source, bos, eos);
         budget.check();
         return KGGML_STATUS_OK;

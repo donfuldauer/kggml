@@ -734,3 +734,30 @@ TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
         }
     }
 }
+
+TEST_F(ChatTemplate, ReasoningCountsAsInputOfTheBudget) {
+    auto t =
+        init(model_.get(), "{% for m in messages %}{{ m.role }}{% if m.reasoning_content %}{{ m.reasoning_content }}"
+                           "{% endif %}{{ m.content }}{% endfor %}");
+    ASSERT_TRUE(t);
+    const std::string big(size_t{24} << 20U, 'r'); // over the base limit of 64 MiB of produced strings
+    auto reasoning = assistant_msg("");
+    reasoning.reasoning = big;
+    EXPECT_EQ(render(t.get(), {user_msg("a"), assistant_msg(big)}).size(), big.size() + 14);
+    EXPECT_EQ(render(t.get(), {user_msg("a"), reasoning}).size(), big.size() + 14);
+}
+
+TEST_F(ChatTemplate, ContinuingHasTheBudgetOfEachRender) {
+    // More than half of the byte limit per rendering; continuing renders the conversation twice.
+    auto t = init(model_.get(), "{% if heavy %}{% for i in range(12) %}{{ '" + std::string(1000, 'x') +
+                                    "' * 1000 }}{% endfor %}{% endif %}"
+                                    "{% for m in messages %}{{ m.content }};{% endfor %}"
+                                    "{% if add_generation_prompt %}A{% endif %}");
+    ASSERT_TRUE(t);
+    const std::string heavy = R"({"heavy": true})";
+    const std::string prompt = render(t.get(), {user_msg("a")}, 1, -1, &heavy);
+    EXPECT_EQ(prompt.size(), 12000003U);
+    const std::string continued =
+        render(t.get(), {user_msg("a"), assistant_msg("sure")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE, -1, &heavy);
+    EXPECT_TRUE(continued == prompt + "sure");
+}

@@ -477,12 +477,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
                 }
             }
             size_t input_bytes = variables_json_len;
-            for (const auto & m : msgs) input_bytes += m.role.size() + m.content.size();
-            const kggml::llama::jinja_budget::Budget budget(
-                kggml::llama::jinja_budget::limits_for_input(input_bytes, msgs.size()));
+            for (const auto & m : msgs) input_bytes += m.role.size() + m.content.size() + m.reasoning.size();
+            const auto limits = kggml::llama::jinja_budget::limits_for_input(input_bytes, msgs.size());
             if (continuing) {
+                const kggml::llama::jinja_budget::Budget budget(limits); // the limits are those of one rendering
                 without_prompt = kggml::llama::render_jinja(*tmpl, msgs, false, enable_thinking, variables.get());
+                budget.check();
             }
+            const kggml::llama::jinja_budget::Budget budget(limits);
             out = kggml::llama::render_jinja(*tmpl, std::move(msgs), add_generation_prompt != 0, enable_thinking,
                                              variables.get());
             budget.check();
