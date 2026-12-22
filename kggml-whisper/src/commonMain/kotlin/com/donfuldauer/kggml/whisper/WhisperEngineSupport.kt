@@ -82,16 +82,17 @@ internal fun readSegment(
     // past the reported duration (a short zero-padded input can decode a segment into the padding).
     val start = raw.startMs.coerceIn(0, audioDurationMs)
     val end = raw.endMs.coerceIn(start, audioDurationMs)
+    val split = SplitCharacters.of(raw.text, index, { bridge.segmentCount(handle) }) { bridge.segment(handle, it) }
     val timing = if (timestamps == null || (!timestamps.words && !timestamps.tokens)) {
         SegmentTiming.NONE
     } else {
         val data = bridge.segmentTokenData(handle, index)
         bridge.check(data.status, "kggml_whisper_get_segment_token_data")
-        SegmentTiming.of(data.textTokens(), start, end, timestamps)
+        SegmentTiming.of(split.tokens(data.textTokens()), start, end, timestamps)
     }
     return WhisperSegment(
         index = index,
-        text = raw.text.decodeToString(),
+        text = split.text.decodeToString(),
         startMs = start,
         endMs = end,
         noSpeechProbability = raw.noSpeechProbability,
@@ -112,15 +113,59 @@ internal fun readStreamSegment(
     bridge.check(tokens.status, "kggml_whisper_state_get_segment_tokens")
     val start = raw.startMs.coerceAtLeast(0)
     val end = raw.endMs.coerceAtLeast(start)
+    val split = SplitCharacters.of(raw.text, index, { bridge.stateSegmentCount(stateHandle) }) {
+        bridge.stateSegment(stateHandle, it)
+    }
     val words = if (timestamps?.words == true) {
         // Streams carry words only (#303): no WhisperToken list on CommittedSegment.
         val data = bridge.stateSegmentTokenData(stateHandle, index)
         bridge.check(data.status, "kggml_whisper_state_get_segment_token_data")
-        WordAssembler.assemble(data.textTokens(), start, end)
+        WordAssembler.assemble(split.tokens(data.textTokens()), start, end)
     } else {
         emptyList()
     }
-    return StreamedSegment(raw.text.decodeToString(), start, end, tokens.tokens, words)
+    return StreamedSegment(split.text.decodeToString(), start, end, tokens.tokens, words)
+}
+
+/**
+ * A segment's [text] with the UTF-8 characters whisper.cpp cut at its boundaries put back together: it splits segments
+ * (`max_len` without `split_on_word`) between any two tokens, also when both hold bytes of one character. Such a
+ * character belongs to the later segment.
+ *
+ * @property text the segment's bytes, starting with [prefix] and without the last [dropped] bytes of the native text.
+ */
+internal class SplitCharacters private constructor(val text: ByteArray, private val prefix: ByteArray, private val dropped: Int) {
+    /** The segment's text [tokens] with the same bytes moved, so words and tokens match [text]. */
+    fun tokens(tokens: List<TimedToken>): List<TimedToken> {
+        if (tokens.isEmpty() || (prefix.isEmpty() && dropped == 0)) return tokens
+        val bytes = tokens.mapTo(ArrayList(tokens.size)) { it.bytes }
+        var left = dropped
+        for (i in bytes.indices.reversed()) {
+            val n = minOf(left, bytes[i].size)
+            bytes[i] = bytes[i].copyOf(bytes[i].size - n)
+            left -= n
+        }
+        bytes[0] = prefix + bytes[0]
+        return tokens.mapIndexed { i, t ->
+            TimedToken(t.id, bytes[i], t.startMs, t.endMs, t.probability, t.logProbability)
+        }
+    }
+
+    companion object {
+        private val NOTHING = ByteArray(0)
+
+        /**
+         * Segment [index] with native text [raw]. Its neighbours are read with [segment] only when [raw] starts or ends
+         * inside a character, the next one only if it already exists ([count]).
+         */
+        fun of(raw: ByteArray, index: Int, count: () -> RawIntResult, segment: (Int) -> RawSegmentResult): SplitCharacters {
+            val previous = if (index > 0 && raw.isNotEmpty() && Utf8.isContinuation(raw[0])) segment(index - 1).text else NOTHING
+            val prefix = Utf8.splitCharacterBytes(previous, raw).let { previous.copyOfRange(previous.size - it, previous.size) }
+            val next = if (Utf8.endsIncomplete(raw) && index + 1 < count().value) segment(index + 1).text else NOTHING
+            val dropped = Utf8.splitCharacterBytes(raw, next)
+            return SplitCharacters(prefix + raw.copyOf(raw.size - dropped), prefix, dropped)
+        }
+    }
 }
 
 /** Replaces the value with [transform] of it, retrying on contention. */

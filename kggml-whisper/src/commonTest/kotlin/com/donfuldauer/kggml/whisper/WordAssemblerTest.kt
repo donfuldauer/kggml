@@ -191,6 +191,21 @@ class WordAssemblerTest {
     }
 
     @Test
+    fun splitCharacterBytesCountsOnlyTailsTheNextBytesComplete() {
+        fun split(bytes: List<Int>, next: List<Int>) = Utf8.splitCharacterBytes(
+            ByteArray(bytes.size) { bytes[it].toByte() },
+            ByteArray(next.size) { next[it].toByte() },
+        )
+        assertEquals(2, split(listOf(0x20, 0xF0, 0x9F), listOf(0x98, 0x80, 0x61)))
+        assertEquals(1, split(listOf(0xC3), listOf(0xA9)))
+        assertEquals(0, split(listOf(0x20, 0xF0, 0x9F), listOf(0x98)), "still incomplete")
+        assertEquals(0, split(listOf(0xE5, 0xA5), listOf(0x61)), "not continued")
+        assertEquals(0, split(listOf(0x61), listOf(0xA9)), "nothing to complete")
+        assertEquals(0, split(emptyList(), listOf(0xA9)))
+        assertEquals(0, split(listOf(0xC3), emptyList()))
+    }
+
+    @Test
     fun unspacedScriptsAreRecognized() {
         listOf(0x4E00, 0x3400, 0x20000, 0x3042, 0x30A2, 0x0E01, 0x0E81, 0x0F40, 0x1000, 0x1780, 0xFF66).forEach {
             assertTrue(Utf8.isUnspaced(it), "U+${it.toString(16)}")
