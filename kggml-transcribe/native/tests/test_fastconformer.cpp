@@ -228,6 +228,46 @@ TEST_F(NemotronStreaming, OffersTheTrainedChunkSizes) {
     EXPECT_EQ(kggml_transcribe_stream_chunk_ms(ctx_.get(), 0, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
+// parakeet-unified lists its chunk menu smallest first, but transcribe.cpp's default is the largest chunk.
+TEST(ParakeetBuffered, ReportsTheDefaultChunkSizeFirst) {
+    install();
+    TinyParakeetOptions options;
+    options.buffered_chunk_frames = {1, 2, 13, 7};
+    const std::string path = write_tiny_parakeet(options);
+    const ContextPtr ctx = load(path);
+    std::remove(path.c_str());
+    ASSERT_NE(ctx, nullptr);
+    int32_t n = 0;
+    ASSERT_EQ(kggml_transcribe_stream_chunk_count(ctx.get(), &n), KGGML_STATUS_OK);
+    std::vector<int32_t> chunks;
+    for (int32_t i = 0; i < n; ++i) {
+        int32_t ms = 0;
+        ASSERT_EQ(kggml_transcribe_stream_chunk_ms(ctx.get(), i, &ms), KGGML_STATUS_OK);
+        chunks.push_back(ms);
+    }
+    EXPECT_EQ(chunks, (std::vector<int32_t>{1040, 80, 160, 560}));
+
+    // The feeds after which the hypothesis is decoded tell the chunk sizes apart: the default is the first one.
+    const std::vector<float> pcm = noise(4.0);
+    const auto decodes = [&](int32_t chunk) {
+        std::string trace;
+        EXPECT_EQ(kggml_transcribe_stream_begin(ctx.get(), nullptr, -1, chunk), KGGML_STATUS_OK)
+            << kggml_transcribe_last_error();
+        const size_t step = KGGML_TRANSCRIBE_SAMPLE_RATE * 8 / 100; // one 80 ms encoder frame
+        for (size_t offset = 0; offset + step <= pcm.size(); offset += step) {
+            int32_t changed = 0;
+            EXPECT_EQ(kggml_transcribe_stream_feed(ctx.get(), pcm.data() + offset, step, &changed), KGGML_STATUS_OK)
+                << kggml_transcribe_last_error();
+            trace += changed != 0 ? '1' : '0';
+        }
+        EXPECT_EQ(kggml_transcribe_stream_finalize(ctx.get()), KGGML_STATUS_OK) << kggml_transcribe_last_error();
+        return trace;
+    };
+    const std::string by_default = decodes(-1);
+    EXPECT_EQ(by_default, decodes(chunks.front()));
+    EXPECT_NE(by_default, decodes(chunks[1]));
+}
+
 TEST_F(NemotronStreaming, ChunkSizesTheModelDoesNotOfferAreRefused) {
     for (const int32_t chunk : {100, 240, 1200}) {
         EXPECT_EQ(kggml_transcribe_stream_begin(ctx_.get(), "en-US", -1, chunk), KGGML_STATUS_INVALID_ARGUMENT);
