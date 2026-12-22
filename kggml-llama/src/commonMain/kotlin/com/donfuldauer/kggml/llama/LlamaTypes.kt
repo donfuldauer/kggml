@@ -388,14 +388,18 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * `anyOf` / `oneOf`, object `allOf` (components merge `properties`, `required`, `$ref`, nested `allOf` and a
          * boolean `additionalProperties`; the schema holding `allOf` is merged as one of its components), and local
          * `$ref`s into `$defs` / `definitions` (recursion allowed). Objects with `properties` never produce undeclared
-         * keys. Numeric bounds and `format` are not enforced.
+         * keys. An array with `prefixItems` has exactly those items (at most `maxItems`), followed by more only when
+         * `items` or a larger `minItems` asks for them. Length and item count bounds go up to 2000 (`maxItems`: 1999
+         * unless `minItems` is at least 1), the most llama.cpp can repeat. A `type` next to `enum`, `const`, `anyOf` or
+         * `oneOf` narrows them. Numeric bounds and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
          *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
          *   `uniqueItems: true`, `contains`, `propertyNames`, `dependentRequired`, `unevaluatedProperties`, remote
          *   `$ref`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` / `const` inside an
          *   `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
-         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property): such
+         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property,
+         *   `properties`, `required` or another restricting keyword next to `$ref`, `anyOf` or `oneOf`): such
          *   keywords are rejected, never ignored.
          */
         public fun jsonSchema(schema: String): LlamaGrammar = LlamaGrammar(JsonSchemaToGbnf.convert(schema), "root")

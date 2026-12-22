@@ -58,16 +58,142 @@ class JsonSchemaToGbnfEdgeCaseTest {
     fun integerKeywordsMustBeIntegralAndWithinTheRepetitionLimit() {
         assertRejected("""{"type":"array","minItems":"2"}""", "'minItems' must be an integer")
         assertRejected("""{"type":"array","minItems":2.5}""", "'minItems' must be an integer")
-        assertRejected("""{"type":"array","minItems":-1}""", "'minItems' must be in 0..4096, was -1")
-        assertRejected("""{"type":"string","maxLength":4097}""", "'maxLength' must be in 0..4096, was 4097")
+        assertRejected("""{"type":"array","minItems":-1}""", "'minItems' must be in 0..2000, was -1")
+        assertRejected("""{"type":"string","maxLength":2001}""", "'maxLength' must be in 0..2000, was 2001")
         assertRejected("""{"type":"string","minLength":2,"maxLength":1}""", "maxLength (1) < minLength (2)")
-        assertEquals(""""\"" char{0,4096} "\"" space""", rules("""{"type":"string","maxLength":4096}""")["root-1"])
+        assertEquals(""""\"" char{0,2000} "\"" space""", rules("""{"type":"string","maxLength":2000}""")["root-1"])
         // An integral number written with a fraction or exponent is accepted.
         assertEquals(
             """"[" space integer ( "," space integer )+ "]" space""",
             rules("""{"type":"array","items":{"type":"integer"},"minItems":2.0}""")["root-1"],
         )
         assertEquals(""""\"" char{10,} "\"" space""", rules("""{"type":"string","minLength":1e1}""")["root-1"])
+    }
+
+    @Test
+    fun boundsStayWithinWhatLlamaCppCanRepeat() {
+        assertRejected("""{"type":"string","minLength":2001}""", "'minLength' must be in 0..2000, was 2001")
+        assertEquals(""""\"" char{2000,} "\"" space""", rules("""{"type":"string","minLength":2000}""")["root-1"])
+        // The optional group around a possibly empty array counts as one more repetition.
+        assertRejected("""{"type":"array","maxItems":2000}""", "'maxItems' must be in 0..1999 unless 'minItems' is at least 1, was 2000")
+        assertEquals(
+            """"[" space ( value ( "," space value ){0,1998} )? "]" space""",
+            rules("""{"type":"array","maxItems":1999}""")["root-1"],
+        )
+        assertEquals(
+            """"[" space value ( "," space value ){0,1999} "]" space""",
+            rules("""{"type":"array","minItems":1,"maxItems":2000}""")["root-1"],
+        )
+    }
+
+    @Test
+    fun restrictingSiblingsOfRefAndAlternativesAreRejected() {
+        val ab = """"properties":{"a":{"type":"string"},"b":{"type":"string"}}"""
+        assertRejected(
+            """{"type":"object",$ab,"anyOf":[{"required":["a"]},{"required":["b"]}]}""",
+            "keyword 'properties' is not supported next to 'anyOf'",
+        )
+        assertRejected("""{"oneOf":[{$ab}],"required":["a"]}""", "keyword 'required' is not supported next to 'oneOf'")
+        assertRejected("""{"anyOf":[{"required":["a"]}]}""", "required properties without a schema: a")
+        assertRejected("""{"anyOf":[{}],"oneOf":[{}]}""", "keyword 'oneOf' is not supported next to 'anyOf'")
+        assertRejected("""{"enum":[1],"anyOf":[{}]}""", "keyword 'anyOf' is not supported next to 'enum'")
+        val ref = """"${d}defs":{"x":{$ab},"any":{}},"${d}ref":"#/${d}defs"""
+        assertRejected("""{$ref/x","properties":{"q":{}}}""", "keyword 'properties' is not supported next to '${d}ref'")
+        assertRejected("""{$ref/x","required":["a"]}""", "keyword 'required' is not supported next to '${d}ref'")
+        assertRejected("""{$ref/x","enum":[{}]}""", "keyword 'enum' is not supported next to '${d}ref'")
+        for ((target, type) in listOf("x" to "string", "any" to "object")) {
+            assertRejected(
+                """{$ref/$target","type":"$type"}""",
+                "keyword 'type' is not supported next to '${d}ref' unless the referenced schema accepts only that type",
+            )
+        }
+    }
+
+    @Test
+    fun annotationsAndRedundantSiblingsAreAllowed() {
+        val x = """"${d}defs":{"x":{"properties":{"a":{"type":"string"}}}}"""
+        val plain = rules("""{$x,"${d}ref":"#/${d}defs/x"}""")
+        val siblings = """"title":"T","description":"D","default":null,"type":"object","required":[],"properties":{},"maxLength":3"""
+        assertEquals(plain, rules("""{$x,"${d}ref":"#/${d}defs/x",$siblings}"""))
+        assertEquals(
+            rules("""{$x,"anyOf":[{"${d}ref":"#/${d}defs/x"},{"type":"object"}]}"""),
+            rules("""{$x,"anyOf":[{"${d}ref":"#/${d}defs/x"},{"type":"object"}],$siblings}"""),
+        )
+        // Recursion ends, and every alternative and literal behind the reference counts.
+        val node = """{"anyOf":[{"type":"object","properties":{"n":{"${d}ref":"#/${d}defs/n","type":["object","null"]}}},{"const":null}]}"""
+        assertEquals("ref-n", rules("""{"${d}defs":{"n":$node},"${d}ref":"#/${d}defs/n","type":["null","object"]}""")["root"])
+    }
+
+    @Test
+    fun typeNarrowsLiteralsAndAlternatives() {
+        assertEquals(""""\"a\"" space""", rules("""{"type":"string","enum":["a",1,null]}""")["root-1"])
+        assertEquals(""""1" space | "null" space""", rules("""{"type":["integer","null"],"enum":["a",1,1.5,null]}""")["root-1"])
+        assertEquals(""""\"ab\"" space""", rules("""{"enum":["a","ab","abc"],"minLength":2,"maxLength":2}""")["root-1"])
+        assertEquals(""""\"a\"" space""", rules("""{"type":"string","const":"a","enum":["a","b"]}""")["root"])
+        val none = "value is accepted by the 'type', 'minLength' and 'maxLength' next to it"
+        assertRejected("""{"type":"string","enum":[1]}""", "no 'enum' $none")
+        assertRejected("""{"type":"string","const":1}""", "no 'const' $none")
+        assertRejected("""{"const":3,"enum":[1,2]}""", "the 'const' value is not one of the 'enum' values")
+        assertRejected("""{"enum":[[1]],"maxItems":0}""", "keyword 'maxItems' is not supported next to 'enum'")
+        assertRejected("""{"type":"wat","enum":["a"]}""", "unknown type 'wat'")
+
+        val g = rules("""{"type":"string","anyOf":[{"maxLength":3},{"enum":["long",5]},{"type":["string","null"]}]}""")
+        assertEquals(""""\"long\"" space""", g["root-1"])
+        assertTrue("root-0 | root-1 | string" in g.values, "$g")
+        assertEquals("integer | integer", rules("""{"type":"integer","anyOf":[{"type":"number"},true]}""")["root-1"])
+        assertRejected(
+            """{"type":"string","anyOf":[{"type":"string"},{"type":"null"}]}""",
+            "the 'type' next to 'anyOf' excludes an alternative of type null",
+        )
+    }
+
+    @Test
+    fun typeSpecificKeywordsImplyTheirType() {
+        assertRejected("""{"required":["a"]}""", "required properties without a schema: a")
+        assertEquals(""""\"" char{0,3} "\"" space""", rules("""{"maxLength":3}""")["root-1"])
+        assertEquals(""""[" space value ( "," space value )* "]" space""", rules("""{"minItems":1}""")["root-1"])
+        assertEquals("value", rules("""{"minLength":0,"required":[]}""")["root"])
+    }
+
+    @Test
+    fun tuplesHonourItemsAndLengthBounds() {
+        val tuple = """"type":"array","prefixItems":[{"type":"integer"},{"type":"boolean"}]"""
+        fun body(more: String) = rules("{$tuple,$more}")["root-1"]
+        val exact = """"[" space integer "," space boolean "]" space"""
+        assertEquals(exact, body(""""minItems":1"""))
+        assertEquals(exact, body(""""items":false,"maxItems":5"""))
+        assertEquals(exact, body(""""items":{"type":"string"},"maxItems":2"""))
+        assertEquals(""""[" space integer "]" space""", body(""""maxItems":1"""))
+        assertEquals(""""[" space "]" space""", body(""""maxItems":0"""))
+        assertEquals(""""[" space integer "," space boolean ( "," space string )* "]" space""", body(""""items":{"type":"string"}"""))
+        assertEquals(
+            """"[" space integer "," space boolean ( "," space string ){1,3} "]" space""",
+            body(""""items":{"type":"string"},"minItems":3,"maxItems":5"""),
+        )
+        assertEquals(""""[" space integer "," space boolean ( "," space value )+ "]" space""", body(""""minItems":3"""))
+        assertEquals(
+            """"[" space ( null ( "," space null )* )? "]" space""",
+            rules("""{"prefixItems":[],"items":{"type":"null"}}""")["root-1"],
+        )
+        assertRejected(
+            """{$tuple,"items":false,"minItems":3}""",
+            "minItems (3) is more than the 2 'prefixItems' that 'items: false' allows",
+        )
+        assertRejected("""{$tuple,"minItems":2,"maxItems":1}""", "maxItems (1) < minItems (2)")
+        assertRejected("""{"type":"array","prefixItems":{}}""", "'prefixItems' must be an array")
+    }
+
+    @Test
+    fun allOfRejectsMalformedAndNonObjectKeywords() {
+        assertRejected("""{"allOf":{"type":"string"}}""", "'allOf' must be an array")
+        assertRejected("""{"allOf":[]}""", "'allOf' must not be empty")
+        assertRejected("""{"allOf":[{"properties":[]}]}""", "'properties' must be an object")
+        assertRejected("""{"allOf":[{"properties":{"a":{}},"required":"a"}]}""", "'required' must be an array")
+        for (k in listOf("items", "prefixItems", "minItems", "maxLength")) {
+            assertRejected("""{"allOf":[{"$k":1}]}""", "keyword '$k' is not supported inside 'allOf': only object schemas are")
+        }
+        // They restrict no object, so they are irrelevant once a component describes one.
+        assertEquals(""""{" space ( root-a-kv )? "}" space""", rules("""{"allOf":[{"maxItems":2},{"properties":{"a":{}}}]}""")["root-1"])
     }
 
     @Test
