@@ -59,8 +59,8 @@ On Apple targets its klib embeds the prelinked `libkggml_llama_agent.a`, whose l
 Kotlin/Native link resolves against the `kggml-llama` and `kggml-runtime` klibs. On the JVM, its jar carries
 `kggml_llama_agent` and `kggml_llama_agent_jni` for the five desktop platforms. Lookup:
 `-Dkggml.llama_agent.native.path` (or `KGGML_LLAMA_AGENT_NATIVE_PATH`), then the engine's `kggml.llama.native.path`
-directory when it holds them (a host build tree has both), then `kggml.native.path`, then the jar, then
-`java.library.path`.
+(or `KGGML_LLAMA_NATIVE_PATH`) directory when it holds them (a host build tree has both), then `kggml.native.path`,
+then the jar, then `java.library.path`.
 
 ## Tests
 

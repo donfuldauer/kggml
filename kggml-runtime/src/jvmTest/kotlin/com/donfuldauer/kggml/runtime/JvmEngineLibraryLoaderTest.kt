@@ -215,6 +215,20 @@ class JvmEngineLibraryLoaderTest {
     }
 
     @Test
+    fun explicitPathIsThePropertyElseTheEnvironmentVariable() = forEachEngine { engine, _, _ ->
+        // Add-ons look next to their engine's libraries through this, so it must follow the engine's own lookup.
+        val fixture = Fixture(engine)
+        assertNull(fixture.loader.explicitPath())
+        fixture.properties[fixture.loader.pathProperty] = "  "
+        fixture.env[fixture.loader.pathEnv] = ""
+        assertNull(fixture.loader.explicitPath())
+        fixture.env[fixture.loader.pathEnv] = "/from/env"
+        assertEquals("/from/env", fixture.loader.explicitPath())
+        fixture.properties[fixture.loader.pathProperty] = "/from/property"
+        assertEquals("/from/property", fixture.loader.explicitPath())
+    }
+
+    @Test
     fun blankExplicitDirectoryFallsBackToTheRuntimeDirectory() = forEachEngine { engine, core, jni ->
         val runtimeDir = dir("$engine-runtime").withFakeLibraries(core, jni)
         val fixture = Fixture(engine)
