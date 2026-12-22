@@ -400,7 +400,7 @@ suspend fun withDraft(modelPath: String, draftPath: String) =
 
 ## Images (VLM)
 
-Image input needs the optional add-on `com.donfuldauer:kggml-llama-multimodal` (libmtmd, from 0.5.0 on; 2.46 MB per
+Image input needs the optional add-on `com.donfuldauer:kggml-llama-multimodal` (libmtmd, from 0.6.0 on; 2.46 MB per
 `arm64-v8a` APK that text-only apps do not ship, [`kggml-llama-multimodal/README.md`](../kggml-llama-multimodal/README.md)).
 Add it and call `LlamaMultimodal.install()` once before creating an engine with a projector; without it such an
 engine fails with an `InvalidInputException` naming the dependency.

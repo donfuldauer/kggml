@@ -10,7 +10,7 @@ The API is experimental (`@ExperimentalKggmlApi`, see the root README, "Versioni
 ```kotlin
 dependencies {
     implementation(platform("com.donfuldauer:kggml-bom:<version>"))
-    implementation("com.donfuldauer:kggml-upscaler") // from 0.5.0 on
+    implementation("com.donfuldauer:kggml-upscaler") // from 0.6.0 on
 }
 ```
 
