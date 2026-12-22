@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -353,4 +354,32 @@ TEST(DiffusionLoraMerge, ReentrantGenerationIsRefusedBeforeTheModelCheck) {
         << kggml_diffusion_last_error();
     EXPECT_EQ(nested.status, KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_NE(nested.message.find("re-entrantly"), std::string::npos) << nested.message;
+}
+
+TEST(DiffusionSeed, RandomSeedsDifferWithinASecondAndGivenSeedsAreKept) {
+    const ContextPtr c = merge_model();
+    kggml_diffusion_generate_params p = lora_params({});
+    // The abort callback cancels at its second poll, right before stable-diffusion.cpp runs (the first poll precedes the
+    // LoRA checks): the fake model has no text encoder.
+    const auto seed_for = [&](int64_t requested) {
+        p.seed = requested;
+        Image img;
+        int polls = 0;
+        const auto abort_at_second_poll = [](void * user_data) -> int32_t {
+            return ++*static_cast<int *>(user_data) > 1 ? 1 : 0;
+        };
+        EXPECT_EQ(kggml_diffusion_generate(c.get(), &p, nullptr, abort_at_second_poll, &polls, img.out()),
+                  KGGML_STATUS_CANCELLED)
+            << kggml_diffusion_last_error();
+        return kggml_diffusion_test_last_seed();
+    };
+    std::set<int64_t> seeds;
+    for (const int64_t requested : {int64_t{-1}, int64_t{-1}, int64_t{-7}, std::numeric_limits<int64_t>::min()}) {
+        const int64_t seed = seed_for(requested);
+        EXPECT_GE(seed, 0) << requested; // stable-diffusion.cpp seeds rand() with the time for a negative one
+        seeds.insert(seed);
+    }
+    EXPECT_EQ(seeds.size(), 4u);
+    EXPECT_EQ(seed_for(0), 0);
+    EXPECT_EQ(seed_for(1234567890123), 1234567890123);
 }

@@ -239,6 +239,12 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_
                                                                           int32_t fail_compute);
 
 /**
+ * The seed the calling thread's last kggml_diffusion_generate() passed to stable-diffusion.cpp (set before the
+ * generation starts, so also for one that is then cancelled); -1 before the first.
+ */
+KGGML_DIFFUSION_API int64_t kggml_diffusion_test_last_seed(void);
+
+/**
  * Runs stable-diffusion.cpp's sampler (KGGML_DIFFUSION_PHASE_DENOISING, 3 steps) or a tiled VAE decode
  * (KGGML_DIFFUSION_PHASE_VAE_DECODE) of such a context inside the generation machinery; `abort_cb` as for
  * kggml_diffusion_generate(). `*out_held_buffers` = how many compute buffers the models hold afterwards.

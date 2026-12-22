@@ -48,9 +48,11 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -299,6 +301,8 @@ thread_local int32_t t_throw_in_next_sd_ctx = 0;
 thread_local int32_t t_throw_in_next_sd_ctx_gpu_backend = KGGML_BACKEND_CPU;
 /// kggml_diffusion_test_upload_error_in_next_sd_ctx(): the next create on this thread fails a GPU weight upload.
 thread_local bool t_upload_error_in_next_sd_ctx = false;
+/// The seed this thread's last kggml_diffusion_generate() handed to stable-diffusion.cpp.
+thread_local int64_t t_last_seed = -1;
 #endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -1016,6 +1020,16 @@ kggml_status check_context(const kggml_diffusion_context * context) noexcept {
     return KGGML_STATUS_OK;
 }
 
+/// `seed`, or a random one when it is negative. Never handed to stable-diffusion.cpp negative: it would seed the
+/// process-wide rand() with the current second, so generations started within it would repeat the seed.
+int64_t resolve_seed(int64_t seed) {
+    if (seed >= 0) {
+        return seed;
+    }
+    std::random_device random;
+    return std::uniform_int_distribution<int64_t>(0, std::numeric_limits<int32_t>::max())(random); // rand()'s range
+}
+
 /// Owns the sd_image_t array returned by generate_image() (malloc'd array + malloc'd pixel buffers).
 struct SdImages {
     sd_image_t * images = nullptr;
@@ -1684,7 +1698,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         gp.clip_skip = p.clip_skip > 0 ? p.clip_skip : -1;
         gp.width = p.width;
         gp.height = p.height;
-        gp.seed = p.seed;
+        gp.seed = d::resolve_seed(p.seed);
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+        d::t_last_seed = gp.seed;
+#endif
         gp.batch_count = 1;
         gp.sample_params.sample_steps = p.sample_steps;
         gp.sample_params.guidance.txt_cfg = p.cfg_scale;
@@ -1993,6 +2010,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_
         kggml_diffusion_image_free(&image);
         return status;
     });
+}
+
+KGGML_DIFFUSION_API int64_t kggml_diffusion_test_last_seed(void) {
+    return kggml::diffusion::t_last_seed;
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_run_model_phase(kggml_diffusion_context * context, int32_t phase,
