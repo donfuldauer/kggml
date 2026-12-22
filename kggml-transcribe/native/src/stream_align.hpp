@@ -12,8 +12,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace kggml::transcribe {
@@ -86,12 +89,114 @@ inline std::size_t punctuation_tokens_after(std::string_view text, std::size_t p
     }
 }
 
+inline bool starts_with(std::string_view text, std::string_view prefix) noexcept {
+    return text.substr(0, prefix.size()) == prefix;
+}
+
+/// Where the committed words end in the hypothesis: after `chars` word characters of its word `match`.
+struct End {
+    bool found = false; // false: the hypothesis ends before the committed words do
+    std::size_t match = 0;
+    std::size_t chars = 0;
+};
+
+/**
+ * Finds the hypothesis word the committed words `done` (not empty) end in. Words pair one to one, a pair that differs
+ * costs 1, and a revision may also have joined committed words ("every one" -> "everyone") or split one ("cannot" ->
+ * "can not"), which costs nothing when the letters agree. The cheapest alignment wins, on a tie the one that keeps the
+ * word count. Only joins and splits leave the one-to-one diagonal, so few alignments are followed.
+ */
+class WordAligner {
+public:
+    WordAligner(std::vector<Word> done, std::vector<Word> all)
+        : done_(std::move(done)), all_(std::move(all)), reached_(done_.size() + 1) {}
+
+    End run() {
+        reached_[0][0] = 0;
+        for (std::size_t i = 0; i < done_.size(); ++i) {
+            for (const auto & [j, cost] : reached_[i]) {
+                if (j == all_.size()) {
+                    offer(End{}, cost);
+                    continue;
+                }
+                pair(i, j, cost);
+                join(i, j, cost);
+                split(i, j, cost);
+            }
+        }
+        return best_;
+    }
+
+private:
+    // Committed words up to and including `i` correspond to hypothesis words up to `j`, `chars` characters into it.
+    void advance(std::size_t i, std::size_t j, std::size_t chars, std::size_t cost) {
+        if (i + 1 == done_.size()) {
+            offer(End{true, j, chars}, cost);
+            return;
+        }
+        const auto [entry, inserted] = reached_[i + 1].try_emplace(j + 1, cost);
+        if (!inserted) entry->second = std::min(entry->second, cost);
+    }
+
+    void offer(const End & end, std::size_t cost) {
+        const bool same_count = end.found && end.match + 1 == done_.size();
+        const std::size_t rank = 2 * cost + (same_count ? 0 : 1);
+        if (rank >= best_rank_) return;
+        best_rank_ = rank;
+        best_ = end;
+    }
+
+    void pair(std::size_t i, std::size_t j, std::size_t cost) {
+        const std::string & have = done_[i].key;
+        // The last committed word may be cut short ("Americ").
+        const bool same = i + 1 == done_.size() ? starts_with(all_[j].key, have) : all_[j].key == have;
+        advance(i, j, same ? have.size() : all_[j].key.size(), cost + (same ? 0 : 1));
+    }
+
+    void join(std::size_t i, std::size_t j, std::size_t cost) {
+        const std::string & target = all_[j].key;
+        std::string joined = done_[i].key;
+        for (std::size_t last = i + 1; last < done_.size() && joined.size() < target.size(); ++last) {
+            joined += done_[last].key;
+            if (!starts_with(target, joined)) return;
+            if (joined.size() == target.size()) {
+                advance(last, j, joined.size(), cost);
+            } else if (last + 1 == done_.size()) {
+                // Ends inside the joined word ("every o"); weaker evidence than whole words ("be a" is not "bear").
+                advance(last, j, joined.size(), cost + 1);
+            }
+        }
+    }
+
+    void split(std::size_t i, std::size_t j, std::size_t cost) {
+        const std::string & target = done_[i].key;
+        std::string joined = all_[j].key;
+        for (std::size_t last = j + 1; joined.size() < target.size(); ++last) {
+            if (!starts_with(target, joined)) return;
+            if (last == all_.size()) {
+                // The hypothesis ends inside the split word ("can n"): nothing follows it yet. One word that is only
+                // shorter ("can") is a pair.
+                if (last > j + 1) offer(End{}, cost);
+                return;
+            }
+            joined += all_[last].key;
+            if (joined == target) advance(i, last, all_[last].key.size(), cost);
+        }
+    }
+
+    std::vector<Word> done_;
+    std::vector<Word> all_;
+    std::vector<std::map<std::size_t, std::size_t>> reached_; // [committed words] -> hypothesis words -> cost
+    End best_;
+    std::size_t best_rank_ = std::numeric_limits<std::size_t>::max();
+};
+
 } // namespace align_detail
 
 /**
  * The part of `hypothesis` after the words of `committed`: the bytes after `committed` when it is a prefix, otherwise
- * what follows the hypothesis word at the committed word count (words compared by their letters and digits, so a
- * revised comma or capital does not shift the alignment). A committed text ending inside a word ("Americ") continues
+ * what follows the hypothesis word the committed words end in (words compared by their letters and digits, so a revised
+ * comma or capital does not shift the alignment; nor do words the revision joined or split). A committed text ending inside a word ("Americ") continues
  * inside the matching hypothesis word ("ans, ask"). Standalone punctuation at the end of `committed` ("yes -") stands
  * for the hypothesis' punctuation at that place, which is not repeated. Empty when the hypothesis has no more words than `committed`.
  */
@@ -101,17 +206,16 @@ inline std::string remainder_after(std::string_view committed, std::string_view 
     const std::vector<Word> done = words(committed);
     if (done.empty()) return std::string(hypothesis);
     const std::vector<Word> all = words(hypothesis);
-    if (all.size() < done.size()) return {};
+    const End end = WordAligner(done, all).run();
+    if (!end.found) return {};
     const Word & last_done = done.back();
-    const Word & match = all[done.size() - 1];
+    const Word & match = all[end.match];
     std::size_t cut = match.end;
-    const bool partial =
-        match.key.size() > last_done.key.size() && match.key.compare(0, last_done.key.size(), last_done.key) == 0;
-    if (partial) {
+    if (end.chars < match.key.size()) {
         // Continue after as many word characters of the hypothesis word as the committed word had.
         std::size_t seen = 0;
         for (std::size_t i = match.begin; i < match.end; ++i) {
-            if (is_word_char(hypothesis[i]) && ++seen == last_done.key.size()) {
+            if (is_word_char(hypothesis[i]) && ++seen == end.chars) {
                 cut = i + 1;
                 // Never split a multi-byte UTF-8 character: skip its continuation bytes.
                 while (cut < match.end && (static_cast<unsigned char>(hypothesis[cut]) & 0xC0U) == 0x80U) ++cut;

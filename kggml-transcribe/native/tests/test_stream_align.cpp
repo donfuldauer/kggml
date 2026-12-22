@@ -90,6 +90,38 @@ TEST(StreamAlign, CommittingContinuesAfterARevision) {
     EXPECT_EQ(committed, "And so my fellow Americans, ask not what your country can do for you.");
 }
 
+TEST(StreamAlign, ARevisionThatJoinsCommittedWordsKeepsTheWordsAfterThem) {
+    std::string committed = "see you every one";
+    EXPECT_FALSE(commit_stable_prefix(committed, "see you everyone"));
+    EXPECT_TRUE(commit_stable_prefix(committed, "see you everyone today at noon"));
+    EXPECT_EQ(committed, "see you every one today at noon");
+    // The joined words stay aligned as the text grows, next to other revisions.
+    EXPECT_TRUE(commit_stable_prefix(committed, "See you, everyone, today at noon. Bye"));
+    EXPECT_EQ(committed, "see you every one today at noon. Bye");
+
+    EXPECT_EQ(remainder_after("I can not", "I cannot go there"), " go there");
+    EXPECT_EQ(remainder_after("a b c d", "abc d e"), " e");
+    // A committed text ending inside the joined word continues inside it.
+    EXPECT_EQ(remainder_after("see you every o", "see you everyone today"), "ne today");
+    // Letters that only happen to continue are no join.
+    EXPECT_EQ(remainder_after("to be a", "to bear a grudge"), " grudge");
+}
+
+TEST(StreamAlign, ARevisionThatSplitsACommittedWordRepeatsNothing) {
+    std::string committed = "I cannot";
+    EXPECT_FALSE(commit_stable_prefix(committed, "I can"));
+    EXPECT_FALSE(commit_stable_prefix(committed, "I can n"));
+    EXPECT_FALSE(commit_stable_prefix(committed, "I can not"));
+    EXPECT_TRUE(commit_stable_prefix(committed, "I can not go"));
+    EXPECT_EQ(committed, "I cannot go");
+    EXPECT_FALSE(commit_stable_prefix(committed, "I can not"));
+    EXPECT_TRUE(commit_stable_prefix(committed, "I can not go there"));
+    EXPECT_EQ(committed, "I cannot go there");
+    // Other words that replace the committed one are no split.
+    EXPECT_EQ(remainder_after("I saw an", "I saw a nice dog"), " nice dog");
+    EXPECT_EQ(remainder_after("so, some", "so some times"), " times");
+}
+
 TEST(StreamAlign, CommittedStandalonePunctuationIsNotCommittedAgain) {
     std::string committed = "yes -";
     EXPECT_TRUE(commit_stable_prefix(committed, "Yes, - no"));
