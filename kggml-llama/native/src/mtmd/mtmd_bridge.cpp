@@ -17,6 +17,7 @@
 #    include "kggml_llama_mtmd_testing.h"
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdint>
@@ -313,6 +314,25 @@ struct ItemNames {
     const char * count;
 };
 
+/// What evaluating one chunk returned: 0, or the failing call's code, with `decoding` telling llama_process() (1 = no KV
+/// cache slot) from the image / audio encoder, whose codes mean something else.
+struct ChunkResult {
+    int32_t code = 0;
+    bool decoding = true;
+};
+
+/// mtmd_helper_eval_chunk_single() with its two steps of a media chunk apart, so their failures are.
+ChunkResult eval_chunk(mtmd_context * mtmd, llama_context * lctx, const mtmd_input_chunk * chunk, llama_pos pos,
+                       int32_t seq_id, int32_t n_batch, bool logits_last, llama_pos * out_next) {
+    if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT) {
+        return {mtmd_helper_eval_chunk_single(mtmd, lctx, chunk, pos, seq_id, n_batch, logits_last, out_next), true};
+    }
+    if (const int32_t ret = mtmd_encode_chunk(mtmd, chunk); ret != 0) return {ret, false};
+    return {mtmd_helper_decode_image_chunk(mtmd, lctx, chunk, mtmd_get_output_embd(mtmd), pos, seq_id, n_batch,
+                                           out_next, nullptr, nullptr),
+            true};
+}
+
 /// kggml_llama_mtmd_tokenize_media() behind either entry point (the caller holds the FFI guard).
 kggml_status tokenize(kggml_llama_mtmd * mtmd, const char * prompt, const kggml_llama_media * media, int32_t n_media,
                       int32_t add_special, int32_t parse_special, kggml_llama_mtmd_chunks ** out_chunks,
@@ -598,6 +618,8 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
         kggml_llama_addon_context_begin_decode(context);
         const size_t n_chunks = mtmd_input_chunks_size(chunks->chunks.get());
         const auto n_batch = static_cast<int32_t>(llama_n_batch(lctx));
+        llama_memory_t memory = llama_get_memory(lctx);
+        const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);
         llama_pos pos = n_past;
         for (size_t i = 0; i < n_chunks; ++i) {
             // Checked between chunks too: an image or audio window encode (clip) is not interruptible by the llama abort
@@ -607,18 +629,40 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                 return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
             }
             const bool last = i + 1 == n_chunks;
-            llama_pos next = pos;
-            const int32_t ret =
-                mtmd_helper_eval_chunk_single(mtmd->ctx, lctx, mtmd_input_chunks_get(chunks->chunks.get(), i), pos,
-                                              seq_id, n_batch, last && logits_last != 0, &next);
-            if (ret != 0) {
+            // Drops the part of a failed chunk that was stored before the failure (some of its n_batch slices), so
+            // *out_n_past describes the cache: earlier chunks and what the sequence held before this call stay.
+            // Memories without partial removal (recurrent models) keep it.
+            const auto drop_partial_chunk = [&]() noexcept {
                 *out_n_past = pos;
+                try {
+                    static_cast<void>(llama_memory_seq_rm(memory, seq_id, std::max(pos, stored_before + 1), -1));
+                } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
+                }
+            };
+            llama_pos next = pos;
+            kggml::llama_mtmd::ChunkResult result;
+            try {
+                result = kggml::llama_mtmd::eval_chunk(mtmd->ctx, lctx, mtmd_input_chunks_get(chunks->chunks.get(), i),
+                                                       pos, seq_id, n_batch, last && logits_last != 0, &next);
+            } catch (...) {
+                drop_partial_chunk();
+                throw;
+            }
+            if (result.code != 0) {
+                drop_partial_chunk();
                 if (kggml_llama_abort_requested(context) != 0) {
                     return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
                 }
-                return fail(KGGML_STATUS_NATIVE_FAILURE, ("mtmd_helper_eval_chunk_single failed on chunk " +
-                                                          std::to_string(i) + " (" + std::to_string(ret) + ")")
-                                                             .c_str());
+                if (result.decoding &&
+                    result.code == 1) { // llama_process(): no KV slot, as kggml_llama_decode() maps it
+                    return fail(KGGML_STATUS_BUFFER_TOO_SMALL, ("no KV cache slot for chunk " + std::to_string(i) +
+                                                                " (context full: remove tokens or increase n_ctx)")
+                                                                   .c_str());
+                }
+                return fail(KGGML_STATUS_NATIVE_FAILURE,
+                            (std::string(result.decoding ? "decoding" : "encoding") + " chunk " + std::to_string(i) +
+                             " failed (" + std::to_string(result.code) + ")")
+                                .c_str());
             }
             pos = next;
 #if defined(KGGML_LLAMA_MTMD_TEST_HOOKS)

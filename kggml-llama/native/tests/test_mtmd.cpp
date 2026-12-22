@@ -498,6 +498,97 @@ TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {
     EXPECT_EQ(kggml_llama_decode(ctx.get(), &next, 1, n_past, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
 }
 
+TEST(LlamaMtmd, AFullCacheIsBufferTooSmallAndDropsThePartialChunk) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    // Two sequences of 256 cells each: 300 text positions pass the n_ctx check and fill the sequence mid-chunk.
+    auto p = small_context_params();
+    p.n_ctx = 512;
+    p.n_seq_max = 2;
+    auto ctx = make_context(model.get(), p);
+    ASSERT_TRUE(ctx);
+    const auto pos_max = [&] {
+        int32_t pos = -2;
+        EXPECT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos), KGGML_STATUS_OK);
+        return pos;
+    };
+    const auto tokenize = [&](const std::string & prompt, const std::vector<kggml_llama_image> & images) {
+        kggml_llama_mtmd_chunks * raw = nullptr;
+        EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt.c_str(), images.data(),
+                                            static_cast<int32_t>(images.size()), 1, 1, &raw),
+                  KGGML_STATUS_OK)
+            << kggml_llama_mtmd_last_error();
+        return ChunksPtr(raw);
+    };
+
+    const auto text = tokenize(std::string(300, 'q'), {});
+    int32_t n_past = -1;
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), text.get(), 0, 0, 1, &n_past),
+              KGGML_STATUS_BUFFER_TOO_SMALL)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(n_past, 0);
+    EXPECT_EQ(pos_max(), -1) << "the stored part of the failed chunk was dropped";
+
+    // What the sequence held before the failing chunk stays, and decoding continues at out_n_past.
+    const auto prompt = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), text.get(), 4, 0, 1, &n_past),
+              KGGML_STATUS_BUFFER_TOO_SMALL);
+    EXPECT_EQ(n_past, 4);
+    EXPECT_EQ(pos_max(), 3);
+
+    // The same for an image chunk (kTinyMmprojImageTokens cells) after a text chunk that still fits.
+    const auto filler = letter_prompt(250);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), filler.data(), 250, n_past, 0, 1), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
+    const auto image =
+        tokenize(kggml_llama_mtmd_default_marker(), {rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize)});
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), image.get(), 254, 0, 1, &n_past),
+              KGGML_STATUS_BUFFER_TOO_SMALL)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(n_past, pos_max() + 1);
+    ASSERT_LT(n_past, 256);
+    const kggml_llama_token next = kTinySpaceZ;
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), &next, 1, n_past, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+}
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+TEST(LlamaMtmd, AnAbortInsideAChunkDropsItsStoredPart) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    kggml_llama_mtmd_chunks * raw = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), std::string(60, 'q').c_str(), nullptr, 0, 1, 1, &raw),
+              KGGML_STATUS_OK); // four n_batch slices
+    const ChunksPtr chunks(raw);
+    int32_t cancelled = 0;
+    for (int32_t polls = 1; polls < 10000; ++polls) {
+        auto ctx = make_context(model.get(), small_context_params());
+        ASSERT_TRUE(ctx);
+        ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), polls), KGGML_STATUS_OK);
+        int32_t n_past = -1;
+        const kggml_status s = kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, &n_past);
+        if (s == KGGML_STATUS_OK) break;
+        ++cancelled;
+        ASSERT_EQ(s, KGGML_STATUS_CANCELLED) << kggml_llama_mtmd_last_error();
+        EXPECT_EQ(n_past, 0);
+        int32_t pos_max = 0;
+        ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);
+        ASSERT_EQ(pos_max, -1) << "after " << polls << " polls";
+        ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), -1), KGGML_STATUS_OK);
+        kggml_llama_clear_abort(ctx.get());
+        ASSERT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), n_past, 0, 1, &n_past),
+                  KGGML_STATUS_OK)
+            << kggml_llama_mtmd_last_error();
+    }
+    EXPECT_GE(cancelled, 2);
+}
+#endif
+
 TEST(LlamaMtmd, AbortRequestCancelsEvaluation) {
     auto model = load_tiny_model();
     ASSERT_TRUE(model);
