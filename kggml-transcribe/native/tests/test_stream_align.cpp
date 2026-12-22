@@ -90,6 +90,19 @@ TEST(StreamAlign, CommittingContinuesAfterARevision) {
     EXPECT_EQ(committed, "And so my fellow Americans, ask not what your country can do for you.");
 }
 
+TEST(StreamAlign, CommittedStandalonePunctuationIsNotCommittedAgain) {
+    std::string committed = "yes -";
+    EXPECT_TRUE(commit_stable_prefix(committed, "Yes, - no"));
+    EXPECT_EQ(committed, "yes - no");
+    EXPECT_EQ(remainder_after("yes -", "Yes, -"), "");
+    // Punctuation the model dropped or changed after it was committed leaves the words after it.
+    EXPECT_EQ(remainder_after("yes -", "Yes, no"), " no");
+    EXPECT_EQ(remainder_after("yes -", "Yes , no"), " no");
+    // Only as many punctuation tokens as were committed are skipped.
+    EXPECT_EQ(remainder_after("yes -", "Yes, - - no"), " - no");
+    EXPECT_EQ(remainder_after("yes", "Yes, - no"), ", - no");
+}
+
 TEST(StreamAlign, AStablePrefixNeverCommitsHalfACharacter) {
     std::string committed = "caf";
     EXPECT_FALSE(commit_stable_prefix(committed, "caf\xC3"));

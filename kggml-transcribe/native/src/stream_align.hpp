@@ -59,13 +59,41 @@ inline std::vector<Word> words(std::string_view text) {
     return out;
 }
 
+/// The end of up to `count` punctuation-only tokens of `text` that follow `pos`; stops before the first real word.
+inline std::size_t skip_punctuation_tokens(std::string_view text, std::size_t pos, std::size_t count) noexcept {
+    for (; count > 0; --count) {
+        std::size_t i = pos;
+        while (i < text.size() && is_space(text[i])) ++i;
+        const std::size_t begin = i;
+        while (i < text.size() && !is_space(text[i])) {
+            if (is_word_char(text[i])) return pos;
+            ++i;
+        }
+        if (i == begin) return pos;
+        pos = i;
+    }
+    return pos;
+}
+
+/// How many punctuation-only tokens `text` ends with after `pos` (the end of its last real word).
+inline std::size_t punctuation_tokens_after(std::string_view text, std::size_t pos) noexcept {
+    std::size_t count = 0;
+    while (true) {
+        const std::size_t next = skip_punctuation_tokens(text, pos, 1);
+        if (next == pos) return count;
+        pos = next;
+        ++count;
+    }
+}
+
 } // namespace align_detail
 
 /**
  * The part of `hypothesis` after the words of `committed`: the bytes after `committed` when it is a prefix, otherwise
  * what follows the hypothesis word at the committed word count (words compared by their letters and digits, so a
  * revised comma or capital does not shift the alignment). A committed text ending inside a word ("Americ") continues
- * inside the matching hypothesis word ("ans, ask"). Empty when the hypothesis has no more words than `committed`.
+ * inside the matching hypothesis word ("ans, ask"). Standalone punctuation at the end of `committed` ("yes -") stands
+ * for the hypothesis' punctuation at that place, which is not repeated. Empty when the hypothesis has no more words than `committed`.
  */
 inline std::string remainder_after(std::string_view committed, std::string_view hypothesis) {
     using namespace align_detail;
@@ -93,8 +121,11 @@ inline std::string remainder_after(std::string_view committed, std::string_view 
     } else {
         // A committed word ends where its word characters end: the punctuation after them in the hypothesis follows,
         // unless the committed word carried punctuation of its own.
-        const bool committed_trailing_punct = !is_word_char(committed[last_done.end - 1]);
-        if (!committed_trailing_punct) {
+        const std::size_t standalone = punctuation_tokens_after(committed, last_done.end);
+        const bool committed_trailing_punct = standalone > 0 || !is_word_char(committed[last_done.end - 1]);
+        if (committed_trailing_punct) {
+            cut = skip_punctuation_tokens(hypothesis, match.end, standalone);
+        } else {
             std::size_t last_char = match.end;
             for (std::size_t i = match.begin; i < match.end; ++i) {
                 if (is_word_char(hypothesis[i])) last_char = i + 1;
