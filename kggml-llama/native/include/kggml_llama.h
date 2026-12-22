@@ -191,7 +191,7 @@ typedef struct kggml_llama_context kggml_llama_context;
 typedef struct kggml_llama_context_params {
     uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
     uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
-    uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch                                     */
+    uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch (non-causal models: n_batch) */
     uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1          */
     int32_t n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
     int32_t n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
@@ -218,6 +218,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * compute pipeline the driver cannot build returns KGGML_STATUS_BACKEND_UNAVAILABLE here (reason logged) instead of
  * failing the first decode. `params` may be NULL for defaults.
  *
+ * Encoder-decoder models (T5; kggml_llama_model_info has_encoder and has_decoder both 1) return
+ * KGGML_STATUS_INVALID_ARGUMENT: kggml never runs the encoder pass their decoder needs. A model with non-causal
+ * attention (GGUF `<arch>.attention.causal` = false) needs every batch in one micro-batch, so n_ubatch is raised to
+ * n_batch for it.
+ *
  * KV cache types (type_k / type_v) are validated before llama.cpp sees them; each case returns
  * KGGML_STATUS_INVALID_ARGUMENT with a message: a value other than the KGGML_LLAMA_KV_CACHE_* types, a quantized
  * type_v with flash_attn == 0 or on a model llama.cpp runs without flash attention (Grok), unequal types on an MLA
@@ -226,7 +231,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * variants, else n_embd / n_head). Models without attention heads skip the head-size check.
  *
  * n_outputs_max (#395) caps the output rows llama.cpp reserves per llama_decode() call (llama_context_params
- * .n_outputs_max; ignored by encoder-decoder models, which keep n_batch). kggml never asks for more rows than the cap
+ * .n_outputs_max; ignored by models with an encoder, which keep n_batch). kggml never asks for more rows than the cap
  * in one call: kggml_llama_decode() and multimodal evaluation output one row (the last token), the load-time warm-up
  * one per decode, and kggml_llama_score() splits its llama_decode() calls to at most n_outputs_max scored rows each
  * (llama.cpp would abort the process on a call over the cap). A value below n_seq_max, or below n_batch with

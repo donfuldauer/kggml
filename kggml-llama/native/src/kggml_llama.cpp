@@ -1008,7 +1008,7 @@ constexpr std::array<int32_t, 9> kWarmupWidths = {1, 2, 3, 4, 5, 6, 7, 8, 64};
 constexpr int32_t kWarmupMaxTokens = 64;
 
 bool should_warm_up(const kggml_llama_model * model) {
-    // An encoder-decoder model's decoder needs an encoder output first; prompts reach it only after an encode.
+    // Encoder-only models (encoder-decoder ones get no context) have no generation decodes to warm up.
     if (llama_model_has_encoder(model->model)) return false;
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     if (g_warmup_mode.load(std::memory_order_relaxed) != 0) return true;
@@ -1333,6 +1333,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         if (llama_model_n_layer(model->model) == 0 || llama_model_n_embd(model->model) == 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "model was loaded with vocab_only = 1 (no weights)");
         }
+        if (llama_model_has_encoder(model->model) && llama_model_has_decoder(model->model)) {
+            // Nothing here runs llama.cpp's encode pass, and its decoder aborts the process without an encoder output.
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "encoder-decoder models (e.g. T5) are not supported: their decoder needs an encoder pass, "
+                        "which kggml does not run");
+        }
         if (const std::string why = kggml::llama::check_kv_cache_types(model->model, p); !why.empty()) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, why.c_str());
         }
@@ -1365,13 +1371,22 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         }
 
         context->ctx = llama_init_from_model(model->model, cparams);
+        if (context->ctx != nullptr && !llama_get_causal_attn(context->ctx) &&
+            llama_n_ubatch(context->ctx) < llama_n_batch(context->ctx)) {
+            // Non-causal attention needs every batch in one micro-batch (llama.cpp aborts the process otherwise). Only
+            // the context knows the model's attention type, so it is created again.
+            cparams.n_ubatch = llama_n_batch(context->ctx);
+            llama_free(context->ctx);
+            context->ctx = nullptr;
+            context->ctx = llama_init_from_model(model->model, cparams);
+        }
         if (context->ctx == nullptr) {
             const std::string message =
                 "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)" +
                 kggml::llama::kv_cache_types_note(p);
             return fail(KGGML_STATUS_NATIVE_FAILURE, message.c_str());
         }
-        // The cap llama.cpp applied (llama-context.cpp: 0 and encoder-decoder models mean n_batch, which may itself be
+        // The cap llama.cpp applied (llama-context.cpp: 0 and models with an encoder mean n_batch, which may itself be
         // clamped to n_ctx); score_tokens() never puts more output rows than this in one llama_decode() call.
         const uint32_t n_batch = llama_n_batch(context->ctx);
         context->n_outputs_max = p.n_outputs_max == 0 || llama_model_has_encoder(model->model)

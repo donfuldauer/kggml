@@ -111,6 +111,7 @@ std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads,
                         : heads != kHeads                            ? "kggml-llama-tiny-head32-"
                         : variant == TinyVariant::ALT_WEIGHTS        ? "kggml-llama-tiny-alt-"
                         : variant == TinyVariant::INCOMPATIBLE_VOCAB ? "kggml-llama-tiny-incompatible-"
+                        : variant == TinyVariant::NON_CAUSAL         ? "kggml-llama-tiny-non-causal-"
                                                                      : "kggml-llama-tiny-";
     const std::string path = temp_path(stem, ".gguf");
     const int32_t heads_kv = heads;
@@ -129,6 +130,7 @@ std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads,
     gguf_set_val_u32(gguf, "llama.rope.dimension_count", static_cast<uint32_t>(kTinyEmbd / heads));
     gguf_set_val_f32(gguf, "llama.rope.freq_base", 10000.0f);
     gguf_set_val_u32(gguf, "llama.vocab_size", kTinyVocab);
+    if (variant == TinyVariant::NON_CAUSAL) gguf_set_val_bool(gguf, "llama.attention.causal", false);
 
     set_spm_vocab(gguf, variant == TinyVariant::INCOMPATIBLE_VOCAB);
     if (chat_template != nullptr) {
@@ -289,6 +291,63 @@ std::string write_tiny_mamba_model() {
     tensor("blk.0.ssm_a", kTinyMambaState, kTinyMambaInner, 0.5f, -1.0f); // A = -exp(A_log): negative
     tensor("blk.0.ssm_d", kTinyMambaInner, 0, 0.0f, 1.0f);
     tensor("blk.0.ssm_out.weight", kTinyMambaInner, kTinyEmbd, 0.25f, 0.0f);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
+/// The tiny T5 model (see tiny_t5_model_path()).
+std::string write_tiny_t5_model() {
+    const std::string path = temp_path("kggml-llama-tiny-t5-", ".gguf");
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "t5");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-t5");
+    gguf_set_val_u32(gguf, "t5.context_length", kTinyCtxTrain);
+    gguf_set_val_u32(gguf, "t5.embedding_length", kTinyEmbd);
+    gguf_set_val_u32(gguf, "t5.block_count", 1);
+    gguf_set_val_u32(gguf, "t5.feed_forward_length", kFf);
+    gguf_set_val_u32(gguf, "t5.attention.head_count", kHeads);
+    gguf_set_val_f32(gguf, "t5.attention.layer_norm_epsilon", 1e-6f);
+    gguf_set_val_f32(gguf, "t5.attention.layer_norm_rms_epsilon", 1e-6f);
+    gguf_set_val_u32(gguf, "t5.attention.relative_buckets_count", 32);
+    gguf_set_val_u32(gguf, "t5.decoder_start_token_id", 0);
+    set_spm_vocab(gguf);
+
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x1234567u};
+    // ne1 == 0: a norm weight of ones.
+    auto tensor = [&](const std::string & name, int64_t ne0, int64_t ne1) {
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_set_name(t, name.c_str());
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = ne1 > 0 ? rng.next(0.3f) : 1.0f;
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyEmbd, kTinyVocab);
+    tensor("enc.output_norm.weight", kTinyEmbd, 0);
+    tensor("dec.output_norm.weight", kTinyEmbd, 0);
+    for (const std::string block : {"enc.blk.0.", "dec.blk.0."}) {
+        const bool decoder = block[0] == 'd';
+        tensor(block + "attn_norm.weight", kTinyEmbd, 0);
+        tensor(block + "attn_rel_b.weight", kHeads, 32);
+        if (decoder) tensor(block + "cross_attn_norm.weight", kTinyEmbd, 0);
+        for (const char * part : {"q", "k", "v", "o"}) {
+            tensor(block + "attn_" + part + ".weight", kTinyEmbd, kTinyEmbd);
+            if (decoder) tensor(block + "cross_attn_" + part + ".weight", kTinyEmbd, kTinyEmbd);
+        }
+        tensor(block + "ffn_norm.weight", kTinyEmbd, 0);
+        tensor(block + "ffn_down.weight", kFf, kTinyEmbd);
+        tensor(block + "ffn_up.weight", kTinyEmbd, kFf);
+    }
 
     const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
     ggml_free(ctx);
@@ -554,6 +613,7 @@ const std::string & tiny_variant_model_path(TinyVariant variant) {
         tiny_model_path(),
         write_tiny_model(nullptr, kHeads, TinyVariant::ALT_WEIGHTS),
         write_tiny_model(nullptr, kHeads, TinyVariant::INCOMPATIBLE_VOCAB),
+        write_tiny_model(nullptr, kHeads, TinyVariant::NON_CAUSAL),
     };
     return paths[static_cast<int>(variant)];
 }
@@ -570,6 +630,15 @@ const std::string & tiny_mamba_model_path() {
 
 const std::string & tiny_chat_model_path() {
     static const std::string path = write_tiny_model(kTinyChatTemplate);
+    return path;
+}
+
+std::string write_tiny_chat_model(const std::string & chat_template) {
+    return write_tiny_model(chat_template.c_str());
+}
+
+const std::string & tiny_t5_model_path() {
+    static const std::string path = write_tiny_t5_model();
     return path;
 }
 
