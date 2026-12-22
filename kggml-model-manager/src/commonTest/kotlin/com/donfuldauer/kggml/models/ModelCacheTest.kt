@@ -196,4 +196,16 @@ class ModelCacheTest {
         assertFalse(c.contains("model.part"))
         assertEquals(listOf("model.part"), c.clearPartialDownloads())
     }
+
+    @Test
+    fun aFileEvictedByAConcurrentTrimIsNotReplacedByAnotherVictim() {
+        put("a", 40, 1)
+        put("b", 40, 2)
+        put("c", 40, 3)
+        val c = cache(max = 100)
+        // Another trim deletes "a" after this one listed it.
+        fs.onDelete = { if (it == "/c/a") fs.files -= it }
+        assertEquals(emptyList(), c.trimToSize())
+        assertEquals(listOf("b", "c"), c.entries().map { it.fileName })
+    }
 }

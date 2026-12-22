@@ -149,9 +149,14 @@ public class ModelCache(
         val evicted = ArrayList<String>()
         for (entry in all) {
             if (total <= targetBytes) break
-            if (entry.pinned || deleteUnpinned(entry.fileName, keepMetadataOnFailure = true) != true) continue
+            val deleted = if (entry.pinned) null else deleteUnpinned(entry.fileName, keepMetadataOnFailure = true)
+            when {
+                deleted == null -> continue
+                deleted -> evicted += entry.fileName
+                // Undeletable: it still counts. A file that is gone was deleted by someone else (a concurrent trim).
+                fileSystem.exists(entry.path) -> continue
+            }
             total -= entry.sizeBytes
-            evicted += entry.fileName
         }
         return evicted
     }
