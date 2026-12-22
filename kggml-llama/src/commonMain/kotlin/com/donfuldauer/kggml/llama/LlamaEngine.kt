@@ -1212,20 +1212,22 @@ public class LlamaEngine internal constructor(
         var chunks = 0L
         try {
             loras.reconcile(bridges)
-            val prompt = input(bridge)
-            val options = prompt.constraints?.applyTo(requested) ?: requested // a chat with tools (#408): their stops
-            var promptTokens = IntArray(0)
-            if (prompt.media.isEmpty()) {
-                promptTokens = bridge.textPromptTokens(model, prompt, contextLength)
-            } else {
-                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
-            }
-            val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
-            bridge.check(created.status, "kggml_llama_sampler_create")
-            activeSampler.store(created.handle)
-            val sampler = created.handle
-
+            // Armed from the preparation on: an abort while the prompt is rendered, tokenized or its media preprocessed
+            // stays latched, and the prompt's evaluation ends with it at once.
             abortable(bridge, context) {
+                val prompt = input(bridge)
+                val options = prompt.constraints?.applyTo(requested) ?: requested // a chat with tools (#408): their stops
+                var promptTokens = IntArray(0)
+                if (prompt.media.isEmpty()) {
+                    promptTokens = bridge.textPromptTokens(model, prompt, contextLength)
+                } else {
+                    chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
+                }
+                val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
+                bridge.check(created.status, "kggml_llama_sampler_create")
+                activeSampler.store(created.handle)
+                val sampler = created.handle
+
                 if (chunks != 0L) {
                     // The chunks hold the preprocessed media: release them as soon as they are in the KV cache.
                     val evaluated = chunks

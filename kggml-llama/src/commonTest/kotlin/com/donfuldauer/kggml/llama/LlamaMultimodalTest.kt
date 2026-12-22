@@ -318,6 +318,38 @@ class LlamaMultimodalTest {
     }
 
     @Test
+    fun abortDuringImagePreprocessingReportsCancellationAndTheNextGenerationRuns() = runTest {
+        val fake = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("never"))
+        var whilePreprocessing: () -> Unit = {}
+        val bridge = object : NativeLlamaBridge by fake {
+            override fun mtmdTokenize(
+                mtmd: Long,
+                prompt: String,
+                media: List<RawMedia>,
+                addSpecial: Boolean,
+                parseSpecial: Boolean,
+            ): RawHandleResult = fake.mtmdTokenize(mtmd, prompt, media, addSpecial, parseSpecial).also { whilePreprocessing() }
+        }
+        openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
+            var generating = false
+            var signalled = false
+            whilePreprocessing = {
+                generating = engine.isGenerating
+                signalled = engine.abortActiveGeneration()
+            }
+            val error = assertIs<TokenEvent.Error>(engine.events("x", listOf(image)).single())
+            assertIs<InferenceCancelledException>(error.exception)
+            assertTrue(generating, "the generation was not reported as running")
+            assertTrue(signalled, "the abort found nothing to signal")
+            assertFalse(engine.isGenerating)
+            assertEquals(setOf("model", "context", "mtmd"), fake.live.values.toSet())
+
+            whilePreprocessing = {}
+            assertEquals("never", engine.generateText("x", listOf(image), GenerationOptions.GREEDY).text, "engine stays usable")
+        }
+    }
+
+    @Test
     fun nativeEvalFailureIsTypedAndLeaksNothing() = runTest {
         val bridge = FakeLlamaBridge()
         open(bridge).use { engine ->
