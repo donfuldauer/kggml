@@ -333,6 +333,10 @@ public class GgufModelHeader internal constructor(
     }
 }
 
+private const val LLAMA_FTYPE_Q1_0 = 40
+private const val LLAMA_FTYPE_Q2_0 = 41
+private const val LLAMA_FTYPE_F8_E4M3 = 42
+
 /** `llama_ftype` names from the pinned `llama.h`, or `null` for unknown values. */
 internal fun llamaFileTypeName(id: Int): String? = when (id) {
     0 -> "F32"
@@ -369,5 +373,8 @@ internal fun llamaFileTypeName(id: Int): String? = when (id) {
     37 -> "TQ2_0"
     38 -> "MXFP4_MOE"
     39 -> "NVFP4"
+    LLAMA_FTYPE_Q1_0 -> "Q1_0"
+    LLAMA_FTYPE_Q2_0 -> "Q2_0"
+    LLAMA_FTYPE_F8_E4M3 -> "F8_E4M3"
     else -> null
 }

@@ -140,6 +140,7 @@ public final class com/donfuldauer/kggml/models/GgmlType : java/lang/Enum {
 	public static final field F16 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field F32 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field F64 Lcom/donfuldauer/kggml/models/GgmlType;
+	public static final field F8_E4M3 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field I16 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field I32 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field I64 Lcom/donfuldauer/kggml/models/GgmlType;
@@ -155,6 +156,8 @@ public final class com/donfuldauer/kggml/models/GgmlType : java/lang/Enum {
 	public static final field IQ4_XS Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field MXFP4 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field NVFP4 Lcom/donfuldauer/kggml/models/GgmlType;
+	public static final field Q1_0 Lcom/donfuldauer/kggml/models/GgmlType;
+	public static final field Q2_0 Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field Q2_K Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field Q3_K Lcom/donfuldauer/kggml/models/GgmlType;
 	public static final field Q4_0 Lcom/donfuldauer/kggml/models/GgmlType;
