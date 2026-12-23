@@ -200,7 +200,11 @@ internal class WhisperStream(
                 val turnStartMs = samplesToMs(turn.startSample)
                 val turnEndMs = samplesToMs(turn.startSample + turn.audioSamples)
                 for (segment in segments) {
-                    if (segment.text.isBlank()) continue
+                    if (segment.text.isBlank()) {
+                        // Blank only because its last character moved to the next segment: that one's tokens continue these.
+                        if (segment.cut) prompt.append(segment.tokens)
+                        continue
+                    }
                     val start = (turnStartMs + segment.startMs).coerceIn(turnStartMs, turnEndMs)
                     val end = (turnStartMs + segment.endMs).coerceIn(start, turnEndMs)
                     val words = streamWords(segment.words, turnStartMs, turnEndMs - turnStartMs, start, end)

@@ -163,10 +163,13 @@ internal interface TranscriptionSink {
 
 /**
  * The [WhisperTranscriptionListener] of one `kggml_whisper_transcribe_with_callbacks()` call: reads every announced
- * segment with [read] (inside the callback, while it is readable) into [segments] and passes it on to [sink].
+ * segment with [read] (inside the callback, while it is readable) into [segments] and passes it on to [sink]. A last
+ * segment that [endsIncomplete] waits for the next one, which may complete its last character (or for the caller, once
+ * the decode is over).
  */
 internal class SegmentAnnouncer(
     private val sink: TranscriptionSink,
+    private val endsIncomplete: (index: Int) -> Boolean,
     private val read: (index: Int) -> WhisperSegment,
 ) : WhisperTranscriptionListener {
     /** Segments read so far, in index order. */
@@ -177,7 +180,7 @@ internal class SegmentAnnouncer(
         private set
 
     override fun onNewSegments(firstIndex: Int, count: Int): Int = report {
-        for (index in segments.size until firstIndex + count) {
+        for (index in segments.size until readableSegments(firstIndex + count, endsIncomplete)) {
             val segment = read(index)
             segments += segment
             sink.onSegment(segment)

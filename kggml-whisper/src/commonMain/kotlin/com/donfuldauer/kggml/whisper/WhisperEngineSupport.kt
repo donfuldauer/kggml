@@ -132,8 +132,15 @@ internal fun readStreamSegment(
     } else {
         emptyList()
     }
-    return StreamedSegment(split.text.decodeToString(), start, end, tokens.tokens, words)
+    return StreamedSegment(split.text.decodeToString(), start, end, tokens.tokens, words, cut = split.dropped > 0)
 }
+
+/**
+ * How many of the first [existing] segments of a running decode can be read: all but a last one that [endsIncomplete].
+ * Whether its last bytes belong to it or to the next segment ([SplitCharacters]) is only known once that one exists.
+ */
+internal inline fun readableSegments(existing: Int, endsIncomplete: (index: Int) -> Boolean): Int =
+    if (existing > 0 && endsIncomplete(existing - 1)) existing - 1 else existing
 
 /**
  * A segment's [text] with the UTF-8 characters whisper.cpp cut at its boundaries put back together: it splits segments
@@ -142,7 +149,7 @@ internal fun readStreamSegment(
  *
  * @property text the segment's bytes, starting with [prefix] and without the last [dropped] bytes of the native text.
  */
-internal class SplitCharacters private constructor(val text: ByteArray, private val prefix: ByteArray, private val dropped: Int) {
+internal class SplitCharacters private constructor(val text: ByteArray, private val prefix: ByteArray, val dropped: Int) {
     /** The segment's text [tokens] with the same bytes moved, so words and tokens match [text]. */
     fun tokens(tokens: List<TimedToken>): List<TimedToken> {
         if (tokens.isEmpty() || (prefix.isEmpty() && dropped == 0)) return tokens
@@ -164,7 +171,7 @@ internal class SplitCharacters private constructor(val text: ByteArray, private 
 
         /**
          * Segment [index] with native text [raw]. Its neighbours are read with [segment] only when [raw] starts or ends
-         * inside a character, the next one only if it already exists ([count]).
+         * inside a character, the next one only if there is one ([count]): a running decode reads [readableSegments] only.
          */
         fun of(raw: ByteArray, index: Int, count: () -> RawIntResult, segment: (Int) -> RawSegmentResult): SplitCharacters {
             val previous = if (index > 0 && raw.isNotEmpty() && Utf8.isContinuation(raw[0])) segment(index - 1).text else NOTHING

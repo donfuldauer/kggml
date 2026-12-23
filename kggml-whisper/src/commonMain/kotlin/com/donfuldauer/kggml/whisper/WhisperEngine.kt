@@ -775,7 +775,9 @@ public class WhisperEngine internal constructor(
         val config = state.load().config
 
         val read = { index: Int -> readSegment(bridge, current, index, audioDurationMs, options.timestamps) }
-        val announcer = sink?.let { SegmentAnnouncer(it, read) }
+        val announcer = sink?.let {
+            SegmentAnnouncer(it, { index -> Utf8.endsIncomplete(bridge.segment(current, index).text) }, read)
+        }
         // Armed from the conversion on: an abort during it stays latched, and the native call ends with it at once.
         val status = abortable(bridge, current) {
             val (pcm, count) = input.samples.toWhisperPcm(bridge, input.frames, input.sampleRate, input.channels)
@@ -800,7 +802,8 @@ public class WhisperEngine internal constructor(
         val countResult = bridge.segmentCount(current)
         bridge.check(countResult.status, "kggml_whisper_segment_count")
         val announced = announcer?.segments.orEmpty()
-        // Segments whisper.cpp did not announce (it may skip the callback of a window with DTW) are read and passed on now.
+        // Segments whisper.cpp did not announce (it may skip the callback of a window with DTW), or a last one that ends
+        // inside a character, are read and passed on now.
         val segments = (0 until countResult.value.coerceAtLeast(0)).map { index ->
             announced.getOrNull(index) ?: read(index).also { sink?.onSegment(it) }
         }
@@ -965,7 +968,8 @@ public class WhisperEngine internal constructor(
         var listenerFailure: Throwable? = null
         val listener = WhisperSegmentListener { first, n ->
             try {
-                for (i in maxOf(first, segments.size) until first + n) {
+                val readable = readableSegments(first + n) { Utf8.endsIncomplete(bridge.stateSegment(stateHandle, it).text) }
+                for (i in segments.size until readable) {
                     segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
                 }
                 WhisperStatus.OK
@@ -979,7 +983,7 @@ public class WhisperEngine internal constructor(
         }
         if (status != WhisperStatus.CANCELLED) listenerFailure?.let { throw it }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe_with_state")
-        // Defensive: pick up any finalized segment whisper.cpp did not announce through the callback.
+        // A last segment that ends inside a character and, defensively, any whisper.cpp did not announce.
         val total = bridge.stateSegmentCount(stateHandle)
         bridge.check(total.status, "kggml_whisper_state_segment_count")
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
@@ -1259,7 +1263,7 @@ internal fun languageDetection(probabilities: FloatArray): LanguageDetection {
 
 /**
  * One segment of a streaming decode; times (also of [words]) in ms relative to the decoded buffer. [tokens] are the
- * text token ids carried forward as prompt.
+ * text token ids carried forward as prompt; [cut] if the character they end in moved to the next segment's [text].
  */
 internal class StreamedSegment(
     val text: String,
@@ -1267,6 +1271,7 @@ internal class StreamedSegment(
     val endMs: Long,
     val tokens: IntArray,
     val words: List<TranscriptionWord> = emptyList(),
+    val cut: Boolean = false,
 )
 
 /** The [WhisperSegment.words] and [WhisperSegment.tokens] of one segment (#303). */

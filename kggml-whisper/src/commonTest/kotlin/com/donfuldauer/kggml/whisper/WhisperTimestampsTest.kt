@@ -196,6 +196,101 @@ class WhisperTimestampsTest {
         engine.close()
     }
 
+    /** [PiecesBridge] whose segments exist and are announced one by one, like whisper.cpp's timestamp-delimited ones. */
+    private class OneByOneBridge(val all: PiecesBridge) : NativeWhisperBridge by all {
+        private var visible = 0
+
+        override fun segmentCount(handle: Long) = RawIntResult(WhisperStatus.OK, visible)
+
+        override fun stateSegmentCount(state: Long) = RawIntResult(WhisperStatus.OK, visible)
+
+        override fun segment(handle: Long, index: Int): RawSegmentResult {
+            check(index < visible) { "segment $index does not exist yet" }
+            return all.segment(handle, index)
+        }
+
+        override fun stateSegment(state: Long, index: Int): RawSegmentResult {
+            check(index < visible) { "segment $index does not exist yet" }
+            return all.stateSegment(state, index)
+        }
+
+        private fun announce(status: Int, onNewSegments: (Int, Int) -> Int): Int {
+            for (i in all.pieces.indices) {
+                visible = i + 1
+                check(onNewSegments(i, 1) == WhisperStatus.OK)
+            }
+            return status
+        }
+
+        override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int =
+            all.transcribe(handle, samples, count, params).also { visible = all.pieces.size }
+
+        override fun transcribeWithCallbacks(
+            handle: Long,
+            samples: FloatArray,
+            count: Int,
+            params: RawTranscribeParams,
+            listener: WhisperTranscriptionListener,
+        ): Int = announce(all.transcribe(handle, samples, count, params), listener::onNewSegments)
+
+        override fun transcribeWithState(
+            handle: Long,
+            state: Long,
+            samples: FloatArray,
+            count: Int,
+            params: RawTranscribeParams,
+            promptTokens: IntArray,
+            promptCount: Int,
+            listener: WhisperSegmentListener?,
+        ): Int = announce(
+            all.fake.transcribeWithState(handle, state, samples, count, params, promptTokens, promptCount, null),
+            checkNotNull(listener)::onNewSegments,
+        )
+    }
+
+    @Test
+    fun aCharacterCutBetweenSeparatelyAnnouncedSegmentsIsNeitherLostNorRepeated() = runTest {
+        val fake = FakeWhisperBridge(segments = List(3) { Triple(it * 1_000L, it * 1_000L + 1_000, "x") })
+        fake.streamSegments = { List(3) { FakeSegment(it * 100L, it * 100L + 100, "x", listOf(it + 1)) } }
+        val engine = openTestEngine(OneByOneBridge(PiecesBridge(fake, pieces)))
+        val options = TranscriptionOptions(timestamps = TimestampOptions(tokens = true))
+        val plain = engine.transcribe(FloatArray(48_000), options = options)
+        assertEquals(joined, plain.segments.map { it.text })
+
+        val events = ConcurrentLog<TranscriptionEvent>()
+        val reported = engine.transcribe(FloatArray(48_000), options = options) { events.add(it) }
+        assertEquals(plain.segments, reported.segments)
+        assertEquals(plain.segments.map { it.toEvent() }, events.items.filterIsInstance<CommittedSegment>())
+
+        val speech = FloatArray(16_000) { if (it % 2 == 0) 0.1f else -0.1f }
+        val streamed = withContext(Dispatchers.Default) {
+            engine.transcribeStream(flowOf(speech), options = StreamingOptions(partialStepMs = 0, transcription = timed)).toList()
+        }
+        assertEquals(joined, streamed.filterIsInstance<CommittedSegment>().map { it.text })
+        engine.close()
+    }
+
+    @Test
+    fun aSegmentLeftBlankByACutCharacterKeepsItsPromptTokens() = runTest {
+        val fake = FakeWhisperBridge()
+        fake.streamSegments = { List(3) { FakeSegment(it * 100L, it * 100L + 100, "x", listOf(it + 1)) } }
+        // " " + U+1F600 cut in two, then a segment that is blank by itself.
+        val cut = listOf(
+            byteArrayOf(0x20, 0xF0.toByte(), 0x9F.toByte()),
+            byteArrayOf(0x98.toByte(), 0x80.toByte()),
+            byteArrayOf(0x20),
+        )
+        val engine = openTestEngine(PiecesBridge(fake, cut))
+        val speech = FloatArray(16_000) { if (it % 2 == 0) 0.1f else -0.1f }
+        val segments = withContext(Dispatchers.Default) {
+            engine.transcribeStream(flowOf(speech, FloatArray(16_000), speech), options = StreamingOptions(partialStepMs = 0)).toList()
+                .filterIsInstance<CommittedSegment>()
+        }
+        assertEquals(listOf("\uD83D\uDE00", "\uD83D\uDE00"), segments.map { it.text })
+        assertEquals(listOf(1, 2), fake.stateTranscribes.items[1].prompt)
+        engine.close()
+    }
+
     @Test
     fun tokensAreOnlyFilledWhenAskedForAndWordsCanBeTurnedOff() = runTest {
         val bridge = FakeWhisperBridge()
