@@ -38,6 +38,16 @@ class JsonSchemaToGbnfEdgeCaseTest {
         }
     }
 
+    /** Documented in [LlamaGrammar.jsonSchema]: `multipleOf`, like the numeric bounds and `format`, is not enforced. */
+    @Test
+    fun numericRestrictionsConvertLikeThePlainNumber() {
+        for (type in listOf("integer", "number")) {
+            val plain = rules("""{"type":"$type"}""")
+            assertEquals(plain, rules("""{"type":"$type","multipleOf":5}"""))
+            assertEquals(plain, rules("""{"type":"$type","minimum":1,"exclusiveMaximum":9}"""))
+        }
+    }
+
     @Test
     fun dynamicAndRecursiveReferencesAreRejected() {
         val anchor = """{"${d}dynamicAnchor":"n","type":"integer"}"""

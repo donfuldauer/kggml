@@ -394,7 +394,7 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * keys. An array with `prefixItems` has exactly those items (at most `maxItems`), followed by more only when
          * `items` or a larger `minItems` asks for them. Length and item count bounds go up to 2000 (`maxItems`: 1999
          * unless `minItems` is at least 1), the most llama.cpp can repeat. A `type` next to `enum`, `const`, `anyOf` or
-         * `oneOf` narrows them. Numeric bounds and `format` are not enforced.
+         * `oneOf` narrows them. Numeric bounds, `multipleOf` and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
          *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
