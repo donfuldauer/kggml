@@ -602,9 +602,10 @@ public class LlamaEngine internal constructor(
      * - **Messages.** [messages] must not be empty and must end with a [ChatRole.USER] message, or with a
      *   [ChatRole.ASSISTANT] message to continue (#407, "prefill": the app starts the reply, e.g. `{"name": "`, and the
      *   model continues it; the template's generation prompt is rendered, then the message's content, with no end of
-     *   turn). A template whose generation prompt is empty cannot continue a message ([InvalidInputException]), nor
-     *   can a continued message carry [ChatMessage.reasoning]. [ChatRole.SYSTEM] messages are only allowed at the
-     *   start. A template without a system role gets the system text merged into the first user message.
+     *   turn; a reasoning block the generation prompt opens is closed, empty, before the content). A template
+     *   whose generation prompt is empty cannot continue a message ([InvalidInputException]), nor can a continued
+     *   message carry [ChatMessage.reasoning]. [ChatRole.SYSTEM] messages are only allowed at the start. A template
+     *   without a system role gets the system text merged into the first user message.
      * - **Reasoning.** Everything the model writes is a [TokenEvent.Token], its reasoning (`<think>...</think>`, ...)
      *   included; [ChatOptions.reasoning] is ignored. [chatEvents] separates reasoning from the answer.
      *   [ChatMessage.reasoning] of earlier assistant messages is passed to the template as `reasoning_content`.

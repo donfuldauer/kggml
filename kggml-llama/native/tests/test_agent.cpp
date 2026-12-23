@@ -384,6 +384,44 @@ TEST(LlamaAgentParse, DeepSeekR1ContinuesAnAssistantMessage) {
     EXPECT_EQ(p.content, "world!\nWhat's up?");
 }
 
+TEST(LlamaAgentParse, TheEnginesRendererClosesAnOpenedReasoningBlockAsTheChatLayerDoes) {
+    auto model = load_tiny_model();
+    ASSERT_NE(model, nullptr);
+    const std::string prefill = "{\"name\":";
+    const std::vector<kggml_llama_chat_message> messages = {message(KGGML_LLAMA_CHAT_ROLE_USER, kUser),
+                                                            message(KGGML_LLAMA_CHAT_ROLE_ASSISTANT, prefill)};
+    for (const char * file : {"Qwen-QwQ-32B.jinja", "Qwen3.5-4B.jinja", "MiniMax-M2.jinja", "Cohere2MoE.jinja",
+                              "deepseek-ai-DeepSeek-V3.1.jinja", "deepseek-ai-DeepSeek-R1-Distill-Qwen-32B.jinja"}) {
+        SCOPED_TRACE(file);
+        const std::string source = read_template(file);
+        auto t = templates_from(source);
+        auto s = start(t.get(), messages, KGGML_LLAMA_CHAT_GENERATION_CONTINUE, 1);
+        ASSERT_NE(s, nullptr);
+
+        kggml_llama_chat_template * raw = nullptr;
+        ASSERT_EQ(kggml_llama_chat_template_init(model.get(), source.data(), source.size(),
+                                                 KGGML_LLAMA_CHAT_TEMPLATE_AUTO, &raw),
+                  KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        const std::unique_ptr<kggml_llama_chat_template, void (*)(kggml_llama_chat_template *)> own(
+            raw, kggml_llama_chat_template_free);
+        size_t n = 0;
+        ASSERT_EQ(kggml_llama_chat_template_apply(raw, messages.data(), static_cast<int32_t>(messages.size()),
+                                                  KGGML_LLAMA_CHAT_GENERATION_CONTINUE, 1, nullptr, 0, &n),
+                  KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        std::string rendered(n, '\0');
+        ASSERT_EQ(kggml_llama_chat_template_result(raw, rendered.data(), rendered.size(), &n), KGGML_STATUS_OK);
+        // From the assistant's turn on: BOS texts and default system messages depend on the vocabulary given.
+        const std::string expected = prompt_of(s.get());
+        const size_t user_e = expected.rfind(kUser);
+        const size_t user_r = rendered.rfind(kUser);
+        ASSERT_NE(user_e, std::string::npos);
+        ASSERT_NE(user_r, std::string::npos);
+        EXPECT_EQ(rendered.substr(user_r), expected.substr(user_e));
+    }
+}
+
 TEST(LlamaAgentParse, GptOssChannelsSplitAnalysisFromFinal) {
     auto t = templates_from(read_template("openai-gpt-oss-120b.jinja"), kGptOssSpecials);
     ASSERT_NE(t, nullptr);

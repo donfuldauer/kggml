@@ -26,6 +26,7 @@
 #include "json.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -33,6 +34,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -257,6 +259,64 @@ std::string render_builtin(const kggml_llama_chat_template & t, const std::vecto
     return std::string(buf.data(), static_cast<size_t>(n));
 }
 
+/// A marker that opens a reasoning block and the one that closes it.
+struct ReasoningMarkers {
+    std::string_view open;
+    std::string_view close;
+};
+
+/// The reasoning markers chat templates end their generation prompt with (llama.cpp's common/chat-diff-analyzer.cpp and
+/// common/parsers/ find the same ones for its bundled templates).
+constexpr std::array<ReasoningMarkers, 10> kReasoningMarkers = {{
+    {"<think>", "</think>"},
+    {"<thinking>", "</thinking>"},
+    {"<seed:think>", "</seed:think>"},
+    {"<mm:think>", "</mm:think>"},
+    {"<ifm|think>", "</ifm|think>"},
+    {"<think:opensource>", "</think:opensource>"},
+    {"[THINK]", "[/THINK]"},
+    {"<|START_THINKING|>", "<|END_THINKING|>"},
+    {"<|open|>think<|sep|>", "<|close|>think<|sep|>"},
+    {"Here are my reasoning steps:", "\n[BEGIN FINAL RESPONSE]\n"},
+}};
+
+constexpr std::string_view kWhitespace = " \t\r\n";
+
+/// The markers of the reasoning block the generation prompt of `prompt` (what `without_prompt`, the rendering without
+/// it, does not have) leaves open, with the block's position in `out_at`; nullptr when it ends outside such a block.
+const ReasoningMarkers * open_reasoning(std::string_view prompt, std::string_view without_prompt, size_t & out_at) {
+    size_t generation = 0; // common_chat_template_generation_prompt_impl (common/chat.cpp:1255-1260)
+    const size_t shorter = std::min(prompt.size(), without_prompt.size());
+    while (generation < shorter && prompt[generation] == without_prompt[generation]) ++generation;
+    const size_t last = prompt.find_last_not_of(kWhitespace);
+    if (last == std::string_view::npos) return nullptr;
+    const std::string_view text = prompt.substr(0, last + 1);
+    for (const auto & m : kReasoningMarkers) {
+        if (text.size() < generation + m.open.size() || text.substr(text.size() - m.open.size()) != m.open) continue;
+        out_at = text.size() - m.open.size();
+        return &m;
+    }
+    return nullptr;
+}
+
+/// An empty reasoning block as the template writes one: what `probe`, a rendering of an assistant message with
+/// `reasoning` and `content`, has around the reasoning. The bare markers when the template does not render reasoning.
+std::string closed_reasoning(const ReasoningMarkers & markers, std::string_view probe, std::string_view reasoning,
+                             std::string_view content) {
+    std::string bare = std::string(markers.open) + std::string(markers.close);
+    const size_t inner = probe.find(reasoning);
+    if (inner == std::string_view::npos) return bare;
+    const size_t open = probe.substr(0, inner).rfind(markers.open);
+    const size_t after = inner + reasoning.size();
+    const size_t answer = probe.find(content, after);
+    if (open == std::string_view::npos || answer == std::string_view::npos) return bare;
+    const std::string_view head = probe.substr(open, inner - open);
+    const std::string_view tail = probe.substr(after, answer - after);
+    const bool only_the_marker = head.find_first_not_of(kWhitespace, markers.open.size()) == std::string_view::npos;
+    if (!only_the_marker || tail.find(markers.close) == std::string_view::npos) return bare;
+    return std::string(head) + std::string(tail);
+}
+
 /// BUFFER_TOO_SMALL protocol for a byte string: `*out_length` = size; copies it (plus a NUL when there is room).
 kggml_status copy_out(const std::string & s, char * buffer, size_t capacity, size_t * out_length) {
     *out_length = s.size();
@@ -441,7 +501,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
         // Continuing the final assistant message (#407): llama-server's continue_final_message renders the messages
         // before it, then the generation prompt and the message's content (common_chat_templates_apply_jinja and
         // peg_generator::generate_parser, common/chat.cpp:1607-1625 and common/chat-auto-parser-generator.cpp:45-61,
-        // which diff the renderings with and without the generation prompt; rendering with it is the same text).
+        // which diff the renderings with and without the generation prompt; rendering with it is the same text). When
+        // the generation prompt opens a reasoning block, that code cuts it there and closes the block before the
+        // content, which would continue the reasoning otherwise.
         const bool continuing = add_generation_prompt == KGGML_LLAMA_CHAT_GENERATION_CONTINUE;
         std::string prefill;
         if (continuing) {
@@ -461,10 +523,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
 
         std::string out;
         std::string without_prompt; // continuing: the rendering without the generation prompt
+        size_t reasoning_at = 0;    // continuing: where `out` opens a reasoning block, and that block closed
+        std::string reasoning_block;
         const kggml_status rendered = kggml::llama::template_guarded(where, [&]() -> kggml_status {
             if (!tmpl->is_jinja) {
                 if (continuing) without_prompt = kggml::llama::render_builtin(*tmpl, msgs, false);
                 out = kggml::llama::render_builtin(*tmpl, msgs, add_generation_prompt != 0);
+                if (!prefill.empty()) {
+                    if (const auto * m = kggml::llama::open_reasoning(out, without_prompt, reasoning_at)) {
+                        reasoning_block = kggml::llama::closed_reasoning(*m, {}, "-", "-");
+                    }
+                }
                 return KGGML_STATUS_OK;
             }
             // chat_template_kwargs: a JSON object (common/chat.cpp:1647-1650 parses each value; here the whole object).
@@ -484,10 +553,29 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
                 without_prompt = kggml::llama::render_jinja(*tmpl, msgs, false, enable_thinking, variables.get());
                 budget.check();
             }
-            const kggml::llama::jinja_budget::Budget budget(limits);
-            out = kggml::llama::render_jinja(*tmpl, std::move(msgs), add_generation_prompt != 0, enable_thinking,
-                                             variables.get());
-            budget.check();
+            {
+                const kggml::llama::jinja_budget::Budget budget(limits);
+                out = kggml::llama::render_jinja(*tmpl, std::move(msgs), add_generation_prompt != 0, enable_thinking,
+                                                 variables.get());
+                budget.check();
+            }
+            if (prefill.empty()) return KGGML_STATUS_OK;
+            const auto * markers = kggml::llama::open_reasoning(out, without_prompt, reasoning_at);
+            if (markers == nullptr) return KGGML_STATUS_OK;
+            const std::string reasoning = "KGGML_PROBE_REASONING";
+            const std::string content = "KGGML_PROBE_CONTENT";
+            std::string probe;
+            try {
+                const kggml::llama::jinja_budget::Budget budget(limits);
+                probe = kggml::llama::render_jinja(*tmpl,
+                                                   {{"user", "Hi", false, ""}, {"assistant", content, true, reasoning}},
+                                                   false, enable_thinking, variables.get());
+            } catch (const std::bad_alloc &) {
+                throw;
+            } catch (const std::exception &) {
+                probe.clear(); // the template refuses the probe: the bare markers close the block
+            }
+            reasoning_block = kggml::llama::closed_reasoning(*markers, probe, reasoning, content);
             return KGGML_STATUS_OK;
         });
         if (rendered != KGGML_STATUS_OK) return rendered;
@@ -496,6 +584,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "the chat template cannot continue an assistant message: its generation prompt is empty "
                         "(add_generation_prompt opens no assistant turn)");
+        }
+        if (!reasoning_block.empty()) {
+            out.resize(reasoning_at);
+            out += reasoning_block;
         }
         kggml::llama::strip_bos_eos(*tmpl, out);
         out += prefill;

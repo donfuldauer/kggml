@@ -310,6 +310,59 @@ TEST_F(ChatTemplate, ContinuingAnAssistantMessageOpensNoNewTurn) {
               "user hi</s>assistant ab");
 }
 
+TEST_F(ChatTemplate, ContinuingClosesAReasoningBlockTheGenerationPromptOpens) {
+    // The expected blocks are those of llama.cpp's own chat layer (test_agent.cpp compares the two renderers).
+    struct Case {
+        const char * file;
+        int32_t thinking;
+        const char * opened;    // the end of the generation prompt
+        const char * continued; // the end of the continued prompt
+    };
+    const std::string prefill = "{\"name\":";
+    for (const Case & c : {
+             Case{"Qwen-QwQ-32B.jinja", 1, "assistant\n<think>\n", "assistant\n<think></think>"},
+             Case{"Qwen3.5-4B.jinja", 1, "assistant\n<think>\n", "assistant\n<think>\n\n</think>\n\n"},
+             Case{"deepseek-ai-DeepSeek-V3.1.jinja", 1, "<think>", "<think></think>"},
+             Case{"Cohere2MoE.jinja", 1, "<|START_THINKING|>", "<|START_THINKING|><|END_THINKING|><|START_TEXT|>"},
+             // Generation prompts that open no block, or close it themselves, are followed by the content as they are.
+             Case{"Qwen-QwQ-32B.jinja", -1, "<think>\n</think>", "<think>\n</think>"},
+             Case{"Qwen-Qwen3-0.6B.jinja", 1, "<|im_start|>assistant\n", "<|im_start|>assistant\n"},
+             Case{"Qwen-Qwen3-0.6B.jinja", 0, "<think>\n\n</think>\n\n", "<think>\n\n</think>\n\n"},
+         }) {
+        SCOPED_TRACE(std::string(c.file) + " thinking " + std::to_string(c.thinking));
+        auto t = init(model_.get(), read_template(c.file));
+        ASSERT_TRUE(t);
+        const std::string opened =
+            render(t.get(), {user_msg("Return JSON")}, KGGML_LLAMA_CHAT_GENERATION_PROMPT, c.thinking);
+        const std::string tail = c.opened;
+        ASSERT_GE(opened.size(), tail.size());
+        const std::string head = opened.substr(0, opened.size() - tail.size());
+        ASSERT_EQ(opened, head + tail);
+        EXPECT_EQ(render(t.get(), {user_msg("Return JSON"), assistant_msg(prefill)},
+                         KGGML_LLAMA_CHAT_GENERATION_CONTINUE, c.thinking),
+                  head + c.continued + prefill);
+        // Nothing to continue yet: the generation prompt itself.
+        EXPECT_EQ(render(t.get(), {user_msg("Return JSON"), assistant_msg("")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE,
+                         c.thinking),
+                  opened);
+    }
+
+    // A template that refuses to render an assistant message gets the bare markers.
+    auto strict = init(model_.get(), "{% for m in messages %}{% if m['role'] == 'assistant' %}"
+                                     "{{ raise_exception('no assistant') }}{% endif %}{{ m['content'] }}\n{% endfor %}"
+                                     "{% if add_generation_prompt %}A: <think>\n{% endif %}");
+    ASSERT_TRUE(strict);
+    EXPECT_EQ(render(strict.get(), {user_msg("Hi"), assistant_msg("He")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              "Hi\nA: <think></think>He");
+
+    // A marker the user wrote is not one of the generation prompt.
+    auto plain = init(model_.get(), "{% for m in messages %}{{ m['content'] }}{% endfor %}"
+                                    "{% if add_generation_prompt %}{{ '\\n' }}{% endif %}");
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(render(plain.get(), {user_msg("<think>"), assistant_msg("He")}, KGGML_LLAMA_CHAT_GENERATION_CONTINUE),
+              "<think>\nHe");
+}
+
 TEST_F(ChatTemplate, ContinuingNeedsAFinalAssistantMessageAndAGenerationPrompt) {
     auto t = init(model_.get(), read_template("Qwen-Qwen2.5-7B-Instruct.jinja"));
     ASSERT_TRUE(t);

@@ -803,8 +803,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_is_jinja(const kggml_llam
  * ends the prompt with the opening of an assistant turn; CONTINUE (2, #407) continues the final message, which must be
  * an assistant message without reasoning, the way llama.cpp's server continues one (continue_final_message): the
  * messages before it are rendered with the generation prompt and its content is appended, so the model goes on with
- * that text inside the open turn instead of answering it. CONTINUE is INVALID_ARGUMENT when the final message is not an
- * assistant message or has reasoning, and for a template that cannot continue: one whose rendering with the
+ * that text inside the open turn instead of answering it. A generation prompt that ends inside an opened reasoning block
+ * ("<think>") gets that block closed, empty, before a non-empty content. CONTINUE is INVALID_ARGUMENT when the
+ * final message is not an assistant message or has reasoning, and for a template that cannot continue: one whose rendering with the
  * generation prompt equals the rendering without it (it opens no assistant turn). `enable_thinking` -1 = leave the variable undefined (the template's default), 0 / 1 = false / true.
  * `variables_json` (may be NULL; `variables_json_len` bytes) is a JSON object whose keys become extra template
  * variables, like llama-server's chat_template_kwargs; `messages`, `bos_token`, `eos_token`, `add_generation_prompt`

@@ -139,11 +139,13 @@ prefix reuse and context shifting work as for `chat`; a context shift re-renders
 **Prefill.** A conversation that ends with an `ASSISTANT` message continues it instead of opening a new turn
 (`continue_final_message`, as in Hugging Face `transformers` and `llama-server`): use it to start the answer the way
 you want ("`{"`", "Sure, here is"). `chat`, `chatText` and `formatChat` continue the message's content with the
-engine's renderer, which cannot continue inside a reasoning block: a final assistant message with `reasoning` fails
-there with an `InvalidInputException`. `chatEvents` with the add-on continues the reasoning too (an assistant message
-with reasoning and empty content continues the reasoning). A template that cannot continue a message (one whose
-rendering of the message cannot be cut after its text) fails with `InvalidInputException`. The prefill is not part of
-the deltas; `reply.message` holds the whole message, prefill included.
+engine's renderer. When the template's generation prompt opens a reasoning block (`<think>`), that block is closed,
+empty, before the content, so the model goes on with the answer. This renderer cannot continue the reasoning itself: a
+final assistant message with `reasoning` fails there with an `InvalidInputException`. `chatEvents` with the add-on
+continues the reasoning too (an assistant message with reasoning and empty content continues the reasoning). A template
+that cannot continue a message (one whose rendering of the message cannot be cut after its text) fails with
+`InvalidInputException`. The prefill is not part of the deltas; `reply.message` holds the whole message, prefill
+included.
 
 ## Tool calling
 
