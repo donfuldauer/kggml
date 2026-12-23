@@ -2000,6 +2000,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_
         if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (remove_file != nullptr) std::filesystem::remove(remove_file);
         std::vector<sd_lora_t> sd_loras;
+        sd_loras.reserve(lora_count);
         for (uint32_t i = 0; i < lora_count; ++i) {
             sd_loras.push_back(sd_lora_t{false, loras[i].weight, loras[i].path});
         }
