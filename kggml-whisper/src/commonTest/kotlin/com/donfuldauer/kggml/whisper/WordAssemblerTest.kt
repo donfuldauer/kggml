@@ -58,6 +58,13 @@ class WordAssemblerTest {
     }
 
     @Test
+    fun aNumberEndsAtAFullStopOrAnEnumerationComma() {
+        assertEquals(listOf("100。", "2024", "年"), texts(listOf(tok("100"), tok("。"), tok("2024"), tok("年"))))
+        assertEquals(listOf("3、", "4"), texts(listOf(tok("3"), tok("、"), tok("4"))))
+        assertEquals(listOf("3！", "4？", "5"), texts(listOf(tok("3"), tok("！"), tok("4"), tok("？"), tok("5"))))
+    }
+
+    @Test
     fun asciiQuotesOpenAndCloseByOccurrence() {
         // Unspaced script: every quote is a word of its own; the 1st opens, the 2nd closes.
         assertEquals(listOf("你", "\"好\"", "呀"), texts(listOf(tok("你"), tok("\""), tok("好"), tok("\""), tok("呀"))))

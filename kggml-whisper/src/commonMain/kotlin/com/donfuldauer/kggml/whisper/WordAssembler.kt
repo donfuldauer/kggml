@@ -26,7 +26,7 @@ internal class TimedToken(
  * - In scripts written without spaces (Han, Hiragana / Katakana, Thai, Lao, Tibetan, Myanmar, Khmer) every unit
  *   boundary next to such a character starts a new word (OpenAI's "split on Unicode"), whatever the language, so
  *   Latin words inside Japanese text stay words of their own. So does the boundary after full-width closing punctuation
- *   (`。，！？：、`), except inside a number (`１０：３０`).
+ *   (`。，！？：、`), except at a `：` or `，` inside a number (`１０：３０`).
  * - A word made only of opening punctuation (`"'“¿([{-`) joins the next word, one made only of closing punctuation
  *   (`"'.。,，!！?？:：”)]}、`) the previous word. The ASCII quotes `"` and `'` can be either: in a segment, their 1st,
  *   3rd, ... lone occurrence opens and their 2nd, 4th, ... closes.
@@ -39,6 +39,7 @@ internal object WordAssembler {
     private const val PREPEND = "\"'“¿([{-"
     private const val APPEND = "\"'.。,，!！?？:：”)]}、"
     private const val FULL_WIDTH_APPEND = "。，！？：、"
+    private const val NUMBER_SEPARATORS = "：，"
     private const val AMBIGUOUS_QUOTES = "\"'"
 
     /** The words of a segment spanning [segmentStartMs]..[segmentEndMs] (ms, same origin as the token times). */
@@ -110,9 +111,10 @@ internal object WordAssembler {
 
     /** `true` if [word] ends (in its unit [last]) with full-width punctuation that is not inside a number [next] continues. */
     private fun endsAtPunctuation(word: Word, last: Unit, next: Unit): Boolean {
-        if (last.text.isEmpty() || last.text.last() !in FULL_WIDTH_APPEND) return false
+        val punctuation = last.text.lastOrNull()
+        if (punctuation == null || punctuation !in FULL_WIDTH_APPEND) return false
         val beforePunctuation = word.text.dropLast(1).lastOrNull()
-        return beforePunctuation?.isDigit() != true || next.text.firstOrNull()?.isDigit() != true
+        return punctuation !in NUMBER_SEPARATORS || beforePunctuation?.isDigit() != true || next.text.firstOrNull()?.isDigit() != true
     }
 
     private fun mergePunctuation(input: List<Word>): List<Word> {
