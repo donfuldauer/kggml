@@ -215,8 +215,10 @@ TEST(LlamaAgentAddon, AModelWithoutATemplateNeedsOne) {
 
 TEST(LlamaAgentAddon, TheModelsOwnTemplateHasTheBudgetOfAnOverride) {
     // The analysis budget grows with the template's size, whether it comes from the caller or from the model.
-    const std::string source = "{# " + std::string(1000000, 'x') + " #}{% for i in range(40000) %}{% endfor %}" +
-                               std::string(kTinyChatTemplate);
+    // The renderings of the analysis together build about 90 MB of strings: over the fixed 64 MiB, within the budget of
+    // a template this long. Strings, not loop steps, so that sanitizer builds stay far from the 10 s deadline.
+    const std::string source = "{# " + std::string(1000000, 'x') + " #}{% set big = '" + std::string(1000, 'x') +
+                               "' * 5500 %}" + std::string(kTinyChatTemplate);
     const std::string path = write_tiny_chat_model(source);
     kggml_llama_model * m = nullptr;
     const kggml_status loaded = kggml_llama_model_load(path.c_str(), nullptr, &m);
