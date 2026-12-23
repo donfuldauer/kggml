@@ -968,7 +968,8 @@ class LlmChatController(
             block(model)
         } finally {
             lease.close()
-            residents.refresh()
+            // close() cannot remove an engine this work still leased: it is removed here.
+            if (closed) residents.remove(spec.key) else residents.refresh()
         }
     }
 

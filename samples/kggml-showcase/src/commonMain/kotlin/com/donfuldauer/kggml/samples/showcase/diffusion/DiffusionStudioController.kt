@@ -368,7 +368,8 @@ class DiffusionStudioController(
             events.collect { event -> onEvent(event, request) }
         } finally {
             lease.close()
-            residents.refresh()
+            // close() cannot remove an engine this work still leased: it is removed here.
+            if (closed) residents.remove(key) else residents.refresh()
         }
     }
 
@@ -454,7 +455,8 @@ class DiffusionStudioController(
             }
         } finally {
             lease.close()
-            residents.refresh()
+            // close() cannot remove an engine this work still leased: it is removed here.
+            if (closed) residents.remove(key) else residents.refresh()
         }
     }
 
