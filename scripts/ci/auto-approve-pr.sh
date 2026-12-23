@@ -47,12 +47,14 @@ if [[ -z "$prs" ]]; then
 fi
 
 for pr in $prs; do
-  if ! approved="$(gh api "repos/${GH_REPO}/pulls/${pr}/reviews?per_page=100" --jq \
-    "[.[] | select(.user.login == \"${AUTO_APPROVE_LOGIN}\" and .state == \"APPROVED\" and .commit_id == \"${SHA}\")] | length")"; then
+  # Reviews are listed oldest first, so the App's may be on any page: the filter prints one count per page.
+  if ! approved="$(gh api --paginate "repos/${GH_REPO}/pulls/${pr}/reviews?per_page=100" --jq \
+    "[.[] | select(.user.login == \"${AUTO_APPROVE_LOGIN}\" and .state == \"APPROVED\" and .commit_id == \"${SHA}\")] | length")" \
+    || [[ ! "$approved" =~ ^[0-9]+($'\n'[0-9]+)*$ ]]; then
     echo "auto-approve: cannot read the reviews of #${pr}" >&2
     exit 3
   fi
-  if [[ "$approved" != 0 ]]; then
+  if [[ "$approved" =~ [1-9] ]]; then
     echo "auto-approve: #${pr}: ${SHA} is already approved"
     continue
   fi
