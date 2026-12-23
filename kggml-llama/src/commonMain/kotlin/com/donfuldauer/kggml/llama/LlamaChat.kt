@@ -204,7 +204,8 @@ public sealed interface ChatTemplate {
 
     /**
      * A Jinja template, as stored in a GGUF or in a Hugging Face `tokenizer_config.json`. A source that is exactly one
-     * of [LlamaEngine.builtinChatTemplates] is rendered by that builtin format instead.
+     * of [LlamaEngine.builtinChatTemplates] is that builtin format instead, exactly as [Builtin] with that name, except that
+     * replies to `"chatml"` can still be parsed and use tools ([LlamaEngine.chatEvents]).
      *
      * @property source the template text.
      * @throws IllegalArgumentException if [source] is blank.

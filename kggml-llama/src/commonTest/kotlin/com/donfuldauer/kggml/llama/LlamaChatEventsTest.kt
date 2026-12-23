@@ -229,6 +229,24 @@ class LlamaChatEventsTest {
         }
     }
 
+    /** A template text that is a builtin name is that format wherever it comes from (llama.cpp's own rule). */
+    @Test
+    fun aJinjaOrModelTemplateNamingABuiltinFormatIsNotParsed() = runTest {
+        val messages = listOf(ChatMessage.user("q"))
+        for ((template, modelTemplate) in listOf(ChatTemplate.Jinja("llama3") to null, ChatTemplate.Model to "gemma")) {
+            val (bridge, agent) = withAgent("<think>x</think>y")
+            bridge.chatTemplate = modelTemplate
+            openTestEngine(bridge).use { engine ->
+                val options = ChatOptions(template)
+                val events = engine.events(messages, options)
+                assertEquals("<think>x</think>y", events.content(), "$template")
+                assertNull(events.reply().message.reasoning, "$template")
+                assertEquals(engine.formatChat(messages, options), bridge.prompt(), "$template")
+                assertTrue(agent.sessions.items.isEmpty(), "$template")
+            }
+        }
+    }
+
     @Test
     fun templateAndParserFailuresAreTerminalErrors() = runTest {
         val (bridge, agent) = withAgent("<think>x</think>y")

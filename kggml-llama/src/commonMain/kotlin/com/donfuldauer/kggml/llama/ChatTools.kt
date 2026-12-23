@@ -26,18 +26,19 @@ internal object ChatTools {
 
     /**
      * The tools object for [messages] and [options], or `null` when they use no tool calling. [parse]: the chat is
-     * rendered and parsed by the agent add-on ([LlamaEngine.chatEvents] with a parsing [ChatReasoning]).
+     * rendered and parsed by the agent add-on ([LlamaEngine.chatEvents] with a parsing [ChatReasoning]). [builtin]: its
+     * template is a builtin format, by [ChatTemplate.Builtin] or by a template text that is a builtin name other than "chatml".
      *
      * @throws InvalidInputException for tool calling without [parse] or with a builtin template, duplicate tool names,
      *   too many tools, a schema that is not a JSON object or is too long, a [ToolChoice] naming no tool of
      *   [ChatOptions.tools] (or requiring one without tools), arguments of a [ToolCall] that are not JSON, or a final
      *   ASSISTANT message (to continue) with tool calls or with a required call.
      */
-    fun json(messages: List<ChatMessage>, options: ChatOptions, parse: Boolean): String? {
+    fun json(messages: List<ChatMessage>, options: ChatOptions, parse: Boolean, builtin: Boolean): String? {
         if (!used(messages, options)) return null
-        if (!parse || options.template is ChatTemplate.Builtin) {
-            val builtin = if (parse) " (and a Jinja template: builtin formats have no tool calls)" else ""
-            throw InvalidInputException(NEEDS_PARSING + builtin)
+        if (!parse || builtin) {
+            val needsJinja = if (parse) " (and a Jinja template: builtin formats have no tool calls)" else ""
+            throw InvalidInputException(NEEDS_PARSING + needsJinja)
         }
         ChatToolChecks.validate(messages, options)
         val doc = LinkedHashMap<String, Json>()

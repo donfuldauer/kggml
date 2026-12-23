@@ -209,7 +209,7 @@ private class LlamaLoaded(
     val window: ContextWindow,
     /** What the projector accepts (all `false` without one). */
     caps: RawMtmdCaps,
-    val chatTemplate: String?,
+    override val chatTemplate: String?,
 ) : LoadedModelView {
     override val supportsVision: Boolean = caps.vision
     override val supportsAudio: Boolean = caps.audio
@@ -221,7 +221,6 @@ private class LlamaLoaded(
     override val contextLength: Int get() = window.length
     override val supportsContextShift: Boolean get() = window.canShift
     override val bosToken: Int get() = info.bosToken
-    override val modelHasTemplate: Boolean get() = chatTemplate != null
 }
 
 /** What [LlamaEngine]'s single decode path evaluates: a prompt, its media (images, audio), and how to tokenize it. */
@@ -736,7 +735,7 @@ public class LlamaEngine internal constructor(
 
     /** Renders [request] on the engine thread with the cached templates of [model] ([ChatTemplateCache.render]). */
     private fun renderChat(bridge: NativeLlamaBridge, request: ChatRenderRequest): RenderedChat =
-        chatTemplates.render(bridge, model, loadedState().chatTemplate != null, request)
+        chatTemplates.render(bridge, model, loadedState().chatTemplate, request)
 
     /**
      * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
