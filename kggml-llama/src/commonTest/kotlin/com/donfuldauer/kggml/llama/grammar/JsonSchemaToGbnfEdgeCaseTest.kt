@@ -366,6 +366,17 @@ class JsonSchemaToGbnfEdgeCaseTest {
         assertRejected("""{"allOf":[{"${d}ref":1}]}""", "'${d}ref' must be a string")
     }
 
+    /** `"type": ["object"]` means `"type": "object"`, also when it narrows an `anyOf` alternative. */
+    @Test
+    fun allOfAcceptsObjectAsAOneElementTypeArray() {
+        val allOf = """"allOf":[{"type":["object"],"properties":{"a":{"type":"string"}}}]"""
+        assertEquals(rules("""{"type":"object",$allOf}"""), rules("""{"type":["object"],$allOf}"""))
+        assertEquals(rules("""{"type":"object","anyOf":[{$allOf}]}"""), rules("""{"type":["object"],"anyOf":[{$allOf}]}"""))
+        for (type in listOf("""["string"]""", """["object","null"]""")) {
+            assertRejected("""{"type":$type,$allOf}""", "'allOf' is only supported for object schemas")
+        }
+    }
+
     @Test
     fun allOfRefsMustBeLocal() {
         // Resolved as a pointer, "defs/x" would find the root's "defs" member: it must be refused as `$ref` is elsewhere.

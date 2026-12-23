@@ -480,7 +480,7 @@ internal object JsonSchemaToGbnf {
         private fun closedComponentProperties(obj: Json.Obj): Set<String>? {
             rejectUnsupported(obj)
             val type = obj["type"]
-            if (type != null && type != Json.Str("object")) fail("'allOf' is only supported for object schemas")
+            if (type != null && typeNames(type) != setOf("object")) fail("'allOf' is only supported for object schemas")
             for (k in UNMERGEABLE_IN_ALL_OF) if (obj[k] != null) fail("keyword '$k' is not supported inside 'allOf'")
             return when (obj["additionalProperties"]) {
                 null, Json.Bool(true) -> null
