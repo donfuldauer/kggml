@@ -85,6 +85,9 @@ struct kggml_llama_context {
     /// The abort flag of another context this one also stops on: a speculative draft context follows its target's
     /// (#299, kggml_llama_speculative_create()), so one kggml_llama_request_abort() on the target stops both.
     std::atomic<const std::atomic<bool> *> linked_abort{nullptr};
+    /// The speculative object whose history a draft context's sequence 0 holds (objects may share a draft context);
+    /// nullptr when none does. Only compared, never dereferenced.
+    const kggml_llama_speculative * drafted_by = nullptr;
     std::atomic<int64_t> abort_polls{0};
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     std::atomic<int64_t> abort_after_polls{-1};

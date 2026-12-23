@@ -236,7 +236,9 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     files = [p for root in args.reports for p in ([root] if root.is_file() else sorted(root.rglob("*"))) if p.is_file()]
-    found, _ = extract_reports([p.read_bytes().decode("utf-8", errors="replace") for p in files])
+    found, incomplete = extract_reports([p.read_bytes().decode("utf-8", errors="replace") for p in files])
+    for run_id in incomplete:
+        print(f"warning: report {run_id} is incomplete (missing or damaged chunks)", file=sys.stderr)
     profiles = aggregate(list(found.values()))
     document = {
         "schema": 1,

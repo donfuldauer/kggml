@@ -116,8 +116,8 @@ internal interface LoadedModelView {
     /** The model's BOS token id. */
     val bosToken: Int
 
-    /** Whether the GGUF has a chat template. */
-    val modelHasTemplate: Boolean
+    /** The GGUF's `tokenizer.chat_template`, or `null` if it has none. */
+    val chatTemplate: String?
 
     /** Whether a projector with vision input is loaded. */
     val supportsVision: Boolean
@@ -145,7 +145,7 @@ internal class LlamaShiftHost(
 
     override fun render(request: ChatRenderRequest): RenderedChat {
         val h = handles()
-        return chatTemplates.render(bridges.get(), h.model, h.loaded.modelHasTemplate, request)
+        return chatTemplates.render(bridges.get(), h.model, h.loaded.chatTemplate, request)
     }
 
     override fun tokens(rendered: RenderedChat): IntArray =

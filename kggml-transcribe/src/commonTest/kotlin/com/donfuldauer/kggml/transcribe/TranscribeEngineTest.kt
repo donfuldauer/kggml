@@ -167,6 +167,18 @@ class TranscribeEngineTest {
     }
 
     @Test
+    fun aClipShorterThanTheShortestRunIsZeroPadded() = runTest {
+        val bridge = FakeTranscribeBridge(family = "parakeet", minRunSamples = 160, runText = { "" })
+        val engine = openTestEngine(bridge)
+        assertEquals("", engine.transcribe(FloatArray(100) { 0.01f }).text)
+        assertEquals(6L, engine.transcribe(FloatArray(100) { 0.01f }).audioDurationMs, "the clip's own duration")
+        assertEquals("", engine.transcribe(FloatArray(400) { 0.01f }, sampleRate = 48_000, channels = 2).text)
+        assertEquals("", engine.transcribe(FloatArray(1_601)).text)
+        assertEquals(listOf(1_600, 1_600, 1_600, 1_601), bridge.runs.items.map { it.first })
+        engine.close()
+    }
+
+    @Test
     fun audioLongerThanOneDecodeIsRejectedBeforeItIsConverted() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)
@@ -176,6 +188,14 @@ class TranscribeEngineTest {
         assertFailsWith<InvalidInputException> { engine.transcribe(FloatArray(1_310_721)) }
         assertTrue(bridge.runs.items.isEmpty())
         assertEquals("hello world", engine.transcribe(FloatArray(1_310_720)).text, "exactly 81.92 s is one decode")
+        engine.close()
+    }
+
+    @Test
+    fun theLengthLimitOfAMoonshineDecodeDoesNotApplyToOtherFamilies() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge(family = "parakeet"))
+        assertEquals(90_000L, engine.transcribe(FloatArray(90_000), sampleRate = 1_000).audioDurationMs)
+        assertEquals(82_000L, engine.transcribe(FloatArray(82 * 16_000)).audioDurationMs)
         engine.close()
     }
 

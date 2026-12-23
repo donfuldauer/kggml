@@ -6,9 +6,9 @@ import java.io.File
 /**
  * Loads the add-on's native libraries (`kggml_transcribe_fastconformer`, `kggml_transcribe_fastconformer_jni`) on JVM
  * desktop. Lookup: the `kggml.transcribe_fastconformer.native.path` / `KGGML_TRANSCRIBE_FASTCONFORMER_NATIVE_PATH`
- * directory, then the engine's `kggml.transcribe.native.path` directory when it holds them (a host build tree has
- * both), then `kggml.native.path`, then the libraries bundled in this module's jar, then `java.library.path`
- * ([JvmEngineLibraryLoader]).
+ * directory, then the engine's `kggml.transcribe.native.path` / `KGGML_TRANSCRIBE_NATIVE_PATH` directory when it holds them
+ * (a host build tree has both), then `kggml.native.path`, then the libraries bundled in this module's jar, then
+ * `java.library.path` ([JvmEngineLibraryLoader]).
  */
 internal val jvmFastConformerLoader: JvmEngineLibraryLoader =
     JvmEngineLibraryLoader("transcribe_fastconformer", FastConformer::class.java)
@@ -17,7 +17,7 @@ internal actual fun platformInstall(): Int {
     val engineDir = engineLibraryDirectory(
         explicit = System.getProperty(jvmFastConformerLoader.pathProperty),
         explicitEnv = System.getenv(jvmFastConformerLoader.pathEnv),
-        enginePath = System.getProperty(ENGINE_PATH_PROPERTY),
+        enginePath = JvmEngineLibraryLoader("transcribe").explicitPath(),
         jniLibraryFile = System.mapLibraryName(jvmFastConformerLoader.jniLibrary),
     )
     if (engineDir != null) {
@@ -37,6 +37,3 @@ internal fun engineLibraryDirectory(explicit: String?, explicitEnv: String?, eng
     if (explicitDir != null) return null
     return enginePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { File(it, jniLibraryFile).isFile }
 }
-
-/** `kggml-transcribe`'s explicit native directory, which a host build tree shares with the add-on. */
-private const val ENGINE_PATH_PROPERTY = "kggml.transcribe.native.path"

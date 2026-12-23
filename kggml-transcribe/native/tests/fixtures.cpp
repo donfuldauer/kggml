@@ -306,6 +306,8 @@ std::string write_tiny_parakeet(const TinyParakeetOptions & options) {
         gguf_set_arr_data(g, key.c_str(), GGUF_TYPE_INT32, v.data(), v.size());
     };
     const bool streaming = options.streaming;
+    const bool buffered = !options.buffered_chunk_frames.empty();
+    const bool rnnt = streaming || buffered;
     const std::vector<std::string> tokens = parakeet_vocabulary();
     const auto vocab = static_cast<int64_t>(tokens.size());
 
@@ -313,7 +315,7 @@ std::string write_tiny_parakeet(const TinyParakeetOptions & options) {
     str("general.name", "kggml-transcribe-test-fastconformer");
     str("stt.variant", options.variant.c_str());
     gguf_set_val_bool(g, "stt.capability.lang_detect", true);
-    gguf_set_val_bool(g, "stt.capability.streaming", streaming);
+    gguf_set_val_bool(g, "stt.capability.streaming", rnnt);
     if (streaming) {
         const char * languages[] = {"en-US", "es-ES"};
         gguf_set_arr_str(g, "general.languages", languages, 2);
@@ -364,22 +366,31 @@ std::string write_tiny_parakeet(const TinyParakeetOptions & options) {
     } else {
         i32(e + "att_context_left", -1);
         i32(e + "att_context_right", -1);
-        str(e + "att_context_style", "regular");
+        if (buffered) {
+            const std::vector<int32_t> & chunks = options.buffered_chunk_frames;
+            str(e + "att_context_style", "chunked_limited_with_rc");
+            i32s(e + "att_chunk_left_choices", {70});
+            gguf_set_arr_data(g, (e + "att_chunk_chunk_choices").c_str(), GGUF_TYPE_INT32, chunks.data(),
+                              chunks.size());
+            i32s(e + "att_chunk_right_choices", {0, 1, 2});
+        } else {
+            str(e + "att_context_style", "regular");
+        }
         i32(e + "conv_context_left", static_cast<int32_t>((kPkConvKernel - 1) / 2));
         i32(e + "conv_context_right", static_cast<int32_t>((kPkConvKernel - 1) / 2));
         str(e + "conv_norm_type", "batch_norm");
     }
 
-    // Decoder: RNN-T (streaming) or TDT with durations (offline).
-    str("stt.parakeet.head_kind", streaming ? "rnnt" : "tdt");
+    // Decoder: RNN-T (streaming, buffered) or TDT with durations (offline).
+    str("stt.parakeet.head_kind", rnnt ? "rnnt" : "tdt");
     u32("stt.parakeet.predictor.hidden", static_cast<uint32_t>(kPkPredHidden));
     u32("stt.parakeet.predictor.n_layers", 1);
     u32("stt.parakeet.predictor.vocab", static_cast<uint32_t>(vocab));
     u32("stt.parakeet.joint.hidden", static_cast<uint32_t>(kPkJointHidden));
-    const int64_t extra = streaming ? 0 : 3;
+    const int64_t extra = rnnt ? 0 : 3;
     u32("stt.parakeet.joint.num_extra_outputs", static_cast<uint32_t>(extra));
     str("stt.parakeet.joint.activation", "relu");
-    if (!streaming) {
+    if (!rnnt) {
         i32s("stt.parakeet.tdt.durations", {0, 1, 2});
         u32("stt.parakeet.tdt.max_symbols", 4);
     }

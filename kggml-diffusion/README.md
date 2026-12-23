@@ -144,11 +144,12 @@ suspend fun stylized(engine: DiffusionEngine, loraPath: String): DiffusionImage 
   | Mode | What it does | Memory | Time |
   | --- | --- | --- | --- |
   | `AUTO` (default) | stable-diffusion.cpp picks: `RUNTIME` for quantized weights, `MERGE` otherwise. | as the mode picked | as the mode picked |
-  | `MERGE` | Adds the scaled LoRA into the model's weights before sampling. | The LoRA file's tensors while merging, then nothing extra. | Each change of the LoRA set (another file or weight, or none) re-merges: it first un-merges the previous set (reading those files again), then merges the new one. A generation with the same set as the last one costs nothing extra. |
+  | `MERGE` | Adds the scaled LoRA into the model's weights before sampling. | The LoRA file's tensors while merging, then nothing extra. | Each change of the LoRA set (another file or weight, or none) re-merges: it first un-merges the previous set (reading those files again), then merges the new one. A generation with the same set as the last one costs nothing extra. Quantized weights are re-quantized at each change; a weight type the backend cannot quantize to (e.g. IQ3 on the CPU) is an `InvalidInputException`: use `RUNTIME`. |
   | `RUNTIME` | Keeps the LoRA's tensors next to the model and adds their product in every layer during sampling; the weights never change. | The LoRA's tensors stay resident while it is in use (about the LoRA file's size). | Extra compute in every denoising step, no re-merge when the set changes. Works with quantized weights. |
 
   With `MERGE`, do not change or delete a LoRA file while it is merged: un-merging reads it again. Kggml refuses a
-  generation (`InvalidInputException`) when a merged file has changed since it was merged; reload the engine then.
+  generation (`InvalidInputException`) when a merged file has changed since it was merged; reload the engine then. When merging
+  itself fails part-way (e.g. out of GPU memory), that generation and every later one fail until the engine is reloaded.
 - **Progress and cancellation.** LoRAs are loaded (and merged) before the first progress event; that step cannot be
   cancelled midway, the abort is honoured at the first denoising step.
 - **Downloads.** LoRA files are ordinary files for `:kggml-model-manager`: download and SHA-256-verify them with

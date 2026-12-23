@@ -11,6 +11,7 @@
 #endif
 
 #include "ggml-backend.h"
+#include "llama-grammar.h"
 #include "llama.h"
 
 #include <algorithm>
@@ -774,6 +775,55 @@ constexpr float kMinRepeatPenalty = KGGML_LLAMA_MIN_REPEAT_PENALTY;
 /// Longest repetition / DRY window (kggml_llama.h): llama.cpp allocates the whole window up front.
 constexpr int32_t kMaxPenaltyWindow = KGGML_LLAMA_MAX_PENALTY_LAST_N;
 
+/// Locally typical sampling over the candidates that have a probability: llama.cpp's sampler computes the entropy as a
+/// sum of p * log(p), which is NaN once a candidate has p = 0 (a grammar, a -INFINITY logit bias, top-n-sigma, or a
+/// logit so low that its softmax underflows), and then keeps an arbitrary set.
+struct TypicalSampler {
+    llama_sampler * typical;
+};
+
+const TypicalSampler * typical_of(const llama_sampler * sampler) {
+    return static_cast<const TypicalSampler *>(sampler->ctx);
+}
+
+/// Removes the candidates whose softmax probability is 0; keeps `arr` as it is when none has a probability.
+void drop_impossible(llama_token_data_array & arr) {
+    float max_logit = -std::numeric_limits<float>::infinity();
+    for (size_t i = 0; i < arr.size; ++i) max_logit = std::max(max_logit, rank_of(arr.data[i].logit));
+    if (!std::isfinite(max_logit)) return;
+    float sum = 0.0f;
+    for (size_t i = 0; i < arr.size; ++i) sum += std::exp(rank_of(arr.data[i].logit) - max_logit);
+    llama_token_data * const end = std::remove_if(arr.data, arr.data + arr.size, [&](const llama_token_data & c) {
+        return !(std::exp(rank_of(c.logit) - max_logit) / sum > 0.0f);
+    });
+    arr.size = static_cast<size_t>(end - arr.data);
+}
+
+llama_sampler_i typical_interface() {
+    llama_sampler_i iface{};
+    iface.name = [](const llama_sampler * s) { return llama_sampler_name(typical_of(s)->typical); };
+    iface.apply = [](llama_sampler * s, llama_token_data_array * arr) {
+        drop_impossible(*arr);
+        llama_sampler_apply(typical_of(s)->typical, arr);
+    };
+    iface.clone = [](const llama_sampler * s) -> llama_sampler * {
+        auto owned = std::make_unique<TypicalSampler>(TypicalSampler{llama_sampler_clone(typical_of(s)->typical)});
+        return llama_sampler_init(s->iface, owned.release());
+    };
+    iface.free = [](llama_sampler * s) {
+        const std::unique_ptr<TypicalSampler> owned(static_cast<TypicalSampler *>(s->ctx));
+        llama_sampler_free(owned->typical);
+    };
+    return iface;
+}
+
+/// llama_sampler_init_typical(p, 1) behind drop_impossible().
+llama_sampler * init_typical(float p) {
+    static llama_sampler_i iface = typical_interface(); // llama.cpp takes a non-const pointer
+    auto owned = std::make_unique<TypicalSampler>(TypicalSampler{llama_sampler_init_typical(p, 1)});
+    return llama_sampler_init(&iface, owned.release());
+}
+
 /// Adds the enabled samplers of `p` to `chain` in the order of kggml_llama_sampler_create() (kggml_llama.h).
 void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params & p, const llama_vocab * vocab) {
     const int32_t n_vocab = llama_vocab_n_tokens(vocab);
@@ -830,7 +880,7 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
     }
     if (p.top_n_sigma > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_n_sigma(p.top_n_sigma));
     if (p.top_k > 0) llama_sampler_chain_add(chain, llama_sampler_init_top_k(p.top_k));
-    if (p.typical_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_typical(p.typical_p, 1));
+    if (p.typical_p < 1.0f) llama_sampler_chain_add(chain, init_typical(p.typical_p));
     if (p.top_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_p(p.top_p, 1));
     if (p.min_p > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_min_p(p.min_p, 1));
     if (p.xtc_probability > 0.0f) {
@@ -865,6 +915,15 @@ kggml_status accept_token(kggml_llama_sampler * sampler, kggml_llama_token token
     }
     llama_sampler_accept(sampler->chain, token);
     return KGGML_STATUS_OK;
+}
+
+/// Whether `grammar` parses and defines `root`. llama.cpp only checks that the grammar mentions its root: a symbol that
+/// only a later redefined rule referred to has no rule, and llama_grammar_init_impl() would read past the rule list.
+bool defines_root(const llama_vocab * vocab, const char * grammar, const char * root) {
+    llama_grammar_parser parser(vocab);
+    if (!parser.parse(grammar)) return false;
+    const auto symbol = parser.symbol_ids.find(root);
+    return symbol != parser.symbol_ids.end() && symbol->second < parser.rules.size();
 }
 
 /// Accepts the sampler's grammar prefill (#408) into its grammar: INVALID_ARGUMENT when the grammar does not admit it.
@@ -959,7 +1018,7 @@ constexpr std::array<int32_t, 9> kWarmupWidths = {1, 2, 3, 4, 5, 6, 7, 8, 64};
 constexpr int32_t kWarmupMaxTokens = 64;
 
 bool should_warm_up(const kggml_llama_model * model) {
-    // An encoder-decoder model's decoder needs an encoder output first; prompts reach it only after an encode.
+    // Encoder-only models (encoder-decoder ones get no context) have no generation decodes to warm up.
     if (llama_model_has_encoder(model->model)) return false;
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     if (g_warmup_mode.load(std::memory_order_relaxed) != 0) return true;
@@ -1284,6 +1343,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         if (llama_model_n_layer(model->model) == 0 || llama_model_n_embd(model->model) == 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "model was loaded with vocab_only = 1 (no weights)");
         }
+        if (llama_model_has_encoder(model->model) && llama_model_has_decoder(model->model)) {
+            // Nothing here runs llama.cpp's encode pass, and its decoder aborts the process without an encoder output.
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "encoder-decoder models (e.g. T5) are not supported: their decoder needs an encoder pass, "
+                        "which kggml does not run");
+        }
         if (const std::string why = kggml::llama::check_kv_cache_types(model->model, p); !why.empty()) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, why.c_str());
         }
@@ -1316,13 +1381,22 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         }
 
         context->ctx = llama_init_from_model(model->model, cparams);
+        if (context->ctx != nullptr && !llama_get_causal_attn(context->ctx) &&
+            llama_n_ubatch(context->ctx) < llama_n_batch(context->ctx)) {
+            // Non-causal attention needs every batch in one micro-batch (llama.cpp aborts the process otherwise). Only
+            // the context knows the model's attention type, so it is created again.
+            cparams.n_ubatch = llama_n_batch(context->ctx);
+            llama_free(context->ctx);
+            context->ctx = nullptr;
+            context->ctx = llama_init_from_model(model->model, cparams);
+        }
         if (context->ctx == nullptr) {
             const std::string message =
                 "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)" +
                 kggml::llama::kv_cache_types_note(p);
             return fail(KGGML_STATUS_NATIVE_FAILURE, message.c_str());
         }
-        // The cap llama.cpp applied (llama-context.cpp: 0 and encoder-decoder models mean n_batch, which may itself be
+        // The cap llama.cpp applied (llama-context.cpp: 0 and models with an encoder mean n_batch, which may itself be
         // clamped to n_ctx); score_tokens() never puts more output rows than this in one llama_decode() call.
         const uint32_t n_batch = llama_n_batch(context->ctx);
         context->n_outputs_max = p.n_outputs_max == 0 || llama_model_has_encoder(model->model)
@@ -1414,6 +1488,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         ("a pooled embedding needs all " + std::to_string(n_tokens) + " tokens in one batch (n_batch " +
                          std::to_string(n_batch) + ")")
+                            .c_str());
+        }
+        // llama.cpp pools each micro-batch on its own, so the vector would cover the last one only. LAST reads just the
+        // final token, whichever micro-batch holds it.
+        const auto n_ubatch = static_cast<int32_t>(llama_n_ubatch(context->ctx));
+        const enum llama_pooling_type pooling = llama_pooling_type(context->ctx);
+        if (context->embeddings && pooling != LLAMA_POOLING_TYPE_NONE && pooling != LLAMA_POOLING_TYPE_LAST &&
+            n_tokens > n_ubatch) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("a pooled embedding needs all " + std::to_string(n_tokens) +
+                         " tokens in one micro-batch (n_ubatch " + std::to_string(n_ubatch) + ")")
                             .c_str());
         }
 
@@ -1753,7 +1838,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         sampler->n_top_logprobs = p.n_top_logprobs;
         if (has_grammar) {
             const char * root = p.grammar_root != nullptr && p.grammar_root[0] != '\0' ? p.grammar_root : "root";
-            if (p.grammar_lazy == 1) {
+            const bool root_defined = kggml::llama::defines_root(model->vocab, p.grammar, root);
+            if (root_defined && p.grammar_lazy == 1) {
                 // #408: llama.cpp compiles each trigger pattern with std::regex, which throws for an invalid one.
                 std::vector<const char *> patterns(p.grammar_trigger_patterns,
                                                    p.grammar_trigger_patterns + p.n_grammar_trigger_patterns);
@@ -1767,7 +1853,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
                     return fail(KGGML_STATUS_INVALID_ARGUMENT,
                                 (std::string("invalid grammar trigger pattern: ") + e.what()).c_str());
                 }
-            } else {
+            } else if (root_defined) {
                 sampler->grammar = llama_sampler_init_grammar(model->vocab, p.grammar, root);
             }
             if (sampler->grammar == nullptr) {

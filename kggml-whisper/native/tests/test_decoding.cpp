@@ -285,6 +285,32 @@ TEST(Decoding, TemperatureAboveOneDecodesOnceWithoutFallback) {
         << kggml_whisper_last_error();
 }
 
+TEST(Decoding, TinyTemperatureIncrementIsRaisedSoTheFallbackListStaysFinite) {
+    // whisper.cpp builds the list t, t + inc, ... <= 1 up front: an increment too small to change `t` as a float grew
+    // it until memory ran out, before the abort callback was ever polled.
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    auto p = fast_params();
+    kggml_whisper_test_full_params w{};
+    for (const float tiny : {std::numeric_limits<float>::denorm_min(), 1e-9f, 1e-6f}) {
+        SCOPED_TRACE(tiny);
+        p.temperature_inc = tiny;
+        ASSERT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_OK);
+        ASSERT_FLOAT_EQ(w.temperature_inc, 0.01f);
+    }
+    for (const float kept : {0.0f, 0.01f, 0.05f}) {
+        p.temperature_inc = kept;
+        ASSERT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_OK);
+        EXPECT_FLOAT_EQ(w.temperature_inc, kept);
+    }
+
+    const auto pcm = one_second();
+    p.temperature = 1.0f;
+    p.temperature_inc = 1e-8f;
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+}
+
 TEST(Decoding, FullReturnCodesMapToTypedStatuses) {
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(0), KGGML_STATUS_OK);
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(-4), KGGML_STATUS_INVALID_ARGUMENT);

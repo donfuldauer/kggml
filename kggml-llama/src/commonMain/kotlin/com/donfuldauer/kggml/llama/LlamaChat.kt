@@ -204,7 +204,8 @@ public sealed interface ChatTemplate {
 
     /**
      * A Jinja template, as stored in a GGUF or in a Hugging Face `tokenizer_config.json`. A source that is exactly one
-     * of [LlamaEngine.builtinChatTemplates] is rendered by that builtin format instead.
+     * of [LlamaEngine.builtinChatTemplates] is that builtin format instead, exactly as [Builtin] with that name, except that
+     * replies to `"chatml"` can still be parsed and use tools ([LlamaEngine.chatEvents]).
      *
      * @property source the template text.
      * @throws IllegalArgumentException if [source] is blank.
@@ -251,8 +252,9 @@ public sealed interface ChatTemplate {
  *   reported by [LlamaEngine.chat] as [com.donfuldauer.kggml.core.InvalidInputException].
  * @property contextShift continue when the context fills (#290): the oldest whole exchanges (a USER message and the
  *   replies after it) are discarded from the KV cache when the shortened conversation's rendering matches it, never
- *   the leading SYSTEM messages or the current request, and a conversation longer than the context is trimmed by whole
- *   exchanges before generating (if the system messages and the last user message alone do not fit, that is an
+ *   the leading SYSTEM messages or the current request (the last USER message and everything after it, such as tool
+ *   calls and their results), and a conversation longer than the context is trimmed by whole exchanges before
+ *   generating (if the system messages and the current request alone do not fit, that is an
  *   [com.donfuldauer.kggml.core.InvalidInputException]). [ContextShift.keepTokens] is ignored;
  *   [ContextShift.discardFraction] is the minimum share discarded per shift. When no older exchange can go (a single
  *   turn, or a template that merges the system prompt into the first user turn), the start of the reply being

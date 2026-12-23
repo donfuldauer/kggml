@@ -40,7 +40,7 @@ public class NSURLSessionHttpTransport(
     private class Result(val status: Int, val response: NSHTTPURLResponse, val body: ByteArray)
 
     override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
-        val nsUrl = NSURL.URLWithString(url) ?: throw DownloadProtocolException("invalid URL $url")
+        val nsUrl = NSURL.URLWithString(url) ?: throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}")
         val request = NSMutableURLRequest(
             uRL = nsUrl,
             // Never serve a Range chunk from the URL cache; GET is the default method.

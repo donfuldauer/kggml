@@ -117,10 +117,16 @@ public class JvmEngineLibraryLoader internal constructor(private val engine: Str
         }
     }
 
+    /**
+     * The engine's explicit native directory: [pathProperty], or [pathEnv] when the property is unset or blank; `null`
+     * when neither is set. An add-on asks its engine's loader for it, since a host build tree holds both.
+     */
+    public fun explicitPath(): String? = hooks.systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
+        ?: hooks.environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
+
     /** Looks the engine libraries up (without loading the runtime) and returns where they were loaded from. */
     internal fun loadOnce(): String {
-        val explicit = hooks.systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
-            ?: hooks.environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
+        val explicit = explicitPath()
         val runtimeDir = if (explicit == null) {
             // Same lookup as the runtime's own loader: the property, else its environment variable.
             val runtimePath = hooks.systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }

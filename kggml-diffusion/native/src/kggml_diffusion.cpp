@@ -18,10 +18,14 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_compute_buffers.hpp"
 #include "sd_lora.hpp"
 #include "sd_phase.hpp"
 #include "sd_preview.hpp"
 #include "sd_spatial.hpp"
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+#    include "sd_test_model.hpp"
+#endif
 #include "tensor_alloc.hpp"
 #include "vocab_registry.hpp"
 
@@ -34,6 +38,7 @@
 #include "json.hpp" // nlohmann::json::exception: stable-diffusion.cpp's model-file parse errors (#318)
 #include "stable-diffusion.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -41,10 +46,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -293,6 +301,8 @@ thread_local int32_t t_throw_in_next_sd_ctx = 0;
 thread_local int32_t t_throw_in_next_sd_ctx_gpu_backend = KGGML_BACKEND_CPU;
 /// kggml_diffusion_test_upload_error_in_next_sd_ctx(): the next create on this thread fails a GPU weight upload.
 thread_local bool t_upload_error_in_next_sd_ctx = false;
+/// The seed this thread's last kggml_diffusion_generate() handed to stable-diffusion.cpp.
+thread_local int64_t t_last_seed = -1;
 #endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -984,18 +994,21 @@ kggml_status check_loras_against_model(kggml_diffusion_context & context, const 
     }
     for (uint32_t i = 0; i < p.lora_count; ++i) {
         const std::string & key = keys[i];
-        if (context.checked_loras.count(key) != 0) {
+        // A pass at weight 0 leaves out the merge check, so it is remembered apart and only for weight 0.
+        const float weight = p.loras[i].weight;
+        const std::string checked = weight != 0.0f ? key : key + "\nweight 0";
+        if (context.checked_loras.count(key) != 0 || context.checked_loras.count(checked) != 0) {
             continue;
         }
         try {
-            kggml_sd_check_lora(context.sd, p.loras[i].path);
+            kggml_sd_check_lora(context.sd, p.loras[i].path, weight);
         } catch (const LoraMismatch & e) {
             return fail_with_sd_log(KGGML_STATUS_INVALID_ARGUMENT, e.what());
         } catch (const nlohmann::json::exception & e) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         ("LoRA '" + std::string(p.loras[i].path) + "' could not be parsed: " + e.what()).c_str());
         }
-        context.checked_loras.insert(key);
+        context.checked_loras.insert(checked);
     }
     for (uint32_t i = 0; i < p.lora_count; ++i) {
         context.lora_keys[p.loras[i].path] = keys[i];
@@ -1008,6 +1021,16 @@ kggml_status check_context(const kggml_diffusion_context * context) noexcept {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "context is NULL");
     }
     return KGGML_STATUS_OK;
+}
+
+/// `seed`, or a random one when it is negative. Never handed to stable-diffusion.cpp negative: it would seed the
+/// process-wide rand() with the current second, so generations started within it would repeat the seed.
+int64_t resolve_seed(int64_t seed) {
+    if (seed >= 0) {
+        return seed;
+    }
+    std::random_device random;
+    return std::uniform_int_distribution<int64_t>(0, std::numeric_limits<int32_t>::max())(random); // rand()'s range
 }
 
 /// Owns the sd_image_t array returned by generate_image() (malloc'd array + malloc'd pixel buffers).
@@ -1045,12 +1068,8 @@ bool poison_on_nil_buffers(kggml_diffusion_context & context, uint64_t nil_lines
     return true;
 }
 
-/// Shared by kggml_diffusion_generate() and the simulation test hook: latched-abort / re-entrancy checks, the
-/// per-thread dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller.
-/// `body` returns the generate_image()-style malloc'd array (one image) or NULL on failure.
-template <typename Body>
-kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
-    install_hooks();
+/// Whether `g` may generate: not re-entrant, no abort latched or requested, and a context that is still usable.
+kggml_status check_can_generate(const Generation & g) {
     if (t_generation != nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     "kggml_diffusion_generate() called re-entrantly from a progress / abort callback");
@@ -1068,13 +1087,37 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
                      "; close it and load the model again, e.g. with the CPU backend")
                         .c_str());
     }
+    return KGGML_STATUS_OK;
+}
+
+/// Shared by kggml_diffusion_generate() and the simulation test hook: check_can_generate(), the per-thread
+/// dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller. `body` returns
+/// the generate_image()-style malloc'd array (one image) or NULL on failure.
+template <typename Body>
+kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
+    install_hooks();
+    if (const auto s = check_can_generate(g); s != KGGML_STATUS_OK) return s;
 
     ensure_ggml_log_tap();
     const uint64_t tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
     const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
+    // An exception (abort, failed allocation, ...) skips the places where stable-diffusion.cpp frees its compute buffers.
+    struct FreeComputeBuffersOnThrow {
+        sd_ctx_t * sd;
+        int uncaught = std::uncaught_exceptions();
+        explicit FreeComputeBuffersOnThrow(sd_ctx_t * context_sd) : sd(context_sd) {}
+        ~FreeComputeBuffersOnThrow() {
+            if (std::uncaught_exceptions() > uncaught) kggml_sd_free_compute_buffers(sd);
+        }
+        FreeComputeBuffersOnThrow(const FreeComputeBuffersOnThrow &) = delete;
+        FreeComputeBuffersOnThrow & operator=(const FreeComputeBuffersOnThrow &) = delete;
+        FreeComputeBuffersOnThrow(FreeComputeBuffersOnThrow &&) = delete;
+        FreeComputeBuffersOnThrow & operator=(FreeComputeBuffersOnThrow &&) = delete;
+    };
     try {
         GenerationScope scope(g);
+        const FreeComputeBuffersOnThrow free_compute_buffers(g.context->sd);
         result.images = std::forward<Body>(body)();
         result.count = result.images != nullptr ? 1 : 0;
     } catch (const AbortSignal &) {
@@ -1096,7 +1139,9 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     } catch (...) {
         // e.g. #238's "a graph compute failed" from a conditioner that ran on nil buffers: still reported as thrown
         // (guarded() maps it), but the context is no longer used.
-        static_cast<void>(poison_on_nil_buffers(*g.context, nil_lines_before));
+        if (!poison_on_nil_buffers(*g.context, nil_lines_before) && kggml_sd_lora_merge_incomplete(g.context->sd)) {
+            g.context->failed_reason = "merging a LoRA into the model's weights failed part-way";
+        }
         throw;
     }
 
@@ -1280,6 +1325,19 @@ void simulate_preview(int32_t step, int32_t width, int32_t height, bool noisy) {
     }
     sd_image_t frame{w, h, 3u, px.data()};
     callback(step, 1, &frame, noisy, nullptr);
+}
+
+/// A malloc'd 1x1 image like generate_image() returns, for hooks whose pixels do not matter.
+sd_image_t * blank_test_image() {
+    auto * images = static_cast<sd_image_t *>(std::calloc(1, sizeof(sd_image_t)));
+    auto * pixels = static_cast<uint8_t *>(std::calloc(3, 1));
+    if (images == nullptr || pixels == nullptr) {
+        std::free(images);
+        std::free(pixels);
+        throw std::bad_alloc();
+    }
+    images[0] = sd_image_t{1, 1, 3, pixels};
+    return images;
 }
 
 /// The test hooks' generation: kggml_diffusion_generate()'s machinery with stable-diffusion.cpp's sampler replaced by
@@ -1625,6 +1683,15 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
+
+        d::Generation g;
+        g.context = context;
+        g.progress_cb = progress_cb;
+        g.abort_cb = abort_cb;
+        g.user_data = user_data;
+        d::set_preview(g, p);
+        // Before the LoRA files are loaded to check them; run_generation() repeats it, so an abort during that counts too.
+        if (const auto s = d::check_can_generate(g); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
 
         sd_img_gen_params_t gp;
@@ -1634,7 +1701,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         gp.clip_skip = p.clip_skip > 0 ? p.clip_skip : -1;
         gp.width = p.width;
         gp.height = p.height;
-        gp.seed = p.seed;
+        gp.seed = d::resolve_seed(p.seed);
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+        d::t_last_seed = gp.seed;
+#endif
         gp.batch_count = 1;
         gp.sample_params.sample_steps = p.sample_steps;
         gp.sample_params.guidance.txt_cfg = p.cfg_scale;
@@ -1659,12 +1729,6 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
             }
         }
 
-        d::Generation g;
-        g.context = context;
-        g.progress_cb = progress_cb;
-        g.abort_cb = abort_cb;
-        g.user_data = user_data;
-        d::set_preview(g, p);
         sd_ctx_t * sd = context->sd;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * { return generate_image(sd, &gp); });
     });
@@ -1888,6 +1952,94 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_lora(const char * lo
         }
         ggml_backend_tensor_get(model.linear, out, 0, n_floats * sizeof(float));
         return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status
+kggml_diffusion_test_context_create_merge_model(int32_t weight_type, kggml_diffusion_context ** out_context) {
+    return guarded(__func__, [&] {
+        if (out_context == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
+        *out_context = nullptr;
+        auto context = std::make_unique<kggml_diffusion_context>();
+        if (const auto rt = kggml_runtime_init(); rt != KGGML_STATUS_OK) return fail(rt, "kggml_runtime_init failed");
+        context->holds_runtime_ref = true;
+        context->backend_spec = "CPU";
+        context->sd = kggml_sd_test_model_create(weight_type);
+        *out_context = context.release();
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,
+                                                                         float * out, size_t n_floats) {
+    return guarded(__func__, [&] {
+        if (context == nullptr || context->sd == nullptr || out == nullptr ||
+            n_floats != KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model or out has the wrong size");
+        }
+        const std::vector<float> values = kggml_sd_test_model_weight(context->sd);
+        std::copy(values.begin(), values.end(), out);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_diffusion_context * context,
+                                                                          const kggml_diffusion_lora * loras,
+                                                                          uint32_t lora_count, const char * remove_file,
+                                                                          int32_t fail_compute) {
+    return guarded(__func__, [&] {
+        namespace d = kggml::diffusion;
+        if (context == nullptr || context->sd == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model");
+        }
+        kggml_diffusion_generate_params p = d::default_generate_params();
+        p.loras = loras;
+        p.lora_count = lora_count;
+        std::vector<std::string> lora_keys;
+        if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
+        if (remove_file != nullptr) std::filesystem::remove(remove_file);
+        std::vector<sd_lora_t> sd_loras;
+        sd_loras.reserve(lora_count);
+        for (uint32_t i = 0; i < lora_count; ++i) {
+            sd_loras.push_back(sd_lora_t{false, loras[i].weight, loras[i].path});
+        }
+        d::Generation g;
+        g.context = context;
+        kggml_diffusion_image image{};
+        const kggml_status status = d::run_generation(g, &image, [&]() -> sd_image_t * {
+            kggml_sd_test_model_apply_loras(context->sd, sd_loras.data(), lora_count, fail_compute != 0);
+            return d::blank_test_image();
+        });
+        kggml_diffusion_image_free(&image);
+        return status;
+    });
+}
+
+KGGML_DIFFUSION_API int64_t kggml_diffusion_test_last_seed(void) {
+    return kggml::diffusion::t_last_seed;
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_run_model_phase(kggml_diffusion_context * context, int32_t phase,
+                                                                      kggml_diffusion_abort_callback abort_cb,
+                                                                      void * user_data, int32_t * out_held_buffers) {
+    return guarded(__func__, [&] {
+        namespace d = kggml::diffusion;
+        if (context == nullptr || context->sd == nullptr || out_held_buffers == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model or out_held_buffers is NULL");
+        }
+        d::Generation g;
+        g.context = context;
+        g.abort_cb = abort_cb;
+        g.user_data = user_data;
+        kggml_diffusion_image image{};
+        const kggml_status status = d::run_generation(g, &image, [&]() -> sd_image_t * {
+            kggml_sd_test_model_run(context->sd, phase);
+            return d::blank_test_image();
+        });
+        kggml_diffusion_image_free(&image);
+        *out_held_buffers = kggml_sd_test_model_held_compute_buffers(context->sd);
+        return status;
     });
 }
 

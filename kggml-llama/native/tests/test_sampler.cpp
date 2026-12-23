@@ -182,6 +182,18 @@ TEST_F(LlamaSamplerTest, InvalidGrammarsAreRejected) {
     ASSERT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_OK) << kggml_llama_last_error();
     kggml_llama_sampler_free(s);
     s = nullptr;
+    // Found by fuzz_llama_grammar: only the first definition of "x", replaced by the second, refers to the root symbol.
+    // It is known but has no rule, and llama.cpp read past its rule list.
+    p = greedy("x ::= start\nx ::= \"a\"");
+    p.grammar_root = "start";
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("undefined root symbol 'start'"), std::string::npos);
+    const char * trigger = "a";
+    p.grammar_lazy = 1;
+    p.grammar_trigger_patterns = &trigger;
+    p.n_grammar_trigger_patterns = 1;
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(s, nullptr);
     p = greedy();
     p.repeat_penalty = 0.0f;
     EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
@@ -902,4 +914,64 @@ TEST_F(LlamaSamplerTest, SeededAdvancedSamplersAreReproducible) {
         const auto first = classic_ids(model_.get(), ctx_.get(), p, 16);
         EXPECT_EQ(first, classic_ids(model_.get(), ctx_.get(), p, 16)) << "mode " << mode;
     }
+}
+
+TEST_F(LlamaSamplerTest, TypicalSamplingIgnoresTokensWithoutProbability) {
+    // typical_p this small keeps exactly the most typical admissible token: the one whose surprisal is closest to the
+    // entropy. A banned token (p = 0) must not turn the entropy into NaN.
+    const auto most_typical = [](const std::vector<float> & logits, const std::vector<bool> & admitted) {
+        double z = 0.0;
+        double entropy = 0.0;
+        for (size_t i = 0; i < logits.size(); ++i) {
+            if (admitted[i]) z += std::exp(static_cast<double>(logits[i]));
+        }
+        const auto surprisal = [&](size_t i) { return std::log(z) - static_cast<double>(logits[i]); };
+        for (size_t i = 0; i < logits.size(); ++i) {
+            if (admitted[i]) entropy += std::exp(-surprisal(i)) * surprisal(i);
+        }
+        size_t best = logits.size();
+        for (size_t i = 0; i < logits.size(); ++i) {
+            if (!admitted[i]) continue;
+            if (best == logits.size() || std::fabs(surprisal(i) - entropy) < std::fabs(surprisal(best) - entropy)) {
+                best = i;
+            }
+        }
+        return static_cast<kggml_llama_token>(best);
+    };
+    auto p = defaults();
+    p.temperature = 1.0f;
+    p.top_k = 0;
+    p.top_p = 1.0f;
+    p.min_p = 0.0f;
+    p.typical_p = 1e-6f;
+    const auto check = [&](const char * what, const std::vector<bool> & admitted) {
+        SCOPED_TRACE(what);
+        for (int32_t n = 3; n < 13; ++n) {
+            const auto prompt = letter_prompt(n);
+            ASSERT_EQ(kggml_llama_memory_clear(ctx_.get()), KGGML_STATUS_OK);
+            ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), n, 0, 0, 1), KGGML_STATUS_OK);
+            const auto logits = last_logits(ctx_.get());
+            auto s = make(p);
+            kggml_llama_token t = -1;
+            ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK)
+                << kggml_llama_last_error();
+            EXPECT_EQ(t, most_typical(logits, admitted)) << "prompt length " << n;
+        }
+    };
+    std::vector<bool> admitted(static_cast<size_t>(kTinyVocab), true);
+    check("nothing banned", admitted);
+
+    kggml_llama_logit_bias bias{kTinyLetterBase, -INFINITY};
+    p.logit_bias = &bias;
+    p.n_logit_bias = 1;
+    admitted[static_cast<size_t>(kTinyLetterBase)] = false;
+    check("a banned token", admitted);
+    bias.bias = -1000.0f; // finite, but its probability underflows to 0
+    check("a token biased out of float range", admitted);
+
+    p.logit_bias = nullptr;
+    p.n_logit_bias = 0;
+    p.grammar = "root ::= <[263]> | <[264]> | <[265]> | <[266]> | <[267]> | <[268]>";
+    for (int32_t t = 0; t < kTinyVocab; ++t) admitted[static_cast<size_t>(t)] = t >= 263 && t <= 268;
+    check("a grammar", admitted);
 }

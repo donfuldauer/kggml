@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ProducerScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -67,7 +68,9 @@ internal class WhisperStream(
         private val spaceSignal = Channel<Unit>(Channel.CONFLATED)
         private val inputDone = AtomicBoolean(false)
         private val inputFrames = AtomicLong(0L)
-        private val producerError = AtomicReference<InferenceException?>(null)
+
+        /** What the consumer fails with: a pipeline failure, or a [CancellationException] of the audio flow's own. */
+        private val producerError = AtomicReference<Exception?>(null)
 
         private val pendingTurns = ArrayDeque<SpeechTurn>()
         private val silero = options.vad.detector as? VadDetector.Silero
@@ -140,12 +143,15 @@ internal class WhisperStream(
         private suspend fun consume(slot: StreamSlot, prompt: PromptHistory) {
             while (true) {
                 if (engine.isClosed) throw closedError()
-                val done = inputDone.load() // read before draining: everything written before `done` is drained
+                // Read before draining (`done` first: it is set after the error), so everything written before them is
+                // drained: turns the VAD finished from audio that arrived before the producer failed are committed
+                // before the failure is reported (#387).
+                val done = inputDone.load()
+                val failure = producerError.load()
                 drain(slot)
                 spaceSignal.trySend(Unit)
-                // Turns the VAD finished from audio that arrived before the producer failed are committed first (#387).
                 commitPending(slot, prompt)
-                producerError.load()?.let { throw it }
+                if (failure != null) throw failure
                 if (done && ring.available == 0) {
                     vad.flush()
                     commitPending(slot, prompt)
@@ -194,7 +200,11 @@ internal class WhisperStream(
                 val turnStartMs = samplesToMs(turn.startSample)
                 val turnEndMs = samplesToMs(turn.startSample + turn.audioSamples)
                 for (segment in segments) {
-                    if (segment.text.isBlank()) continue
+                    if (segment.text.isBlank()) {
+                        // Blank only because its last character moved to the next segment: that one's tokens continue these.
+                        if (segment.cut) prompt.append(segment.tokens)
+                        continue
+                    }
                     val start = (turnStartMs + segment.startMs).coerceIn(turnStartMs, turnEndMs)
                     val end = (turnStartMs + segment.endMs).coerceIn(start, turnEndMs)
                     val words = streamWords(segment.words, turnStartMs, turnEndMs - turnStartMs, start, end)
@@ -234,6 +244,9 @@ internal class WhisperStream(
 
         private suspend fun produce() {
             val converter = Converter()
+            // Any other exception of the audio flow fails this coroutine, which cancels the consumer: it must not see an
+            // end of input before that, or it would report the truncated audio as Completed.
+            var ended = false
             try {
                 when (source) {
                     is StreamSource.F32 -> source.flow.collect { chunk ->
@@ -252,12 +265,22 @@ internal class WhisperStream(
                 }
                 val (tail, n) = converter.flush()
                 write(tail, n)
+                ended = true
             } catch (e: InferenceException) {
                 producerError.store(e)
+                ended = true
+            } catch (e: CancellationException) {
+                out.ensureActive() // rethrows if the collection itself was cancelled
+                // The audio flow's own cancellation (e.g. a timeout in it) only ends this coroutine, not the collection:
+                // the consumer throws it, so the truncated audio is not reported as complete.
+                producerError.store(e)
+                ended = true
             } finally {
                 converter.close()
-                inputDone.store(true)
-                dataSignal.trySend(Unit)
+                if (ended) {
+                    inputDone.store(true)
+                    dataSignal.trySend(Unit)
+                }
             }
         }
 

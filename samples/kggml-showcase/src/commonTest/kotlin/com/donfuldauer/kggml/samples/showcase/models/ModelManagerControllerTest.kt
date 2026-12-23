@@ -463,8 +463,45 @@ class ModelManagerControllerTest {
 
         override fun dispatch(context: CoroutineContext, block: Runnable) = queue.addLast(block)
 
+        /** Runs the task dispatched last, ahead of the older ones: they are still blocked in their I/O. */
+        fun runNewest() = queue.removeLast().run()
+
         fun runAll() {
             while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun hashingAndInspectionThatFinishAfterADeleteLeaveTheResetRowAlone() = runTest {
+        val lateWork = listOf<(ModelManagerController, FakeModelStore) -> Unit>(
+            { controller, _ -> controller.verify("llm") },
+            { controller, store ->
+                store.digests.clear() // hashing fails
+                controller.verify("llm")
+            },
+            { controller, _ -> controller.inspect("llm") },
+        )
+        for (start in lateWork) {
+            val store = FakeModelStore().apply {
+                files["llm.gguf"] = 1000
+                digests["llm.gguf"] = "b".repeat(64)
+                metadata[llmPath] = TEST_METADATA
+            }
+            val io = ManualDispatcher()
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+            val controller = ModelManagerController(scope, store, testResidents(), io, TEST_CATALOG)
+            // Runs the scan, then the header inspection.
+            repeat(2) { advanceUntilIdle().also { io.runAll() } }
+            advanceUntilIdle()
+            start(controller, store)
+            advanceUntilIdle()
+            controller.delete("llm")
+            // Runs the deletion, then its re-scan.
+            repeat(2) { advanceUntilIdle().also { io.runNewest() } }
+            advanceUntilIdle()
+            io.runAll()
+            advanceUntilIdle()
+            assertEquals(CatalogRow(TEST_CATALOG.first()), controller.state.value.row("llm"))
         }
     }
 

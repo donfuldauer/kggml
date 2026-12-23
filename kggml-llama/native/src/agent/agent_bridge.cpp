@@ -367,24 +367,53 @@ std::string constraints_json(const common_chat_session & session, const common_p
     return out.dump_safe();
 }
 
+/// The budget of one common_chat_session, for the limits of one rendering: llama.cpp renders the conversation three
+/// times for it, once for the prompt and twice (without and with it) to find the generation prompt
+/// (common_chat_template_generation_prompt_impl() in common/chat.cpp).
+kggml::llama::jinja_budget::Limits session_limits(const kggml::llama::jinja_budget::Limits & rendering) noexcept {
+    constexpr unsigned kRenderings = 3;
+    using kggml::llama::jinja_budget::mul_sat;
+    return {mul_sat(rendering.steps, kRenderings), mul_sat(rendering.bytes, kRenderings),
+            mul_sat(rendering.items, kRenderings), rendering.time * kRenderings};
+}
+
 /// A session of `inputs`, retried as content only (force_pure_content: the prompt as the template renders it, the
-/// whole reply as content) when llama.cpp finds no parser for the template.
+/// whole reply as content) when llama.cpp finds no parser for the template. `rendering` limits one rendering of the
+/// conversation; each of the two attempts has its own budget.
 common_chat_session make_session(const kggml_llama_agent_templates & t, common_chat_templates_inputs & inputs,
-                                 const common_chat_session_params & params) {
-    try {
-        return common_chat_session(t.tmpls.get(), t.vocab, inputs, params);
-    } catch (const std::invalid_argument & e) {
-        if (std::strncmp(e.what(), kNoParser, std::strlen(kNoParser)) != 0) throw;
+                                 const common_chat_session_params & params,
+                                 const kggml::llama::jinja_budget::Limits & rendering) {
+    const auto limits = session_limits(rendering);
+    {
+        const kggml::llama::jinja_budget::Budget budget(limits);
+        try {
+            common_chat_session session(t.tmpls.get(), t.vocab, inputs, params);
+            budget.check();
+            return session;
+        } catch (const std::invalid_argument & e) {
+            budget.check(); // llama.cpp reports an exhausted budget as a missing parser too: no second attempt
+            if (std::strncmp(e.what(), kNoParser, std::strlen(kNoParser)) != 0) throw;
+        }
     }
     inputs.force_pure_content = true;
-    return common_chat_session(t.tmpls.get(), t.vocab, inputs, params);
+    const kggml::llama::jinja_budget::Budget budget(limits);
+    common_chat_session session(t.tmpls.get(), t.vocab, inputs, params);
+    budget.check();
+    return session;
 }
 
 kggml_status templates_init(const std::string & source, const llama_model * model, const std::string & bos,
                             const std::string & eos, kggml_llama_agent_templates & t) {
     return chat_guarded([&]() -> kggml_status {
+        size_t template_size = source.size();
+        if (source.empty() && model != nullptr) {
+            // The model's own templates, as common_chat_templates_init() picks them for an empty source.
+            for (const char * name : {static_cast<const char *>(nullptr), "tool_use"}) {
+                if (const char * own = llama_model_chat_template(model, name)) template_size += std::strlen(own);
+            }
+        }
         // The analysis renders the template many times with sample conversations; it runs under one budget.
-        const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(source.size(), 0));
+        const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(template_size, 0));
         t.tmpls = common_chat_templates_init(model, source, bos, eos);
         budget.check();
         return KGGML_STATUS_OK;
@@ -508,10 +537,9 @@ KGGML_LLAMA_AGENT_API kggml_status kggml_llama_agent_session_init(
                 const auto specials = templates->text_specials;
                 params.tokenize = [specials](const std::string & text) { return specials.split(text); };
             }
-            const kggml::llama::jinja_budget::Budget budget(
+            s->session = kggml::llama_agent::make_session(
+                *templates, inputs, params,
                 kggml::llama::jinja_budget::limits_for_input(input_bytes, inputs.messages.size()));
-            s->session = kggml::llama_agent::make_session(*templates, inputs, params);
-            budget.check();
             common_params_sampling sampling;
             s->session.apply_sampling(sampling);
             if (templates->vocab != nullptr) s->preserved = sampling.preserved_tokens;

@@ -90,16 +90,21 @@ private fun readFully(source: ModelByteSource, size: Int): String? {
     return if (read == size) bytes.decodeToString() else null
 }
 
-/** Writes the metadata sidecar of [fileName] atomically: to a `.part` file first, then moved into place. */
-internal fun ModelCache.writeMetadata(fileName: String, json: String) {
+/**
+ * Writes the metadata sidecar of [fileName] atomically: to a `.part` file first, then moved into place. Concurrent
+ * writers of one sidecar share that file, so they run one after the other.
+ */
+internal suspend fun ModelCache.writeMetadata(fileName: String, json: String) {
     fileSystem.createDirectories(directory)
     val path = joinPath(directory, fileName + ModelCache.METADATA_SUFFIX)
     val part = path + DownloadRequest.PARTIAL_SUFFIX
-    fileSystem.openAppend(part, truncate = true).use { sink ->
-        sink.write(json.encodeToByteArray())
-        sink.flush()
+    DestinationLocks.withLock(path) {
+        fileSystem.openAppend(part, truncate = true).use { sink ->
+            sink.write(json.encodeToByteArray())
+            sink.flush()
+        }
+        fileSystem.atomicMove(part, path)
     }
-    fileSystem.atomicMove(part, path)
 }
 
 /** Deletes the metadata sidecar of [fileName], if any (a model not resolved from the Hub has none). */

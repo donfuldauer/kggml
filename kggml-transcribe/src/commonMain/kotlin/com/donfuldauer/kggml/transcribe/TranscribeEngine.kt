@@ -102,11 +102,13 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> =
  * text after it is reported as a [TranscriptionEvent.PartialHypothesis]. Moonshine has no timestamps, so a segment
  * spans the audio fed since the previous one. With [SpeechStreamOptions.vad] set, each speech turn the energy gate
  * detects ends the native stream (its remaining text is committed) and starts a new one, which bounds the decode cost
- * that grows with the transcript; without it the stream runs until the audio ends. One native stream covers at most
- * 81.92 s (Moonshine's position table): a longer turn, or a stream without the gate, continues in a new native stream
- * there. When the model revises text it already committed (punctuation or casing), the committed text keeps its first
- * form and the stream keeps committing the words after it. A model that does not stream is transcribed turn by turn
- * ([SpeechStreamOptions.vad], or the default gate).
+ * that grows with the transcript; without it the stream runs until the audio ends. One native stream of a Moonshine
+ * model covers at most 81.92 s (its position table): a longer turn, or a stream without the gate, continues in a new
+ * native stream there. Models of other families (the FastConformer add-on) have no such limit, but the memory of a
+ * decode grows with the length of its audio, so bound long turns with [SpeechStreamOptions.vad]. When the model revises
+ * text it already committed (punctuation or casing), the committed text keeps its first form and the stream keeps
+ * committing the words after it. A model that does not stream is transcribed turn by turn ([SpeechStreamOptions.vad],
+ * or the default gate).
  *
  * **Cancellation**: cancelling the caller (or [abortActiveTranscription] / [close]) latches the native abort flag,
  * which transcribe.cpp polls between encoder chunks and after every decode step.
@@ -187,11 +189,13 @@ public class TranscribeEngine internal constructor(
     /**
      * Transcribes interleaved float PCM in one call (see [SpeechToTextEngine.transcribe]). The transcript is decoded
      * from the whole input; a decode that ran out of decoder positions or started repeating itself keeps the text
-     * decoded so far. Moonshine reports no timestamps: its one segment spans the whole input.
+     * decoded so far. Moonshine reports no timestamps: its one segment spans the whole input. Models of other families
+     * (the FastConformer add-on) take recordings of any length, but their memory use grows with it (gigabytes for a
+     * 0.6B model at 20 minutes): split long recordings, or use [transcribeStream] with a VAD.
      *
      * @throws InvalidInputException for malformed audio (wrong format, a sample that is not finite), more than 81.92 s
-     *   of audio (one Moonshine decode; split longer recordings, or use [transcribeStream] with a VAD), or a
-     *   [SpeechOptions.language] the model does not declare.
+     *   of audio with a Moonshine model (one decode; split longer recordings, or use [transcribeStream] with a VAD), or
+     *   a [SpeechOptions.language] the model does not declare.
      * @throws IllegalStateException if the engine is closed.
      * @throws InferenceCancelledException if [close] or [abortActiveTranscription] interrupted the call.
      */
@@ -428,7 +432,7 @@ public class TranscribeEngine internal constructor(
     private suspend fun runOffline(samples: FloatArray, sampleRate: Int, channels: Int, language: String?): SpeechResult {
         val bridge = bridges.get()
         val frames = samples.size / channels
-        val (pcm, count) = toModelAudio(bridge, samples, frames, channels, sampleRate)
+        val (pcm, count) = padded(toModelAudio(bridge, samples, frames, channels, sampleRate))
         val durationMs = frames * MS_PER_SECOND / sampleRate
         val status = abortable(bridge) { bridge.run(handle, pcm, count, language) }
         throwOnFailure(bridge, status, "kggml_transcribe_run")
@@ -453,6 +457,13 @@ public class TranscribeEngine internal constructor(
         )
     }
 
+    /** [audio] (buffer, sample count) zero-padded to [TranscribeStream.MIN_RUN_SAMPLES] unless it is empty. */
+    private fun padded(audio: Pair<FloatArray, Int>): Pair<FloatArray, Int> {
+        val (pcm, count) = audio
+        if (count == 0 || count >= TranscribeStream.MIN_RUN_SAMPLES) return audio
+        return pcm.copyInto(FloatArray(TranscribeStream.MIN_RUN_SAMPLES), 0, 0, count) to TranscribeStream.MIN_RUN_SAMPLES
+    }
+
     /**
      * [samples] ([frames] interleaved frames of [channels] at [sampleRate]) as 16 kHz mono: the array itself when it
      * already is, otherwise converted with the runtime's one-shot resampler. Returns the buffer and its sample count.
@@ -469,8 +480,8 @@ public class TranscribeEngine internal constructor(
         if (length < 0 || length > Int.MAX_VALUE) {
             throw InvalidInputException("cannot resample $frames frames at $sampleRate Hz to 16 kHz")
         }
-        // Checked before anything is allocated or converted: one decode covers at most MAX_DECODE_MS.
-        if (length > TranscribeStream.MAX_DECODE_SAMPLES) {
+        // Checked before anything is allocated or converted: one Moonshine decode covers at most MAX_DECODE_MS.
+        if (length > TranscribeStream.maxDecodeSamples(modelInfo.family)) {
             throw InvalidInputException(
                 "${frames.toLong() * MS_PER_SECOND / sampleRate} ms of audio is longer than one Moonshine decode " +
                     "(${TranscribeStream.MAX_DECODE_MS} ms): split the recording, or stream it with a VAD",
@@ -499,14 +510,15 @@ public class TranscribeEngine internal constructor(
         job.ensureActive()
         val context = handle
         bridge.clearAbort(context)
-        abortGate.arm(context)
+        val arming = abortGate.arm(context)
         // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
         // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run.
         if (isClosed) bridge.requestAbort(context)
         // onCancelling = true: the handler must run while this thread is still blocked in native code.
+        // Fires at this call's arming only: a handler still running after dispose() must not abort the next call.
         @OptIn(InternalCoroutinesApi::class)
         val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-            if (cause != null) abortActiveTranscription()
+            if (cause != null) abortGate.fire(arming) { bridge.requestAbort(it) }
         }
         try {
             return call()

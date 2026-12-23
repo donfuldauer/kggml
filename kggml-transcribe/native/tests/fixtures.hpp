@@ -37,6 +37,9 @@ struct TinyParakeetOptions {
     /// attention with the (56, 13 / 6 / 3 / 0) menu, layer norm, a language prompt).
     bool streaming = false;
     std::string variant = "kggml-test-fastconformer";
+    /// Not empty: a buffered-streaming RNN-T model shaped like parakeet-unified (chunked attention with right context)
+    /// whose chunk menu, in encoder frames, is listed in this order. Only with `streaming` false.
+    std::vector<int32_t> buffered_chunk_frames;
 };
 
 /// Writes a GGUF parakeet-family model with random (deterministic) weights through the runtime's gguf_* API. It loads

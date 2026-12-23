@@ -118,6 +118,12 @@ expect pin-across-transcribe-run 1 "$T/pin-across-transcribe-run"
 stage pin-across-transcribe-feed 'jint f(JNIEnv * env, jfloatArray a) { PinnedArray p(env, a, JNI_ABORT); return kggml_transcribe_stream_feed(c, s, n); }'
 expect pin-across-transcribe-feed 1 "$T/pin-across-transcribe-feed"
 
+# The one-shot converters resample a whole recording: seconds of work, not a bounded critical region.
+stage pin-across-pcm-to-whisper 'jint f(JNIEnv * env, jshortArray a) { PinnedArray p(env, a, JNI_ABORT); return kggml_whisper_pcm_to_whisper(p.get(), 1, n, 2, 48000, 1, o, c, &w); }'
+expect pin-across-pcm-to-whisper 1 "$T/pin-across-pcm-to-whisper"
+stage pin-across-pcm-convert 'jint f(JNIEnv * env, jfloatArray a) { PinnedArray p(env, a, JNI_ABORT); return kggml_pcm_convert(p.get(), 0, n, 2, 48000, 16000, 1, o, c, &w); }'
+expect pin-across-pcm-convert 1 "$T/pin-across-pcm-convert"
+
 stage pin-call-next-line 'jint f(JNIEnv * env, jfloatArray a, jint n) {
     PinnedArray p(env, a, JNI_ABORT);
     return kggml_whisper_transcribe

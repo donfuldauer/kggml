@@ -43,8 +43,9 @@ class WhisperHeaderEdgeCasesTest {
             9 to "Q5_1", 10 to "Q2_K", 11 to "Q3_K", 12 to "Q4_K", 13 to "Q5_K", 14 to "Q6_K", 15 to "IQ2_XXS",
             16 to "IQ2_XS", 17 to "IQ3_XXS", 18 to "IQ1_S", 19 to "IQ4_NL", 20 to "IQ3_S", 21 to "IQ2_S",
             22 to "IQ4_XS", 23 to "IQ1_M", 24 to "BF16", 25 to "MXFP4", 26 to "NVFP4",
+            27 to "Q1_0", 28 to "Q2_0", 29 to "F8_E4M3",
         )
-        for (id in -1..27) assertEquals(expected[id], ggmlFileTypeName(id), "ggml_ftype $id")
+        for (id in -1..30) assertEquals(expected[id], ggmlFileTypeName(id), "ggml_ftype $id")
         // GGML_FTYPE_UNKNOWN (-1) and the unused ids 5 and 6 have no name.
         listOf(-1, 5, 6).forEach { assertNull(ggmlFileTypeName(it)) }
         // ftype 1014 = GGML_QNT_VERSION 1 * 1000 + Q6_K.

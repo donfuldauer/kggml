@@ -209,7 +209,7 @@ private class LlamaLoaded(
     val window: ContextWindow,
     /** What the projector accepts (all `false` without one). */
     caps: RawMtmdCaps,
-    val chatTemplate: String?,
+    override val chatTemplate: String?,
 ) : LoadedModelView {
     override val supportsVision: Boolean = caps.vision
     override val supportsAudio: Boolean = caps.audio
@@ -221,7 +221,6 @@ private class LlamaLoaded(
     override val contextLength: Int get() = window.length
     override val supportsContextShift: Boolean get() = window.canShift
     override val bosToken: Int get() = info.bosToken
-    override val modelHasTemplate: Boolean get() = chatTemplate != null
 }
 
 /** What [LlamaEngine]'s single decode path evaluates: a prompt, its media (images, audio), and how to tokenize it. */
@@ -603,9 +602,10 @@ public class LlamaEngine internal constructor(
      * - **Messages.** [messages] must not be empty and must end with a [ChatRole.USER] message, or with a
      *   [ChatRole.ASSISTANT] message to continue (#407, "prefill": the app starts the reply, e.g. `{"name": "`, and the
      *   model continues it; the template's generation prompt is rendered, then the message's content, with no end of
-     *   turn). A template whose generation prompt is empty cannot continue a message ([InvalidInputException]), nor
-     *   can a continued message carry [ChatMessage.reasoning]. [ChatRole.SYSTEM] messages are only allowed at the
-     *   start. A template without a system role gets the system text merged into the first user message.
+     *   turn; a reasoning block the generation prompt opens is closed, empty, before the content). A template
+     *   whose generation prompt is empty cannot continue a message ([InvalidInputException]), nor can a continued
+     *   message carry [ChatMessage.reasoning]. [ChatRole.SYSTEM] messages are only allowed at the start. A template
+     *   without a system role gets the system text merged into the first user message.
      * - **Reasoning.** Everything the model writes is a [TokenEvent.Token], its reasoning (`<think>...</think>`, ...)
      *   included; [ChatOptions.reasoning] is ignored. [chatEvents] separates reasoning from the answer.
      *   [ChatMessage.reasoning] of earlier assistant messages is passed to the template as `reasoning_content`.
@@ -736,7 +736,7 @@ public class LlamaEngine internal constructor(
 
     /** Renders [request] on the engine thread with the cached templates of [model] ([ChatTemplateCache.render]). */
     private fun renderChat(bridge: NativeLlamaBridge, request: ChatRenderRequest): RenderedChat =
-        chatTemplates.render(bridge, model, loadedState().chatTemplate != null, request)
+        chatTemplates.render(bridge, model, loadedState().chatTemplate, request)
 
     /**
      * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
@@ -1212,20 +1212,22 @@ public class LlamaEngine internal constructor(
         var chunks = 0L
         try {
             loras.reconcile(bridges)
-            val prompt = input(bridge)
-            val options = prompt.constraints?.applyTo(requested) ?: requested // a chat with tools (#408): their stops
-            var promptTokens = IntArray(0)
-            if (prompt.media.isEmpty()) {
-                promptTokens = bridge.textPromptTokens(model, prompt, contextLength)
-            } else {
-                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
-            }
-            val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
-            bridge.check(created.status, "kggml_llama_sampler_create")
-            activeSampler.store(created.handle)
-            val sampler = created.handle
-
+            // Armed from the preparation on: an abort while the prompt is rendered, tokenized or its media preprocessed
+            // stays latched, and the prompt's evaluation ends with it at once.
             abortable(bridge, context) {
+                val prompt = input(bridge)
+                val options = prompt.constraints?.applyTo(requested) ?: requested // a chat with tools (#408): their stops
+                var promptTokens = IntArray(0)
+                if (prompt.media.isEmpty()) {
+                    promptTokens = bridge.textPromptTokens(model, prompt, contextLength)
+                } else {
+                    chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
+                }
+                val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
+                bridge.check(created.status, "kggml_llama_sampler_create")
+                activeSampler.store(created.handle)
+                val sampler = created.handle
+
                 if (chunks != 0L) {
                     // The chunks hold the preprocessed media: release them as soon as they are in the KV cache.
                     val evaluated = chunks
@@ -1301,7 +1303,7 @@ public class LlamaEngine internal constructor(
      * on entry and stays armed for the whole call, so an abort landing between two decodes is not lost.
      */
     private suspend inline fun <T> abortable(bridge: NativeLlamaBridge, ctx: Long, call: () -> T): T =
-        abortGate.armedFor(bridge, ctx, { isClosed }, { abortActiveGeneration() }, call)
+        abortGate.armedFor(bridge, ctx, { isClosed }, call)
 
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
@@ -1465,25 +1467,25 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
 
 /**
  * The body of `LlamaEngine.abortable`: runs [call] on context [ctx] with this gate armed for it and the calling
- * coroutine's job wired to [abort]. The abort latch is cleared once on entry and stays armed for the whole call.
+ * coroutine's job wired to its native abort. The abort latch is cleared once on entry and stays armed for the whole call.
  */
 private suspend inline fun <T> AbortGate.armedFor(
     bridge: NativeLlamaBridge,
     ctx: Long,
     closed: () -> Boolean,
-    crossinline abort: () -> Unit,
     call: () -> T,
 ): T {
     val job = currentCoroutineContext().job
     bridge.clearAbort(ctx)
-    arm(ctx)
+    val arming = arm(ctx)
     // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
     // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
     if (closed()) bridge.requestAbort(ctx)
     // onCancelling = true: the handler must run while this thread is still blocked in native code.
+    // Fires at this call's arming only: a handler still running after dispose() must not abort the next call.
     @OptIn(InternalCoroutinesApi::class)
     val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) abort()
+        if (cause != null) fire(arming) { bridge.requestAbort(it) }
     }
     try {
         return call()

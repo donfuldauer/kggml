@@ -38,8 +38,9 @@ if [[ ${#files[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# C ABI entry points that run long, unbounded native work (inference, image / audio preprocessing, model loading).
-INFERENCE_CALLS='kggml_whisper_(transcribe[a-z_]*|init_from_file|detect_language|vad_(probabilities|detect_speech|init_from_file))|kggml_llama_(decode|mtmd_(tokenize[a-z_]*|eval[a-z_]*)|model_load|context_create|state_load|lora_load|speculative_(sync|step))|kggml_diffusion_(generate|context_create)|kggml_upscaler_(upscale|create)|kggml_transcribe_(run|init_from_file|stream_(begin|feed|finalize))'
+# C ABI entry points that run long, unbounded native work (inference, image / audio preprocessing, model loading, the
+# one-shot PCM conversion of a whole recording).
+INFERENCE_CALLS='kggml_pcm_convert|kggml_whisper_(pcm_to_whisper|transcribe[a-z_]*|init_from_file|detect_language|vad_(probabilities|detect_speech|init_from_file))|kggml_llama_(decode|mtmd_(tokenize[a-z_]*|eval[a-z_]*)|model_load|context_create|state_load|lora_load|speculative_(sync|step))|kggml_diffusion_(generate|context_create)|kggml_upscaler_(upscale|create)|kggml_transcribe_(run|init_from_file|stream_(begin|feed|finalize))'
 
 status=0
 for f in "${files[@]}"; do

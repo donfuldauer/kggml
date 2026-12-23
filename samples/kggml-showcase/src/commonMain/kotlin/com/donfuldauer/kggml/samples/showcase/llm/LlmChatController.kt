@@ -423,7 +423,7 @@ class LlmChatController(
         val state = mutableState.value
         // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
         // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
-        val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
+        val conversation = withSystemPrompt(state.systemPrompt, turnsFor(model, state.messages))
         val chatOptions = state.chatOptionsFor(model).let {
             if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
         }.let {
@@ -604,7 +604,11 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.EMBEDDING) }
                 val a = model.embed(current.embedTextA)
                 val b = model.embed(current.embedTextB)
-                mutableState.update { it.copy(similarity = cosineSimilarity(a, b), embeddingDimensions = a.size) }
+                mutableState.update {
+                    // Like a score: the similarity of texts the fields no longer hold is dropped.
+                    val unchanged = it.embedTextA == current.embedTextA && it.embedTextB == current.embedTextB
+                    if (unchanged) it.copy(similarity = cosineSimilarity(a, b), embeddingDimensions = a.size) else it
+                }
             }
         }
     }
@@ -652,10 +656,12 @@ class LlmChatController(
                 promptCacheEmpty = false
                 val result = model.chat(listOf(question), generationOptions(current), current.chatOptionsFor(model))
                     .streamInto(answer) { text ->
-                        mutableState.update { it.copy(visionAnswer = text.trim()) }
+                        // Another image (or none) may be attached by now: this answer does not describe it.
+                        mutableState.update { if (it.image === image) it.copy(visionAnswer = text.trim()) else it }
                     }
                 mutableState.update {
-                    it.copy(visionAnswer = answer.toString().trim(), status = "Image analyzed: ${result.tokens} token(s)")
+                    val status = "Image analyzed: ${result.tokens} token(s)"
+                    if (it.image === image) it.copy(visionAnswer = answer.toString().trim(), status = status) else it
                 }
             }
         }
@@ -677,7 +683,7 @@ class LlmChatController(
                 // The engine that renders: the selection may already name another model while this one was loading.
                 val renderedBy = checkNotNull(state.loaded).key
                 val pending = state.draft.trim().ifEmpty { if (state.messages.isEmpty()) LlmChatController.SAMPLE_USER_MESSAGE else "" }
-                val turns = withoutUnansweredTurns(state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
+                val turns = turnsFor(model, state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
                 val prompt = model.formatChat(withSystemPrompt(state.systemPrompt, turns), state.chatOptionsFor(model))
                 mutableState.update {
                     it.copy(
@@ -962,7 +968,8 @@ class LlmChatController(
             block(model)
         } finally {
             lease.close()
-            residents.refresh()
+            // close() cannot remove an engine this work still leased: it is removed here.
+            if (closed) residents.remove(spec.key) else residents.refresh()
         }
     }
 

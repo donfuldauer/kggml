@@ -561,14 +561,15 @@ public class DiffusionEngine internal constructor(
     private suspend inline fun <T> abortable(bridge: NativeDiffusionBridge, ctx: Long, call: () -> T): T {
         val job = currentCoroutineContext().job
         bridge.clearAbort(ctx)
-        abortGate.arm(ctx)
+        val arming = abortGate.arm(ctx)
         // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
         // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
         if (isClosed) bridge.requestAbort(ctx)
         // onCancelling = true: the handler must run while this thread is still blocked in native code.
+        // Fires at this call's arming only: a handler still running after dispose() must not abort the next call.
         @OptIn(InternalCoroutinesApi::class)
         val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-            if (cause != null) abortActiveGeneration()
+            if (cause != null) abortGate.fire(arming) { bridge.requestAbort(it) }
         }
         try {
             return call()

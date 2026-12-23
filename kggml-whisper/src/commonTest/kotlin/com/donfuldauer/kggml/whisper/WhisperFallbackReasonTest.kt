@@ -133,6 +133,30 @@ class WhisperFallbackReasonTest {
     }
 
     @Test
+    fun missingCoreMlEncoderIsNamedLikeWhisperCppLooksItUp() = runTest {
+        // whisper_get_coreml_path_encoder(): the extension and a `-qX_Y` suffix (exactly 5 characters) are dropped.
+        val encoders = mapOf(
+            "/models/ggml-base-q5_1.bin" to "ggml-base-encoder.mlmodelc",
+            "/models/ggml-base.en-q8_0.bin" to "ggml-base.en-encoder.mlmodelc",
+            "/models/ggml-large-v3.bin" to "ggml-large-v3-encoder.mlmodelc",
+            "/models/ggml-base-q4_k_m.bin" to "ggml-base-q4_k_m-encoder.mlmodelc",
+            "/models/ggml-base-q5_1.gguf" to "ggml-base-encoder.mlmodelc",
+            "ggml-base" to "ggml-base-encoder.mlmodelc",
+        )
+        for ((path, encoder) in encoders) {
+            val engine = openTestEngine(
+                FakeWhisperBridge(coreMl = true).apply { coreMlEncoderPresent = false },
+                config = BackendConfig(backend = ComputeBackend.NPU_COREML),
+                available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL),
+                path = path,
+                diagnostics = diagnostics,
+            )
+            assertEquals("the Core ML encoder ($encoder) could not be loaded", engine.backendFallbackReason, path)
+            engine.close()
+        }
+    }
+
+    @Test
     fun reinitializeRecomputesTheReason() = runTest {
         val engine = openTestEngine(
             FakeWhisperBridge(),

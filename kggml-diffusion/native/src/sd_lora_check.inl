@@ -43,6 +43,19 @@ std::string describe(const std::string & path, const std::string & what) {
     return "LoRA '" + path + "' " + what;
 }
 
+/// Whether `backend` runs the ops LoraModel::build_lora_graph() casts `weight` to F32 and writes it back with. F32 and
+/// F16 weights are added to in place.
+bool can_merge(ggml_backend_t backend, ggml_context * ctx, ggml_tensor * weight) {
+    if (weight->type == GGML_TYPE_F32 || weight->type == GGML_TYPE_F16) {
+        return true;
+    }
+    ggml_set_name(ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1), "ggml_runner_build_in_tensor:zero_int"); // Vulkan's cast
+    ggml_tensor * f32 = kggml_sd_cast_f32(ctx, backend, weight);
+    const ggml_tensor * cast = f32->op == GGML_OP_RESHAPE ? f32->src[0] : f32;
+    return ggml_backend_supports_op(backend, cast) &&
+           ggml_backend_supports_op(backend, ggml_cpy(ctx, f32, weight));
+}
+
 /// The rank an up matrix offers and a down matrix expects, as ggml_ext_merge_lora() reshapes them: a mismatch makes its
 /// ggml_mul_mat() abort the process, so it is rejected first (#411). LoRAs with a Tucker `lora_mid` are left to
 /// upstream.
@@ -75,7 +88,7 @@ void check_up_down_ranks(const LoraModel & lora, const std::string & path) {
 } // namespace kggml::diffusion::lora_check
 
 void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & model_tensors, int version,
-                                 int n_threads, const char * path) {
+                                 int n_threads, const char * path, ggml_backend_t merge_backend) {
     namespace lc = kggml::diffusion::lora_check;
     using kggml::diffusion::LoraMismatch;
     const std::string file = path != nullptr ? path : "";
@@ -107,11 +120,18 @@ void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & mo
         ggml_reset(ctx.get());
         ggml_tensor * one = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 1);
         ggml_set_name(one, "ggml_runner_build_in_tensor:one");
+        const ggml_tensor * diff = nullptr;
         try {
-            static_cast<void>(lora.get_weight_diff(name, backend.get(), ctx.get(), model_tensor));
+            diff = lora.get_weight_diff(name, backend.get(), ctx.get(), model_tensor);
         } catch (const LoraMismatch & e) {
             throw LoraMismatch(lc::describe(file, std::string("does not fit this model (") + e.what() +
                                                       "); is it a LoRA for another model architecture?"));
+        }
+        if (diff != nullptr && merge_backend != nullptr && !lc::can_merge(merge_backend, ctx.get(), model_tensor)) {
+            throw LoraMismatch(lc::describe(
+                file, "cannot be merged into this model: the " + std::string(ggml_backend_name(merge_backend)) +
+                          " backend cannot re-quantize its " + ggml_type_name(model_tensor->type) +
+                          " weights ('" + name + "'); use the RUNTIME (or AUTO) LoRA apply mode"));
         }
     }
     if (lora.applied_lora_tensors.empty()) {
@@ -121,12 +141,18 @@ void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & mo
     }
 }
 
-void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path) {
+void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path, float weight) {
     if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
         throw std::invalid_argument("kggml_sd_check_lora: no model");
     }
     StableDiffusionGGML & sd = *sd_ctx->sd;
-    kggml_sd_check_lora_tensors(sd.tensors, static_cast<int>(sd.version), sd.n_threads, path);
+    const bool merges = sd.apply_lora_immediately && weight != 0.0f; // weight 0 writes no weight back
+    kggml_sd_check_lora_tensors(sd.tensors, static_cast<int>(sd.version), sd.n_threads, path,
+                                merges ? sd.backend_for(SDBackendModule::DIFFUSION) : nullptr);
+}
+
+bool kggml_sd_lora_merge_incomplete(const sd_ctx_t * sd_ctx) {
+    return sd_ctx != nullptr && sd_ctx->sd != nullptr && sd_ctx->sd->kggml_lora_merge_incomplete;
 }
 
 std::map<std::string, float> kggml_sd_merged_loras(const sd_ctx_t * sd_ctx) {
@@ -135,7 +161,9 @@ std::map<std::string, float> kggml_sd_merged_loras(const sd_ctx_t * sd_ctx) {
         return merged;
     }
     for (const auto & [path, weight] : sd_ctx->sd->curr_lora_state) {
-        merged.emplace(path, weight);
+        if (weight != 0.0f) { // upstream also records LoRAs applied at weight 0, which left the weights as they were
+            merged.emplace(path, weight);
+        }
     }
     return merged;
 }

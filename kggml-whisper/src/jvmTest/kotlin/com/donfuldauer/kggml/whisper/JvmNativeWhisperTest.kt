@@ -15,6 +15,7 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -73,6 +74,51 @@ class JvmNativeWhisperTest {
         val sha = MessageDigest.getInstance("SHA-256").digest(TinyWhisperModel.bytes()).joinToString("") { "%02x".format(it) }
         // SHA-256 of the model written by kggml-whisper/native/tests/tiny_model.cpp.
         assertEquals("0d2b7a99e27aff725a2ea6b4444c182762fa332ac756e0f2af4d9b1982d3d208", sha)
+    }
+
+    @Test
+    fun aRecordingLongerThanOneSliceConvertsLikeAStreamOfSmallChunks() {
+        // The JNI bridge converts in slices of 65,536 samples; the result must not depend on where they are cut.
+        val bridge = WhisperBridgeHolder.platform.get()
+        val random = Random(206)
+        for ((rate, channels) in listOf(48_000 to 2, 44_100 to 3, 8_000 to 1, 16_000 to 2)) {
+            val frames = 200_001 / channels
+            val s16 = ShortArray(frames * channels) { random.nextInt(-32_768, 32_768).toShort() }
+            val f32 = FloatArray(s16.size) { s16[it] / 32_768f }
+            val expected = resampledInChunks(bridge, f32, frames, channels, rate)
+            assertEquals(bridge.resampledLength(frames, rate), expected.size.toLong())
+
+            val fromF32 = FloatArray(expected.size)
+            assertEquals(RawIntResult(WhisperStatus.OK, expected.size), bridge.convertF32(f32, frames, channels, rate, fromF32))
+            assertContentEquals(expected, fromF32, "$rate Hz, $channels channels")
+            val fromS16 = FloatArray(expected.size)
+            assertEquals(RawIntResult(WhisperStatus.OK, expected.size), bridge.convertS16(s16, frames, channels, rate, fromS16))
+            expected.indices.forEach { assertEquals(expected[it], fromS16[it], 1e-6f) } // downmixed as integers
+
+            val short = FloatArray(expected.size - 1)
+            assertEquals(
+                RawIntResult(WhisperStatus.BUFFER_TOO_SMALL, expected.size),
+                bridge.convertF32(f32, frames, channels, rate, short),
+            )
+            assertTrue(short.all { it == 0f }, "nothing is written")
+        }
+    }
+
+    /** [input] through the streaming resampler in chunks of 1,000 frames. */
+    private fun resampledInChunks(bridge: NativeWhisperBridge, input: FloatArray, frames: Int, channels: Int, rate: Int): FloatArray {
+        val resampler = bridge.resamplerCreate(rate, channels, PcmFormat.F32).handle
+        val out = ArrayList<Float>()
+        val buffer = FloatArray(4_096)
+        for (start in 0 until frames step 1_000) {
+            val n = minOf(1_000, frames - start)
+            val chunk = input.copyOfRange(start * channels, (start + n) * channels)
+            val result = bridge.resamplerProcessF32(resampler, chunk, n, channels, buffer)
+            assertEquals(WhisperStatus.OK, result.status)
+            repeat(result.value) { out += buffer[it] }
+        }
+        repeat(bridge.resamplerFlush(resampler, buffer).value) { out += buffer[it] }
+        bridge.resamplerFree(resampler)
+        return out.toFloatArray()
     }
 
     @Test

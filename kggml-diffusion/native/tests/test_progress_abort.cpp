@@ -4,6 +4,8 @@
 // per-thread dispatcher -> the caller's callbacks, and an abort unwinds back through the upstream frame.
 #include "fixtures.hpp"
 
+#include "ggml.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -283,4 +285,27 @@ TEST(DiffusionAbort, RejectsBadSimulationArguments) {
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_diffusion_test_simulate_generate(nullptr, 1, 8, 8, nullptr, nullptr, nullptr, -1, 0, img.out()),
               KGGML_STATUS_INVALID_ARGUMENT);
+}
+
+TEST(DiffusionAbort, CancelledGenerationFreesTheModelsComputeBuffers) {
+    kggml_diffusion_context * raw = nullptr;
+    ASSERT_EQ(kggml_diffusion_test_context_create_merge_model(GGML_TYPE_F32, &raw), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+    const ContextPtr c(raw);
+    for (const int32_t phase : {KGGML_DIFFUSION_PHASE_DENOISING, KGGML_DIFFUSION_PHASE_VAE_DECODE}) {
+        int32_t held = -1;
+        EXPECT_EQ(kggml_diffusion_test_run_model_phase(c.get(), phase, nullptr, nullptr, &held), KGGML_STATUS_OK)
+            << kggml_diffusion_last_error();
+        EXPECT_EQ(held, 0) << "completed, phase " << phase;
+
+        // Polled before the generation and at progress points 0, 1, ...: abort after the first step / tile ran.
+        int32_t polls = 0;
+        const auto abort_on_third_poll = [](void * user_data) -> int32_t {
+            return ++*static_cast<int32_t *>(user_data) >= 3 ? 1 : 0;
+        };
+        EXPECT_EQ(kggml_diffusion_test_run_model_phase(c.get(), phase, abort_on_third_poll, &polls, &held),
+                  KGGML_STATUS_CANCELLED)
+            << kggml_diffusion_last_error();
+        EXPECT_EQ(held, 0) << "aborted, phase " << phase;
+    }
 }

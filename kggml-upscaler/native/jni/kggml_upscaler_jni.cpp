@@ -49,9 +49,11 @@ constexpr jsize kParamCount = 5;     // backend, gpu_device, n_threads, tile_siz
 constexpr jsize kInfoCount = 5;      // backend, uses_gpu, n_threads, scale, tile_size
 constexpr jsize kImageDimsCount = 3; // width, height, channels
 
-/// Runs `body` (returning jint status) behind the FFI exception firewall.
+/// Runs `body` (returning jint status) behind the FFI exception firewall. The thread's last error is cleared first: a
+/// failure of the JNI layer itself (bad arguments, no memory for the input copy) must not report an earlier call's.
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
+    kggml_upscaler_clear_last_error();
     try {
         return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {

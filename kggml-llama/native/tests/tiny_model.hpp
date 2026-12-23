@@ -81,6 +81,11 @@ const std::string & tiny_model_path();
 /// Path of the tiny "mlp" projector GGUF (mmproj) matching the tiny model, generated once per test process.
 const std::string & tiny_mmproj_path();
 
+/// Path of the tiny vision projector with a Gemma 3 projection (test-only, not ported), whose image tokens libmtmd
+/// decodes with non-causal attention: kTinyMmprojImageTokens per image, as tiny_mmproj_path(). Generated once per
+/// process.
+const std::string & tiny_gemma3_mmproj_path();
+
 /// The `tokenizer.chat_template` of the tiny chat model (tiny_chat_model_path()): a Jinja template that renders the
 /// BOS text, "<role> <content></s>" per message and "assistant " as the generation prompt. Exercises the renderer's
 /// BOS stripping (the vocabulary adds BOS) and "</s>" as a parsed control / end-of-generation token.
@@ -102,6 +107,10 @@ inline constexpr const char * kTinyChatTemplate =
 /// bytes, SHA-256 202f373d8244ac6b885fb1717b4e5ade4b66c4f4ee85507594d8f21ace31adbb, unchanged).
 const std::string & tiny_chat_model_path();
 
+/// Writes the tiny model with `chat_template` as its `tokenizer.chat_template` and returns the path, which the next
+/// call reuses.
+std::string write_tiny_chat_model(const std::string & chat_template);
+
 /// Path of the head-32 variant of the tiny model (quantized KV cache tests, #295): exactly the bytes of
 /// tiny_model_path() except for three u32 KV values, `llama.attention.head_count` and `head_count_kv` 1 instead of 2
 /// and `llama.rope.dimension_count` 32 instead of 16, so its one attention head is 32 wide (a multiple of the 32-value
@@ -117,6 +126,7 @@ enum class TinyVariant {
                         // each value plus one draw in [-kTinyAltScale, kTinyAltScale] of the xorshift stream seeded
                         // kTinyAltSeed, so it agrees with the base model on some greedy tokens, not all
     INCOMPATIBLE_VOCAB, // token 260 spelled "A" instead of "a", so the token text check from id 5 on fails
+    NON_CAUSAL,         // llama.attention.causal = false (LLM2Vec-style): every token attends to the whole batch
 };
 
 /// The xorshift seed and scale of TinyVariant::ALT_WEIGHTS's feed-forward noise.
@@ -151,6 +161,10 @@ constexpr int32_t kTinyMambaDtRank = 4;
 /// Path of the tiny Mamba-architecture GGUF, generated once per test process (TinyMambaModel.bytes() is its Kotlin
 /// port: same KVs, tensors and xorshift stream).
 const std::string & tiny_mamba_model_path();
+
+/// Path of a tiny T5 (encoder-decoder) GGUF: one encoder and one decoder block over the tiny model's 32-wide state and
+/// vocabulary, F32 weights. Generated once per test process.
+const std::string & tiny_t5_model_path();
 
 /// Variants of the tiny LoRA adapter (write_tiny_lora(), #296).
 enum class TinyLora {

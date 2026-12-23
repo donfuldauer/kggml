@@ -313,6 +313,8 @@ def apply_edits(answer: dict) -> list[str]:
             or ".." in rel.parts
             or REPO_ROOT not in target.parents
             or rel.parts[0] == ".github"
+            # git's own metadata (a hook, core.fsmonitor in .git/config) runs commands and never shows in the diff.
+            or any(part.lower() == ".git" for part in (*rel.parts, *target.relative_to(REPO_ROOT).parts))
             or any(str(rel).startswith(s + "/") for s in subs)
         ):
             log(f"refusing edit outside the allowed tree: {rel}")

@@ -70,6 +70,20 @@ private const val MIB = 1024L * 1024L
 private const val F32_BYTES = 4L
 private const val F16_BYTES = 2L
 
+private const val MINIMAX_01 = "minimax-01"
+private const val INKLING2 = "inkling2"
+private const val INKLING2_LOOP = "inkling2_loop"
+private const val ZAYA1 = "zaya1"
+private const val NANBEIGE = "nanbeige"
+private const val GEMMA3N = "gemma3n"
+private const val GEMMA4 = "gemma4"
+
+/** Leading layers of a `gemma3n` model that keep a KV cache (`n_layer_kv_from_start`, fixed in llama.cpp). */
+private const val GEMMA3N_KV_LAYERS = 20L
+
+/** Hybrid architectures whose layers each keep both a KV cache and a recurrent (state-space or convolution) state. */
+private val PARALLEL_HYBRID_ARCHITECTURES = setOf("falcon-h1", INKLING2, INKLING2_LOOP, ZAYA1)
+
 /** Architectures llama.cpp runs with an encoder (`llama_model_has_encoder`): `n_outputs_max` stays `n_batch`. */
 private val ENCODER_ARCHITECTURES = setOf("t5", "t5encoder", "eagle3", "dflash")
 
@@ -88,13 +102,21 @@ private val ENCODER_ARCHITECTURES = setOf("t5", "t5encoder", "eagle3", "dflash")
  *
  * Hybrid models keep a KV cache only for their attention layers, like llama.cpp: the recurrent layers are those
  * `<arch>.attention.recurrent_layers` marks, else all but every `<arch>.full_attention_interval`-th layer (default 4
- * for the `qwen3next` / `qwen35` / `qwen35moe` / `qwen4exp` architectures), else those with zero KV heads in a
- * per-layer `<arch>.attention.head_count_kv` array (whose other entries size their layer's KV cache), and every layer
- * of a model without attention heads but with a recurrent state (Mamba, RWKV); `nextn_predict_layers` trailing
- * layers are never recurrent. Each recurrent layer adds one sequence's F32 state from the `<arch>.ssm.*` keys
- * (`(conv_kernel - 1) * (inner_size + 2 * group_count * state_size) + state_size * inner_size` elements), the
- * `wkv.head_size` / `token_shift_count` keys (RWKV) or `shortconv.l_cache` (LFM2). Recurrent layers of other kinds
- * count no state.
+ * for the `qwen3next` / `qwen35` / `qwen35moe` / `qwen4exp` architectures, 8 for `minimax-01`), else those with
+ * zero KV heads in a per-layer `<arch>.attention.head_count_kv` array (whose other entries size their layer's KV
+ * cache), and every layer of a model without attention heads but with a recurrent state (Mamba, RWKV);
+ * `nextn_predict_layers` trailing layers are never recurrent. Each recurrent layer adds one sequence's F32 state from
+ * the `<arch>.ssm.*` keys (`(conv_kernel - 1) * (inner_size + 2 * group_count * state_size) + state_size * inner_size`
+ * elements), the `wkv.head_size` / `token_shift_count` keys (RWKV), `shortconv.l_cache` (LFM2) or the attention head
+ * size (`minimax-01` linear attention: `key_length * key_length * head_count` elements). Recurrent layers of other kinds
+ * count no state. Every layer of a `falcon-h1`, `inkling2`, `inkling2_loop` or `zaya1` model keeps both a KV cache and
+ * a recurrent state.
+ *
+ * Looped models run layers several times with the same weights but a cache of its own for every pass: `nanbeige` runs
+ * all layers `num_loops` times, `inkling2_loop` runs layers `loop.start` until `loop.end` `loop.count` times.
+ *
+ * The last `attention.shared_kv_layers` layers of a `gemma4` model and all but the first 20 of a `gemma3n` model read
+ * the KV cache of an earlier layer and count none of their own.
  *
  * Missing hyper-parameters (non-LLM GGUF files such as CLIP projectors or diffusion models) count as zero, so the
  * estimate degrades to the weights plus overhead.
@@ -163,8 +185,9 @@ public fun estimateLlmPeakRam(
 }
 
 /**
- * Which layers of an LLM keep a KV cache and how many KV heads each has, and the recurrent state of the others,
- * mirroring llama.cpp's `llama_hparams::is_recr`, `n_embd_r` and `n_embd_s`.
+ * Which layers of an LLM keep a KV cache and how many KV heads each has, and the recurrent state of the others (of
+ * every layer for [PARALLEL_HYBRID_ARCHITECTURES]), mirroring llama.cpp's `llama_hparams::is_recr`, `n_embd_r` and
+ * `n_embd_s`.
  *
  * @property kvLayers attention layers grouped by KV head count: heads -> number of layers.
  * @property recurrentStateBytes F32 recurrent state of one sequence over every recurrent layer.
@@ -174,29 +197,67 @@ private class LlmLayerLayout(val kvLayers: Map<Long, Long>, val recurrentStateBy
         fun of(header: GgufModelHeader): LlmLayerLayout {
             val keys = LayoutKeys(header)
             val blockCount = header.blockCount ?: 0L
+            val loop = keys.layerLoop(blockCount)
+            val cacheLayers = loop?.cacheLayers ?: blockCount
             val headsKv = header.headCountKv ?: 0L
             val stateBytes = checkedMultiply(keys.recurrentStateElements(), F32_BYTES)
             val pattern = RecurrentPattern.of(keys, allRecurrent = headsKv == 0L && stateBytes > 0)
-            // Closed form for plain transformers, and for block counts no real model has (a corrupt header, which
-            // the size arithmetic then reports instead of a per-layer loop running for ever).
-            if (pattern == null || blockCount !in 0..MAX_PER_LAYER_BLOCKS) {
-                return LlmLayerLayout(mapOf(headsKv to blockCount), 0L)
+            val parallel = keys.architecture in PARALLEL_HYBRID_ARCHITECTURES
+            // Closed form for models whose layers are all alike, and for block counts no real model has (a corrupt
+            // header, which the size arithmetic then reports instead of a per-layer loop running for ever).
+            if (pattern == null || cacheLayers !in 0..MAX_PER_LAYER_BLOCKS) {
+                val kvLayers = mapOf(headsKv to keys.ownKvLayers(cacheLayers))
+                return LlmLayerLayout(kvLayers, if (parallel) checkedMultiply(cacheLayers, stateBytes) else 0L)
             }
-            val trunkLayers = blockCount - minOf(keys.nonNegative("nextn_predict_layers"), blockCount)
+            return ofLayers(keys, pattern, cacheLayers, stateBytes) { il -> loop?.physicalLayer(il) ?: il }
+        }
+
+        /**
+         * The layout of a model whose layers differ, or have per-layer keys, counted layer by layer; [physicalLayer]
+         * maps each of the [cacheLayers] to the layer of the file it runs.
+         */
+        private fun ofLayers(
+            keys: LayoutKeys,
+            pattern: RecurrentPattern,
+            cacheLayers: Long,
+            stateBytes: Long,
+            physicalLayer: (Long) -> Long,
+        ): LlmLayerLayout {
+            val parallel = keys.architecture in PARALLEL_HYBRID_ARCHITECTURES
+            val trunkLayers = cacheLayers - minOf(keys.nonNegative("nextn_predict_layers"), cacheLayers)
+            val ownKvLayers = keys.ownKvLayers(cacheLayers)
             val kvLayers = LinkedHashMap<Long, Long>()
             var recurrentLayers = 0L
-            for (il in 0 until blockCount) {
-                val heads = pattern.kvHeads(il) ?: headsKv
+            for (il in 0 until cacheLayers) {
+                val physical = physicalLayer(il)
+                val heads = keys.kvHeads(physical)
                 if (heads < 0) throw ModelFormatException("negative KV head count $heads in layer $il")
-                if (il < trunkLayers && pattern.isRecurrent(il, heads)) {
-                    recurrentLayers++
-                } else if (heads > 0) {
-                    kvLayers[heads] = (kvLayers[heads] ?: 0L) + 1
-                }
+                val recurrent = parallel || (il < trunkLayers && pattern.isRecurrent(physical, heads))
+                if (recurrent) recurrentLayers++
+                val keepsKv = (parallel || !recurrent) && il < ownKvLayers
+                if (keepsKv && heads > 0) kvLayers[heads] = (kvLayers[heads] ?: 0L) + 1
             }
             return LlmLayerLayout(kvLayers, checkedMultiply(recurrentLayers, stateBytes))
         }
     }
+}
+
+/**
+ * Layers [start] until [end] of a [blockCount]-layer model run [passes] times. The passes share the weights, but
+ * llama.cpp appends a cache layer for every further one.
+ */
+private class LayerLoop(private val blockCount: Long, private val start: Long, private val end: Long, private val passes: Long) {
+    init {
+        if (passes < 1 || start !in 0 until end || end > blockCount) {
+            throw ModelFormatException("invalid layer loop: $passes passes over layers $start until $end of $blockCount")
+        }
+    }
+
+    /** Number of layers with a cache of their own. */
+    val cacheLayers: Long = checkedAdd(blockCount, checkedMultiply(passes - 1, end - start))
+
+    /** The layer of the file that cache layer [il] runs. */
+    fun physicalLayer(il: Long): Long = if (il < blockCount) il else start + (il - blockCount) % (end - start)
 }
 
 /** The `<arch>.*` hyper-parameters of [header] that describe its layer layout and recurrent state. */
@@ -216,14 +277,51 @@ private class LayoutKeys(private val header: GgufModelHeader) {
         return value
     }
 
-    /** `n_embd_r() + n_embd_s()` of llama.cpp for RWKV, LFM2 short-convolution and Mamba-style layers. */
+    /** The KV head count of layer [il]: its entry of a per-layer `attention.head_count_kv` array, else the model's. */
+    fun kvHeads(il: Long): Long =
+        (array("attention.head_count_kv")?.getOrNull(il.toInt()) as? GgufValue.Integer)?.value ?: header.headCountKv ?: 0L
+
+    /** How many leading layers of [layers] keep their own KV cache; the others share that of an earlier layer. */
+    fun ownKvLayers(layers: Long): Long = when {
+        layers <= 0 -> layers
+        architecture == GEMMA3N -> minOf(layers, GEMMA3N_KV_LAYERS)
+        architecture == GEMMA4 -> {
+            val shared = nonNegative("attention.shared_kv_layers")
+            if (shared > layers) throw ModelFormatException("$shared shared KV layers in a model of $layers layers")
+            layers - shared
+        }
+        else -> layers
+    }
+
+    /** The layer loop of a `nanbeige` or `inkling2_loop` model of [blockCount] layers, or `null` if it has none. */
+    fun layerLoop(blockCount: Long): LayerLoop? = when {
+        blockCount <= 0 -> null
+        architecture == NANBEIGE -> layerLoop(blockCount, start = 0, end = blockCount, passes = long("num_loops"))
+        architecture == INKLING2_LOOP -> layerLoop(blockCount, long("loop.start"), long("loop.end"), long("loop.count"))
+        else -> null
+    }
+
+    private fun layerLoop(blockCount: Long, start: Long?, end: Long?, passes: Long?): LayerLoop? =
+        if (start == null || end == null || passes == null) null else LayerLoop(blockCount, start, end, passes)
+
+    /**
+     * `n_embd_r() + n_embd_s()` of llama.cpp for RWKV, Inkling2 and LFM2 short-convolution, ZAYA1, MiniMax-01 and
+     * Mamba-style layers.
+     */
     fun recurrentStateElements(): Long {
         val embd = header.embeddingLength ?: 0L
         val wkvHeadSize = nonNegative("wkv.head_size")
         val shortConvCache = nonNegative("shortconv.l_cache")
         return when {
             wkvHeadSize > 0 -> checkedAdd(checkedMultiply(nonNegative("token_shift_count"), embd), checkedMultiply(embd, wkvHeadSize))
+            architecture == INKLING2 || architecture == INKLING2_LOOP ->
+                if (shortConvCache > 0) checkedMultiply(inkling2Channels(embd), shortConvCache - 1) else 0L
             shortConvCache > 0 -> checkedMultiply(embd, shortConvCache - 1)
+            architecture == ZAYA1 -> zaya1StateElements()
+            architecture == MINIMAX_01 -> {
+                val headSize = header.keyLength ?: 0L
+                checkedMultiply(checkedMultiply(headSize, headSize), header.headCount ?: 0L)
+            }
             else -> {
                 val convKernel = nonNegative("ssm.conv_kernel")
                 val inner = nonNegative("ssm.inner_size")
@@ -234,6 +332,37 @@ private class LayoutKeys(private val header: GgufModelHeader) {
             }
         }
     }
+
+    /**
+     * Channels of Inkling2's convolution state: keys, values (as wide as the keys), attention output and feed-forward
+     * output of the widest layer. The sliding-window layers have their own head size.
+     */
+    private fun inkling2Channels(embd: Long): Long {
+        val headSize = header.keyLength ?: 0L
+        val slidingHeadSize = long("attention.key_length_swa") ?: headSize
+        val sliding = array("attention.sliding_window_pattern")
+        val layers = (header.blockCount ?: 0L).coerceIn(0, MAX_PER_LAYER_BLOCKS)
+        val keyWidth = (0 until layers).maxOfOrNull { il ->
+            checkedMultiply(kvHeads(il), if (sliding?.getOrNull(il.toInt()).isSet()) slidingHeadSize else headSize)
+        } ?: 0L
+        return checkedMultiply(2, checkedAdd(keyWidth, embd))
+    }
+
+    /** ZAYA1's state: the history of two convolutions over all queries and keys, and one of the two value heads. */
+    private fun zaya1StateElements(): Long {
+        val headsKv = header.headCountKv ?: 0L
+        val queryKeyWidth = checkedMultiply(checkedAdd(header.headCount ?: 0L, headsKv), header.keyLength ?: 0L)
+        val history = (nonNegative("ssm.conv_kernel") - 1).coerceAtLeast(0)
+        val convolutions = checkedMultiply(checkedMultiply(2, history), queryKeyWidth)
+        return checkedAdd(convolutions, checkedMultiply(headsKv, header.valueLength ?: 0L) / 2)
+    }
+}
+
+/** Whether a per-layer flag of a GGUF array, stored as a bool or an integer, is set; an absent one is not. */
+private fun GgufValue?.isSet(): Boolean = when (this) {
+    is GgufValue.Bool -> value
+    is GgufValue.Integer -> value != 0L
+    else -> false
 }
 
 /**
@@ -243,40 +372,32 @@ private class LayoutKeys(private val header: GgufModelHeader) {
  */
 private class RecurrentPattern(
     private val flags: List<GgufValue>?,
-    private val headArray: List<GgufValue>?,
+    private val perLayerHeads: Boolean,
     private val interval: Long?,
     private val allRecurrent: Boolean,
 ) {
-    /** The per-layer KV head count of layer [il], or `null` when the model has a single one. */
-    fun kvHeads(il: Long): Long? = (headArray?.getOrNull(il.toInt()) as? GgufValue.Integer)?.value
-
     fun isRecurrent(il: Long, heads: Long): Boolean = when {
-        flags != null -> when (val flag = flags.getOrNull(il.toInt())) {
-            is GgufValue.Bool -> flag.value
-            is GgufValue.Integer -> flag.value != 0L
-            else -> false
-        }
+        flags != null -> flags.getOrNull(il.toInt()).isSet()
         interval != null -> (il + 1) % interval != 0L
-        headArray != null -> heads == 0L
+        perLayerHeads -> heads == 0L
         else -> allRecurrent
     }
 
     companion object {
-        /** Architectures whose llama.cpp loader defaults `full_attention_interval` to 4 when the key is absent. */
-        private val INTERVAL_4_ARCHITECTURES = setOf("qwen3next", "qwen35", "qwen35moe", "qwen4exp")
-        private const val DEFAULT_FULL_ATTENTION_INTERVAL = 4L
+        /** The `full_attention_interval` llama.cpp's loader assumes, per architecture, when the key is absent. */
+        private val DEFAULT_FULL_ATTENTION_INTERVALS =
+            mapOf("qwen3next" to 4L, "qwen35" to 4L, "qwen35moe" to 4L, "qwen4exp" to 4L, MINIMAX_01 to 8L)
 
         /** The pattern of the model [keys] describe, or `null` for a plain transformer (every layer attention). */
         fun of(keys: LayoutKeys, allRecurrent: Boolean): RecurrentPattern? {
             val flags = keys.array("attention.recurrent_layers")
-            val headArray = keys.array("attention.head_count_kv")
-            val interval = keys.long("full_attention_interval")
-                ?: DEFAULT_FULL_ATTENTION_INTERVAL.takeIf { keys.architecture in INTERVAL_4_ARCHITECTURES }
+            val perLayerHeads = keys.array("attention.head_count_kv") != null
+            val interval = keys.long("full_attention_interval") ?: DEFAULT_FULL_ATTENTION_INTERVALS[keys.architecture]
             if (interval != null && interval <= 0) {
                 throw ModelFormatException("${keys.key("full_attention_interval")} $interval is not positive")
             }
-            val layered = flags != null || headArray != null || interval != null || allRecurrent
-            return if (layered) RecurrentPattern(flags, headArray, interval, allRecurrent) else null
+            val layered = flags != null || perLayerHeads || interval != null || allRecurrent
+            return if (layered) RecurrentPattern(flags, perLayerHeads, interval, allRecurrent) else null
         }
     }
 }

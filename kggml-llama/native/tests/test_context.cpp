@@ -282,6 +282,35 @@ TEST_F(LlamaContextTest, PooledEmbeddingsNeedOneBatch) {
         << kggml_llama_last_error();
 }
 
+TEST_F(LlamaContextTest, PooledEmbeddingsNeedOneMicroBatch) {
+    const auto prompt = letter_prompt(12);
+    const auto embed = [&](int32_t pooling, uint32_t n_ubatch, std::vector<float> & out) {
+        kggml_llama_context_params p = small_context_params();
+        p.embeddings = 1;
+        p.pooling = pooling;
+        p.n_ubatch = n_ubatch;
+        auto ctx = make_context(model_.get(), p);
+        const kggml_status s = kggml_llama_decode(ctx.get(), prompt.data(), 12, 0, 0, 1);
+        if (s != KGGML_STATUS_OK) return s;
+        out.assign(kTinyEmbd, 0.0f);
+        int32_t n = 0;
+        return kggml_llama_get_embeddings(ctx.get(), 0, 1, out.data(), kTinyEmbd, &n);
+    };
+    std::vector<float> full;
+    std::vector<float> small;
+    for (const int32_t pooling : {KGGML_LLAMA_POOLING_MEAN, KGGML_LLAMA_POOLING_CLS}) {
+        // llama.cpp pools per micro-batch: a smaller one would give the vector of the last micro-batch only.
+        EXPECT_EQ(embed(pooling, 4, small), KGGML_STATUS_INVALID_ARGUMENT) << "pooling " << pooling;
+        EXPECT_NE(std::string(kggml_llama_last_error()).find("n_ubatch 4"), std::string::npos)
+            << kggml_llama_last_error();
+        EXPECT_EQ(embed(pooling, 12, small), KGGML_STATUS_OK) << kggml_llama_last_error();
+    }
+    // The last token's embedding does not depend on the micro-batches.
+    ASSERT_EQ(embed(KGGML_LLAMA_POOLING_LAST, 0, full), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(embed(KGGML_LLAMA_POOLING_LAST, 4, small), KGGML_STATUS_OK) << kggml_llama_last_error();
+    for (size_t i = 0; i < full.size(); ++i) EXPECT_NEAR(full[i], small[i], 1e-4f) << i;
+}
+
 TEST_F(LlamaContextTest, EmbeddingsArePooledAndNormalized) {
     kggml_llama_context_params p = small_context_params();
     p.embeddings = 1;
@@ -399,3 +428,56 @@ TEST_F(LlamaContextTest, WarmedUpContextDecodesLikeAColdOne) {
     }
 }
 #endif // KGGML_LLAMA_TEST_HOOKS
+
+TEST_F(LlamaContextTest, EncoderDecoderModelsAreRejectedInsteadOfAborting) {
+    // kggml never runs llama.cpp's encode pass, and a T5 decoder without an encoder output is a GGML_ASSERT.
+    kggml_llama_model * m = nullptr;
+    ASSERT_EQ(kggml_llama_model_load(tiny_t5_model_path().c_str(), nullptr, &m), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    const ModelPtr t5(m);
+    kggml_llama_model_info info{};
+    ASSERT_EQ(kggml_llama_model_get_info(t5.get(), &info), KGGML_STATUS_OK);
+    ASSERT_EQ(info.has_encoder, 1);
+    ASSERT_EQ(info.has_decoder, 1);
+    for (const int32_t embeddings : {0, 1}) {
+        auto p = small_context_params();
+        p.embeddings = embeddings;
+        kggml_llama_context * c = nullptr;
+        EXPECT_EQ(kggml_llama_context_create(t5.get(), &p, &c), KGGML_STATUS_INVALID_ARGUMENT);
+        const ContextPtr ctx(c);
+        EXPECT_EQ(ctx, nullptr);
+        EXPECT_NE(std::string(kggml_llama_last_error()).find("encoder-decoder"), std::string::npos)
+            << kggml_llama_last_error();
+    }
+}
+
+TEST_F(LlamaContextTest, NonCausalModelsDecodeABatchLargerThanTheRequestedMicroBatch) {
+    kggml_llama_model * m = nullptr;
+    ASSERT_EQ(kggml_llama_model_load(tiny_variant_model_path(TinyVariant::NON_CAUSAL).c_str(), nullptr, &m),
+              KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    const ModelPtr model(m);
+    const auto tokens = letter_prompt(100);
+    const auto n = static_cast<int32_t>(tokens.size());
+    std::vector<std::vector<float>> logits;
+    std::vector<std::vector<float>> scores;
+    for (const uint32_t n_ubatch : {0u, 16u}) { // 0 = n_batch: the reference
+        auto p = small_context_params();
+        p.n_batch = 128;
+        p.n_ubatch = n_ubatch;
+        auto ctx = make_context(model.get(), p);
+        ASSERT_TRUE(ctx);
+        ASSERT_EQ(kggml_llama_decode(ctx.get(), tokens.data(), n, 0, 0, 1), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        logits.push_back(last_logits(ctx.get()));
+        std::vector<float> logprobs(tokens.size());
+        ASSERT_EQ(kggml_llama_score(ctx.get(), tokens.data(), n, 0, 1, 0, nullptr, 0, logprobs.data(), nullptr, nullptr,
+                                    nullptr),
+                  KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        logprobs.pop_back(); // the last row has no next token: NaN
+        scores.push_back(logprobs);
+    }
+    EXPECT_EQ(logits[0], logits[1]);
+    EXPECT_EQ(scores[0], scores[1]);
+}

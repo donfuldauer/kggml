@@ -105,6 +105,16 @@ class JvmFastConformerTest {
     }
 
     @Test
+    fun aRecordingLongerThanOneMoonshineDecodeTranscribes() = nativeTest {
+        val engine = TranscribeEngine(model(streaming = false), cpu)
+        try {
+            assertEquals(82_000L, engine.transcribe(noise(82.0)).audioDurationMs)
+        } finally {
+            engine.closeAndAwait()
+        }
+    }
+
+    @Test
     fun aStreamingModelStreamsAtEveryChunkSize() = nativeTest {
         val path = model(streaming = true)
         val audio = noise(2.0, seed = 7)

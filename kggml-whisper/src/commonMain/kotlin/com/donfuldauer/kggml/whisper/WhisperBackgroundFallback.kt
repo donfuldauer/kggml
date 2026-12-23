@@ -36,7 +36,7 @@ public class WhisperBackgroundFallback(
 ) : AutoCloseable {
     private val transitions = Channel<Boolean>(Channel.CONFLATED)
 
-    /** Foreground configuration to restore while the CPU fallback is installed; written only by the worker coroutine. */
+    /** Foreground configuration to restore while the CPU fallback is installed; written only by its transitions. */
     private val foregroundConfig = AtomicReference<BackendConfig?>(null)
 
     private val worker = scope.launch {
@@ -51,7 +51,7 @@ public class WhisperBackgroundFallback(
 
     /** Call when the app enters the background (e.g. `UIApplicationDidEnterBackgroundNotification`). */
     public fun onEnterBackground() {
-        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveTranscription()
+        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveModelCall()
         transitions.trySend(true)
     }
 
@@ -72,16 +72,21 @@ public class WhisperBackgroundFallback(
             if (background) {
                 enterBackground()
             } else {
+                if (foregroundConfig.load() == null && engine.isModelLoaded) return
+                // Decided after the calls already queued: a reload among them may be loading its model right now.
                 // No model at all (a reload and its rollback both failed): the foreground configuration is reloaded
                 // too, so the engine recovers once memory is available again (#387).
-                val restore = foregroundConfig.load() ?: engine.backendConfig.takeUnless { engine.isModelLoaded } ?: return
                 // Cleared only once restored: after a failed restore reinitialize put the CPU fallback back, so the
                 // fallback stays active and the next foreground transition tries again (#387).
-                engine.reinitialize(restore)
+                engine.reinitializeWith {
+                    foregroundConfig.load() ?: engine.backendConfig.takeUnless { engine.isModelLoaded }
+                }
                 foregroundConfig.store(null)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (failure: IllegalStateException) {
+            if (!engine.isClosed) onError(failure) // else closed while the transition was queued: nothing to report
         } catch (failure: Throwable) {
             onError(failure)
         }
@@ -90,15 +95,20 @@ public class WhisperBackgroundFallback(
     /** Moves the engine to the CPU fallback and records the foreground configuration to restore. */
     private suspend fun enterBackground() {
         val saved = foregroundConfig.load()
-        // Already on the CPU, or on the fallback this controller installed. With no model loaded at all (a reload
-        // and its rollback both failed) the CPU reload is retried, even with a foreground configuration saved (#387).
-        if (engine.runsLoadedCpuModel || (saved != null && engine.isModelLoaded)) return
-        val current = saved ?: engine.backendConfig
-        // Recorded first: a close() cancelling this call may still let the reload finish on the engine thread (it
-        // then runs on the CPU fallback this controller installed, #387).
-        foregroundConfig.store(current)
         try {
-            engine.reinitialize(cpuFallbackOf(current))
+            // Decided on the engine thread, after the calls already queued: a reload among them may change the
+            // configuration to save, or whether the engine runs on the GPU at all.
+            engine.reinitializeWith {
+                // Already on the CPU, or on the fallback this controller installed. With no model loaded at all (a
+                // reload and its rollback both failed) the CPU reload is retried, even with a foreground configuration
+                // saved (#387).
+                if (engine.runsLoadedCpuModel || (saved != null && engine.isModelLoaded)) return@reinitializeWith null
+                val current = saved ?: engine.backendConfig
+                // Recorded first: a close() cancelling this call may still let the reload finish on the engine thread
+                // (it then runs on the CPU fallback this controller installed, #387).
+                foregroundConfig.store(current)
+                cpuFallbackOf(current)
+            }
         } catch (failure: Throwable) {
             // A failed reinitialize restored the foreground configuration (or left no model, which the next transition
             // retries); a cancelled one may still finish on the engine thread unless the GPU model is still loaded.

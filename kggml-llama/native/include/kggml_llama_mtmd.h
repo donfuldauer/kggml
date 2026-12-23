@@ -224,10 +224,18 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama
 
 /**
  * Second half of kggml_llama_mtmd_eval(): encodes the images and audio windows of `chunks` and evaluates every chunk
- * into `seq_id` of `context` from position `n_past`. KGGML_STATUS_BUFFER_TOO_SMALL (nothing evaluated) when the
- * chunks do not fit the context window; KGGML_STATUS_CANCELLED after kggml_llama_request_abort() (checked inside every
- * text decode and between chunks: one image or one audio window is encoded without interruption, so a long clip stops
- * at the next window boundary). `chunks` stays valid and can be evaluated again.
+ * into `seq_id` of `context` from position `n_past`. KGGML_STATUS_BUFFER_TOO_SMALL when the chunks do not fit the
+ * context window (nothing evaluated) or the KV cache has no free cells left for one of them;
+ * KGGML_STATUS_INVALID_ARGUMENT when `n_past` does not continue the positions `seq_id` holds; KGGML_STATUS_CANCELLED
+ * after kggml_llama_request_abort() (checked inside every text decode and between chunks: one image or one audio window
+ * is encoded without interruption, so a long clip stops at the next window boundary). On a failure or cancellation
+ * `out_n_past` is the position after the last completely evaluated chunk, and what was stored of the next one is
+ * removed (recurrent models, whose memory cannot drop the end of a sequence, keep it). `chunks` stays valid and can be
+ * evaluated again.
+ *
+ * Projectors decoded with non-causal attention (Gemma 3, most Gemma 4 sizes, ...) need the tokens of an image, or its
+ * n_batch-sized slices, in one micro-batch: KGGML_STATUS_INVALID_ARGUMENT, with nothing evaluated, when the context's
+ * n_ubatch is below min(n_batch, tokens of the image).
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
                                                                const kggml_llama_mtmd_chunks * chunks, int32_t n_past,

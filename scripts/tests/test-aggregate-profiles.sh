@@ -207,5 +207,62 @@ else
   fail "the generated Kotlin table carries the entries"
 fi
 
+# 3. A damaged chunk set (a truncated logcat line: undecodable base64, UTF-8 or JSON) costs only that report. The run
+# with a damaged final report keeps its partial snapshot; a run with nothing but damaged chunks is named and skipped.
+python3 -I - "${WORK}" <<'PY'
+import base64, json, sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+
+
+def lines(emission: str, report: dict, cut: int = 0) -> list[str]:
+    data = base64.b64encode(json.dumps(report).encode()).decode()
+    chunks = [data[i : i + 80] for i in range(0, len(data), 80)]
+    if cut:
+        chunks[0] = chunks[0][:-cut]
+    return [f"I/kggml: KGGML_BENCH|{emission}|{i}|{len(chunks)}|{c}" for i, c in enumerate(chunks, 1)]
+
+
+def report(run_id: str, complete: bool, results: int) -> dict:
+    return {"schema": 1, "runId": run_id, "complete": complete, "device": {}, "results": [{}] * results}
+
+
+for cut in range(1, 9):
+    log = lines("good", report("good", True, 2))
+    log += lines("cut~1", report("cut", False, 1)) + lines("cut", report("cut", True, 2), cut)
+    log += lines("lost", report("lost", True, 2), cut)
+    (work / f"damaged-{cut}.log").write_text("\n".join(log) + "\n")
+(work / "damaged-lost.log").write_text("\n".join(lines("lost", report("lost", True, 2), 8)) + "\n")
+array = base64.b64encode(b"[]").decode()
+(work / "damaged-9.log").write_text((work / "damaged-8.log").read_text() + f"KGGML_BENCH|array|1|1|{array}\n")
+PY
+damaged_ok=true
+for cut in 1 2 3 4 5 6 7 8 9; do
+  python3 -I - "${REPO_ROOT}/scripts/bench" "${WORK}/damaged-${cut}.log" <<'PY' || damaged_ok=false
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from collect_results import extract_reports
+
+reports, incomplete = extract_reports([Path(sys.argv[2]).read_text()])
+assert {r: len(v["results"]) for r, v in reports.items()} == {"good": 2, "cut": 1}, reports
+assert [i for i in incomplete if i != "array"] == ["lost"], incomplete
+PY
+done
+if [[ "${damaged_ok}" == true ]]; then
+  ok "collect_results.py: a damaged report is skipped and named, every other report is kept"
+else
+  fail "collect_results.py: a damaged report is skipped and named, every other report is kept"
+fi
+if python3 "${AGGREGATE}" --json "${WORK}/d.json" --kotlin "${WORK}/d.kt" "${WORK}/keep.json" "${WORK}/damaged-lost.log" \
+  2>"${WORK}/d.err" >/dev/null && grep -q 'warning: report lost is incomplete' "${WORK}/d.err"; then
+  ok "aggregate_profiles.py: warns about a damaged report instead of dropping it silently"
+else
+  fail "aggregate_profiles.py: warns about a damaged report instead of dropping it silently"
+fi
+
 echo "test-aggregate-profiles: ${passed} passed, ${failed} failed"
 ((failed == 0))

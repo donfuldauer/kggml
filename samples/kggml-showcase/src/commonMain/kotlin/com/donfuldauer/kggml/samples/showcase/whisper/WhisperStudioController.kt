@@ -232,7 +232,10 @@ class WhisperStudioController(
         }
     }
 
-    fun setFilePath(path: String) = mutableState.update { it.copy(filePath = path) }
+    /** Sets the audio file's path. The languages detected in another file are cleared. */
+    fun setFilePath(path: String) = mutableState.update {
+        it.copy(filePath = path, detectedLanguages = if (it.filePath == path) it.detectedLanguages else emptyList())
+    }
 
     /** Selects the compute backend; an already loaded idle model is reloaded on it right away. */
     fun selectBackend(backend: ComputeBackend) {
@@ -409,11 +412,10 @@ class WhisperStudioController(
                 mutableState.update { it.copy(status = "This model does not detect languages; it transcribes $names") }
                 return@launchWork
             }
+            val status = "Language detected in ${formatDecimal(elapsed.toDouble(DurationUnit.SECONDS), 2)} s"
             mutableState.update {
-                it.copy(
-                    detectedLanguages = languages.take(DETECTED_LANGUAGES),
-                    status = "Language detected in ${formatDecimal(elapsed.toDouble(DurationUnit.SECONDS), 2)} s",
-                )
+                // The path stays editable while detection runs: the languages of a file it no longer names are dropped.
+                if (it.filePath == path) it.copy(detectedLanguages = languages.take(DETECTED_LANGUAGES), status = status) else it
             }
         }
     }
@@ -635,6 +637,8 @@ class WhisperStudioController(
             committed = emptyList(),
             partial = null,
             transcriptLanguage = null,
+            // Detected in the file at filePath: they say nothing about live speech.
+            detectedLanguages = if (source == TranscriptSource.FILE) it.detectedLanguages else emptyList(),
             status = null,
             error = null,
             capturedMs = 0,

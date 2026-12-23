@@ -46,6 +46,25 @@ class WordAssemblerTest {
     }
 
     @Test
+    fun aWordAfterFullWidthPunctuationIsAWordOfItsOwn() {
+        assertEquals(listOf("好，", "GPU"), texts(listOf(tok("好"), tok("，"), tok("GPU"))))
+        assertEquals(listOf("た。", "OK"), texts(listOf(tok("た"), tok("。"), tok("OK"))))
+        assertEquals(listOf("GPU、", "CPU"), texts(listOf(tok("GPU"), tok("、"), tok("C"), tok("PU"))))
+        assertEquals(listOf("た！？", "OK"), texts(listOf(tok("た"), tok("！"), tok("？"), tok("OK"))))
+        assertEquals(listOf("好，", "3"), texts(listOf(tok("好"), tok("，"), tok("3"))))
+        // Not inside a number.
+        assertEquals(listOf("10：30"), texts(listOf(tok("10"), tok("："), tok("30"))))
+        assertEquals(listOf("１，０００"), texts(listOf(tok("１"), tok("，"), tok("０００"))))
+    }
+
+    @Test
+    fun aNumberEndsAtAFullStopOrAnEnumerationComma() {
+        assertEquals(listOf("100。", "2024", "年"), texts(listOf(tok("100"), tok("。"), tok("2024"), tok("年"))))
+        assertEquals(listOf("3、", "4"), texts(listOf(tok("3"), tok("、"), tok("4"))))
+        assertEquals(listOf("3！", "4？", "5"), texts(listOf(tok("3"), tok("！"), tok("4"), tok("？"), tok("5"))))
+    }
+
+    @Test
     fun asciiQuotesOpenAndCloseByOccurrence() {
         // Unspaced script: every quote is a word of its own; the 1st opens, the 2nd closes.
         assertEquals(listOf("你", "\"好\"", "呀"), texts(listOf(tok("你"), tok("\""), tok("好"), tok("\""), tok("呀"))))
@@ -176,6 +195,21 @@ class WordAssemblerTest {
         assertFalse(incomplete(0x80), "a stray continuation byte can never be completed")
         assertFalse(incomplete(0xFF))
         assertFalse(incomplete(0x61, 0x80, 0x80, 0x80, 0x80))
+    }
+
+    @Test
+    fun splitCharacterBytesCountsOnlyTailsTheNextBytesComplete() {
+        fun split(bytes: List<Int>, next: List<Int>) = Utf8.splitCharacterBytes(
+            ByteArray(bytes.size) { bytes[it].toByte() },
+            ByteArray(next.size) { next[it].toByte() },
+        )
+        assertEquals(2, split(listOf(0x20, 0xF0, 0x9F), listOf(0x98, 0x80, 0x61)))
+        assertEquals(1, split(listOf(0xC3), listOf(0xA9)))
+        assertEquals(0, split(listOf(0x20, 0xF0, 0x9F), listOf(0x98)), "still incomplete")
+        assertEquals(0, split(listOf(0xE5, 0xA5), listOf(0x61)), "not continued")
+        assertEquals(0, split(listOf(0x61), listOf(0xA9)), "nothing to complete")
+        assertEquals(0, split(emptyList(), listOf(0xA9)))
+        assertEquals(0, split(listOf(0xC3), emptyList()))
     }
 
     @Test

@@ -156,6 +156,19 @@ class WhisperEventsTest {
     }
 
     @Test
+    fun anUnexpectedFailureWhileReadingASegmentReachesTheCaller() = runTest {
+        val fake = FakeWhisperBridge()
+        val bridge = object : NativeWhisperBridge by fake {
+            override fun segment(handle: Long, index: Int): RawSegmentResult = throw UnsupportedOperationException("segment read")
+        }
+        val engine = openTestEngine(bridge)
+        val failure = assertFailsWith<UnsupportedOperationException> { engine.transcribe(twoSeconds) {} }
+        assertEquals("segment read", failure.message)
+        assertEquals(1, fake.callbacks.calls.items.size, "the decode stopped at the failed read")
+        engine.close()
+    }
+
+    @Test
     fun closingTheEngineBeforeCollectionReportsACancelledError() = runTest {
         val engine = openTestEngine(FakeWhisperBridge())
         val flow = engine.transcribeEvents(twoSeconds)

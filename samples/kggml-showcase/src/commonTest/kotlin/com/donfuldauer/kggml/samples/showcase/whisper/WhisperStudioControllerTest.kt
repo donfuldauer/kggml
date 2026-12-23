@@ -466,6 +466,33 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    fun detectedLanguagesAreShownOnlyForTheFileTheyWereDetectedIn() = runTest {
+        val wav = wavBytes(ShortArray(16_000))
+        val h = Harness(this, files = mapOf("/a.wav" to wav, "/b.wav" to wav))
+        h.controller.setFilePath("/a.wav")
+        h.controller.detectFileLanguage()
+        advanceUntilIdle()
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(3, h.state.detectedLanguages.size, "transcribing the same file keeps its languages")
+        h.controller.setFilePath("/b.wav")
+        assertTrue(h.state.detectedLanguages.isEmpty(), "another file")
+
+        h.controller.detectFileLanguage()
+        h.controller.setFilePath("/a.wav")
+        advanceUntilIdle()
+        assertTrue(h.state.detectedLanguages.isEmpty(), "the path changed during detection")
+
+        h.controller.detectFileLanguage()
+        advanceUntilIdle()
+        assertEquals(3, h.state.detectedLanguages.size)
+        h.controller.startLive()
+        assertTrue(h.state.detectedLanguages.isEmpty(), "live speech")
+        h.controller.cancel()
+        advanceUntilIdle()
+    }
+
+    @Test
     fun aModelThatDoesNotDetectLanguagesSaysSoInsteadOfRankingThem() = runTest {
         val h = Harness(
             this,

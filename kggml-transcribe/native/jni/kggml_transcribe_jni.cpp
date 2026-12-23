@@ -10,13 +10,15 @@
 //    mangled by JNI's modified UTF-8; transcripts and model strings come back as byte[] for the same reason.
 //  * Audio for inference (kggml_transcribe_run / _stream_feed) is copied into a native buffer with
 //    GetFloatArrayRegion first: a critical region (kggml::jni::PinnedArray) must never be held across inference (#218,
-//    scripts/ci/check-jni-critical.sh). PinnedArray is used only for the bounded PCM conversion (resampling, downmix).
+//    scripts/ci/check-jni-critical.sh). PCM to resample is copied slice by slice (kggml/jni_pcm_slices.hpp):
+//    a recording can take seconds to convert. PinnedArray is used only for the resampler's bounded tail.
 //  * Contexts and resamplers cross as opaque jlong handles; Kotlin serializes every call on one context except
 //    nativeRequestAbort / nativeAbortRequested, which are lock-free.
 //  * This library links kggml_transcribe (and through it the runtime's shared ggml and PCM converter) dynamically.
 
 #include <jni.h>
 
+#include "kggml/jni_pcm_slices.hpp"
 #include "kggml/jni_pinned_array.hpp"
 #include "kggml_pcm.h"
 #include "kggml_transcribe.h"
@@ -30,6 +32,7 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -99,6 +102,18 @@ kggml_pcm_resampler * resampler_from_handle(jlong handle) {
 
 jlong to_handle(const void * p) {
     return static_cast<jlong>(reinterpret_cast<intptr_t>(p));
+}
+
+/// Feeds `frames` interleaved frames of `in` to `resampler`, slice by slice (kggml/jni_pcm_slices.hpp).
+kggml_status resample(JNIEnv * env, kggml_pcm_resampler * resampler, jfloatArray in, jint frames, jint channels,
+                      jfloatArray out, size_t & produced) {
+    return kggml::jni::resample_in_slices<jfloat>(
+        env, in, frames, channels, out,
+        [&](size_t n, size_t * bound) { return kggml_pcm_resampler_max_output(resampler, n, bound); },
+        [&](const void * src, size_t n, float * dst, size_t capacity, size_t * written) {
+            return kggml_pcm_resampler_process(resampler, src, n, dst, capacity, written);
+        },
+        produced);
 }
 
 bool has_length(JNIEnv * env, jarray array, jsize n) {
@@ -468,7 +483,7 @@ JNIEXPORT jlong JNICALL KGGML_JNI(nativePcmResampledLength)(JNIEnv *, jclass, jl
 }
 
 /// One-shot conversion of `frames` interleaved F32 frames (`channels`, `sample_rate`) of `in` into `out` (16 kHz mono).
-/// `out_frames[0]` = frames written (or the required size on BUFFER_TOO_SMALL). Bounded work: the arrays are pinned.
+/// `out_frames[0]` = frames written (or the required size on BUFFER_TOO_SMALL). The arrays are copied in slices.
 JNIEXPORT jint JNICALL KGGML_JNI(nativePcmConvert)(JNIEnv * env, jclass, jfloatArray in, jint frames, jint channels,
                                                    jint sample_rate, jfloatArray out, jintArray out_frames) {
     return jni_guard([&]() -> jint {
@@ -478,16 +493,26 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativePcmConvert)(JNIEnv * env, jclass, jfloatA
         if (static_cast<int64_t>(env->GetArrayLength(in)) < static_cast<int64_t>(frames) * channels) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
-        const jsize capacity = env->GetArrayLength(out);
         size_t produced = 0;
-        kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
-        {
-            PinnedArray src(env, in, JNI_ABORT);
-            PinnedArray dst(env, out, 0);
-            if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-            status = kggml_pcm_convert(src.get(), KGGML_PCM_F32, static_cast<size_t>(frames), channels, sample_rate,
-                                       KGGML_TRANSCRIBE_SAMPLE_RATE, KGGML_RESAMPLE_SINC,
-                                       static_cast<float *>(dst.get()), static_cast<size_t>(capacity), &produced);
+        kggml_pcm_resampler * created = nullptr;
+        kggml_status status = kggml_pcm_resampler_create(sample_rate, KGGML_TRANSCRIBE_SAMPLE_RATE, channels,
+                                                         KGGML_PCM_F32, KGGML_RESAMPLE_SINC, &created);
+        const std::unique_ptr<kggml_pcm_resampler, decltype(&kggml_pcm_resampler_free)> resampler(
+            created, &kggml_pcm_resampler_free);
+        if (status == KGGML_STATUS_OK) {
+            // Rejects an `out` smaller than the whole output, tail included (for a new resampler that is the bound).
+            status = resample(env, resampler.get(), in, frames, channels, out, produced);
+        }
+        if (status == KGGML_STATUS_OK) {
+            size_t tail = 0;
+            status = kggml::jni::flush_resampler(
+                env, out, produced,
+                [&](size_t n, size_t * bound) { return kggml_pcm_resampler_max_output(resampler.get(), n, bound); },
+                [&](float * dst, size_t capacity, size_t * written) {
+                    return kggml_pcm_resampler_flush(resampler.get(), dst, capacity, written);
+                },
+                tail);
+            produced += tail;
         }
         store_frames(env, out_frames, produced);
         return static_cast<jint>(status);
@@ -538,17 +563,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResamplerProcess)(JNIEnv * env, jclass, j
         if (static_cast<int64_t>(env->GetArrayLength(in)) < static_cast<int64_t>(frames) * channels) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
-        const jsize capacity = env->GetArrayLength(out);
         size_t produced = 0;
-        kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
-        {
-            PinnedArray src(env, in, JNI_ABORT);
-            PinnedArray dst(env, out, 0);
-            if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-            status =
-                kggml_pcm_resampler_process(resampler_from_handle(handle), src.get(), static_cast<size_t>(frames),
-                                            static_cast<float *>(dst.get()), static_cast<size_t>(capacity), &produced);
-        }
+        const kggml_status status = resample(env, resampler_from_handle(handle), in, frames, channels, out, produced);
         store_frames(env, out_frames, produced);
         return static_cast<jint>(status);
     });

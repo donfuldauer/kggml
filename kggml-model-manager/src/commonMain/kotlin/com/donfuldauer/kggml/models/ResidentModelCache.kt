@@ -27,6 +27,8 @@ public interface ModelLease<out T : AutoCloseable> : AutoCloseable {
  *   [MemoryPressureLevel.MODERATE] closes idle models until at most half the budget is resident,
  *   [MemoryPressureLevel.CRITICAL] closes every idle model.
  * - Leased (in-use) models are never closed by eviction.
+ * - One model instance registered under several keys is one resident model: it counts once towards the budget (with its
+ *   largest estimate), a lease under any of its keys keeps it from being closed, and eviction drops all its keys at once.
  *
  * Resources are closed outside the internal lock, on the thread that triggered the eviction. Thread-safe.
  *
@@ -35,10 +37,8 @@ public interface ModelLease<out T : AutoCloseable> : AutoCloseable {
 public class ResidentModelCache(
     public val budgetBytes: Long = Long.MAX_VALUE,
 ) : AutoCloseable {
-    private class Entry(val key: String, val resource: AutoCloseable, val sizeBytes: Long, var tick: Long, var leases: Int)
-
     private val lock = PlatformLock()
-    private val entries = LinkedHashMap<String, Entry>()
+    private val entries = LinkedHashMap<String, ResidentEntry>()
     private var tick = 0L
     private var closed = false
 
@@ -52,14 +52,20 @@ public class ResidentModelCache(
     /** Sum of the estimated sizes of resident models, saturating at [Long.MAX_VALUE]. */
     public val residentBytes: Long get() = lock.withLock { residentBytesLocked() }
 
-    /** Sum of the resident estimates, saturating at [Long.MAX_VALUE] instead of overflowing. */
-    private fun residentBytesLocked(): Long = entries.values.fold(0L) { sum, e ->
-        if (sum > Long.MAX_VALUE - e.sizeBytes) Long.MAX_VALUE else sum + e.sizeBytes
+    /**
+     * Sum of the resident estimates, saturating at [Long.MAX_VALUE] instead of overflowing. A model under several keys
+     * counts once, with its largest estimate.
+     */
+    private fun residentBytesLocked(): Long {
+        val models = distinctInstances(entries.values.map { it.resource })
+        val sizes = models.map { model -> entries.holding(model).maxOf { it.sizeBytes } }
+        return sizes.fold(0L) { sum, size -> if (sum > Long.MAX_VALUE - size) Long.MAX_VALUE else sum + size }
     }
 
     /**
-     * Adds [resource] under [key] and returns a lease on it. A previous idle model under [key] is closed; if the
-     * previous one is leased, [put] fails. Then idle models are evicted until the budget holds.
+     * Adds [resource] under [key] and returns a lease on it. A previous idle model under [key] is closed (unless
+     * it is also resident under another key); if the previous one is leased, [put] fails. Then idle models are evicted
+     * until the budget holds.
      *
      * If closing a displaced or evicted model throws, [resource] stays resident but unleased (evictable like any idle
      * model) and the failure is rethrown, after every other displaced model was closed.
@@ -81,11 +87,11 @@ public class ResidentModelCache(
             entries[key]?.let { old ->
                 check(old.leases == 0) { "model '$key' is in use" }
                 entries.remove(key)
-                if (old.resource !== resource) toClose += old.resource
+                if (old.resource !== resource && entries.holding(old.resource).isEmpty()) toClose += old.resource
             }
-            val entry = Entry(key, resource, estimatedBytes, ++tick, leases = 1)
+            val entry = ResidentEntry(key, resource, estimatedBytes, ++tick, leases = 1)
             entries[key] = entry
-            toClose += evictLocked(budgetBytes)
+            toClose += distinctInstances(evictLocked(budgetBytes).map { it.resource })
             Lease(entry, resource)
         }
         return lease to toClose
@@ -114,16 +120,23 @@ public class ResidentModelCache(
 
     /**
      * Leases the model under [key], loading it with [loader] if it is not resident. If another caller loaded the same
-     * key concurrently, the extra copy is closed and the resident one is returned. If [put] fails (the cache is closed,
-     * or another caller registered a model under [key] that is in use), the loaded model is closed before the failure
-     * is rethrown, unless it became resident.
+     * key concurrently, the extra copy is closed (unless [loader] returned a resident instance itself) and the
+     * resident one is returned. If [put] fails (the cache is closed, or another caller registered a model under [key]
+     * that is in use), the loaded model is closed before the failure is rethrown, unless it is resident.
      */
     public suspend fun <T : AutoCloseable> getOrPut(key: String, estimatedBytes: Long, loader: suspend () -> T): ModelLease<T> {
         acquire<T>(key)?.let { return it }
         val loaded = loader()
         val existing = acquire<T>(key)
         if (existing != null) {
-            loaded.close()
+            try {
+                // A loader that shares its result between callers returns a resident instance: it is no extra copy.
+                if (loaded !== existing.resource) closeUnlessResident(loaded)
+            } catch (t: Throwable) {
+                // The caller never receives the lease: release it, or the resident model could never be evicted.
+                existing.close()
+                throw t
+            }
             return existing
         }
         // Closed here only while nothing else owns it: once inserted, the cache owns (and eventually closes) it, even
@@ -131,10 +144,15 @@ public class ResidentModelCache(
         val (lease, toClose) = try {
             insert(key, estimatedBytes, loaded)
         } catch (t: Throwable) {
-            runCatching { loaded.close() }.onFailure { t.addSuppressed(it) }
+            runCatching { closeUnlessResident(loaded) }.onFailure { t.addSuppressed(it) }
             throw t
         }
         return closeDisplaced(lease, toClose)
+    }
+
+    /** Closes [loaded], which the cache did not take over, unless it already holds that instance under some key. */
+    private fun closeUnlessResident(loaded: AutoCloseable) {
+        if (lock.withLock { entries.holding(loaded).isEmpty() }) loaded.close()
     }
 
     /**
@@ -145,7 +163,7 @@ public class ResidentModelCache(
      */
     @IgnorableReturnValue
     public fun evict(level: MemoryPressureLevel): List<String> {
-        val evicted = ArrayList<Entry>()
+        val evicted = ArrayList<ResidentEntry>()
         lock.withLock {
             val target = when (level) {
                 MemoryPressureLevel.NORMAL -> budgetBytes
@@ -153,20 +171,25 @@ public class ResidentModelCache(
                     if (budgetBytes == Long.MAX_VALUE) residentBytesLocked() / 2 else budgetBytes / 2
                 MemoryPressureLevel.CRITICAL -> 0L
             }
-            evicted += evictEntriesLocked(target)
+            evicted += evictLocked(target)
         }
-        closeAll(evicted.map { it.resource })
+        closeAll(distinctInstances(evicted.map { it.resource }))
         return evicted.map { it.key }
     }
 
-    /** Closes the idle model under [key]. Returns `false` if it is absent or leased. */
+    /**
+     * Removes [key] and closes its idle model, unless the same instance is also resident under another key. Returns
+     * `false` if [key] is absent or its model is leased (under any key).
+     */
     public fun remove(key: String): Boolean {
-        val entry = lock.withLock {
-            val e = entries[key] ?: return@withLock null
-            if (e.leases > 0) return@withLock null
+        val toClose = lock.withLock {
+            val resource = entries[key]?.resource ?: return@withLock null
+            val holders = entries.holding(resource)
+            if (holders.any { it.leases > 0 }) return@withLock null
             entries.remove(key)
+            if (holders.size == 1) listOf(resource) else emptyList()
         } ?: return false
-        entry.resource.close()
+        closeAll(toClose)
         return true
     }
 
@@ -179,26 +202,30 @@ public class ResidentModelCache(
         val all = lock.withLock {
             if (closed) return@withLock null
             closed = true
-            entries.values.map { it.resource }.also { entries.clear() }
+            distinctInstances(entries.values.map { it.resource }).also { entries.clear() }
         } ?: return
         closeAll(all)
     }
 
-    private fun evictLocked(target: Long): List<AutoCloseable> = evictEntriesLocked(target).map { it.resource }
-
-    private fun evictEntriesLocked(target: Long): List<Entry> {
-        val out = ArrayList<Entry>()
+    /**
+     * Removes idle models, least recently used first, until at most [target] bytes are resident, and returns their
+     * entries. A model under several keys goes as a whole, is as recent as its latest use under any of them, and stays
+     * while one of them is leased.
+     */
+    private fun evictLocked(target: Long): List<ResidentEntry> {
+        val out = ArrayList<ResidentEntry>()
         for (e in entries.values.sortedBy { it.tick }) {
             // Recomputed (saturating) after each eviction: subtracting from a saturated sum would undercount.
             if (residentBytesLocked() <= target) break
-            if (e.leases > 0) continue
-            entries.remove(e.key)
-            out += e
+            val holders = entries.holding(e.resource)
+            if (holders.any { it.leases > 0 || it.tick > e.tick }) continue
+            holders.forEach { entries.remove(it.key) }
+            out += holders
         }
         return out
     }
 
-    private inner class Lease<T : AutoCloseable>(private val entry: Entry, override val resource: T) : ModelLease<T> {
+    private inner class Lease<T : AutoCloseable>(private val entry: ResidentEntry, override val resource: T) : ModelLease<T> {
         private var released = false
         override val key: String get() = entry.key
 
@@ -214,6 +241,17 @@ public class ResidentModelCache(
         }
     }
 }
+
+/** One key of a [ResidentModelCache] and the model it holds. */
+private class ResidentEntry(val key: String, val resource: AutoCloseable, val sizeBytes: Long, var tick: Long, var leases: Int)
+
+/** Every entry holding [resource] (the same instance): one model may be registered under several keys. */
+private fun Map<String, ResidentEntry>.holding(resource: AutoCloseable): List<ResidentEntry> =
+    values.filter { it.resource === resource }
+
+/** [resources] without repeated instances, compared by identity: a resource may define its own `equals`. */
+private fun distinctInstances(resources: List<AutoCloseable>): List<AutoCloseable> =
+    resources.filterIndexed { i, resource -> resources.indexOfFirst { it === resource } == i }
 
 /** Closes every resource, even after one failed; rethrows the first failure with the later ones suppressed. */
 private fun closeAll(resources: List<AutoCloseable>) {

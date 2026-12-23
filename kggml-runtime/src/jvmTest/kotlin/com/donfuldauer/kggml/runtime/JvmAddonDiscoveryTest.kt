@@ -50,6 +50,32 @@ class JvmAddonDiscoveryTest {
     }
 
     @Test
+    fun aRuntimeFromTheLibraryPathIsAskedForItsLinkedBackends() {
+        // java.library.path gives no file list: without asking, a linked Vulkan got the add-on registered on top of it.
+        val linked = FakeRuntimeBridge()
+        val modules = loader.linkedBackendModules(linked)
+        assertEquals(listOf("ggml-vulkan"), modules)
+        assertEquals(emptyList(), loader.addonModules(modules.map(System::mapLibraryName)))
+        assertEquals(0, linked.refs, "the runtime is released again")
+
+        val cpuOnly = FakeRuntimeBridge(
+            backends = linked.backends.map { if (it.kind == BackendKind.VULKAN) it.copy(compiled = false) else it },
+        )
+        assertEquals(emptyList(), loader.linkedBackendModules(cpuOnly))
+        assertEquals(0, cpuOnly.refs)
+    }
+
+    @Test
+    fun aRuntimeThatCannotBeAskedCountsAsHavingNoLinkedBackends() {
+        val noInit = FakeRuntimeBridge().apply { failInitWith = RuntimeStatus.NATIVE_FAILURE }
+        assertEquals(emptyList(), loader.linkedBackendModules(noInit))
+        assertEquals(0, noInit.shutdownCalls, "no reference was taken")
+        val noBackends = FakeRuntimeBridge().apply { failBackendsWith = RuntimeStatus.NATIVE_FAILURE }
+        assertEquals(emptyList(), loader.linkedBackendModules(noBackends))
+        assertEquals(0, noBackends.refs)
+    }
+
+    @Test
     fun anExplicitDirectoryIsTheOnlyPlaceLookedAt() {
         val resources = mutableListOf<String>()
         val open = { path: String ->

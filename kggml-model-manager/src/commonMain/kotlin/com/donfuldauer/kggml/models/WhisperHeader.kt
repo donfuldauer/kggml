@@ -174,6 +174,10 @@ public class WhisperModelHeader internal constructor(
     }
 }
 
+private const val GGML_FTYPE_Q1_0 = 27
+private const val GGML_FTYPE_Q2_0 = 28
+private const val GGML_FTYPE_F8_E4M3 = 29
+
 /** `ggml_ftype` names from the pinned `ggml.h`, or `null` for unknown values. */
 internal fun ggmlFileTypeName(id: Int): String? = when (id) {
     0 -> "F32"
@@ -201,5 +205,8 @@ internal fun ggmlFileTypeName(id: Int): String? = when (id) {
     24 -> "BF16"
     25 -> "MXFP4"
     26 -> "NVFP4"
+    GGML_FTYPE_Q1_0 -> "Q1_0"
+    GGML_FTYPE_Q2_0 -> "Q2_0"
+    GGML_FTYPE_F8_E4M3 -> "F8_E4M3"
     else -> null
 }

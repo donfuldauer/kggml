@@ -9,7 +9,8 @@
 #                           (https://central.sonatype.com/publishing/deployments), which is the last manual gate.
 #   AUTOMATIC:              Central publishes as soon as validation passes. Publishing to Central is permanent.
 # Exit status: 0 validated (USER_MANAGED) or publishing/published (AUTOMATIC), 1 Central rejected the bundle or
-# the request failed, 2 Central had not finished after the deadline (30 min).
+# the request failed (check the deployments page before running it again: Central may hold the bundle although its
+# answer was lost), 2 Central had not finished after the deadline (30 min).
 set -euo pipefail
 
 bundle="${1:?usage: upload-central-bundle.sh <bundle.zip> <deployment-name> [USER_MANAGED|AUTOMATIC]}"
@@ -32,16 +33,36 @@ esac
 token="$(printf '%s:%s' "${MAVEN_CENTRAL_USERNAME}" "${MAVEN_CENTRAL_PASSWORD}" | base64 | tr -d '\n')"
 # The header goes through a file so the token never appears in a process listing.
 header_file="$(mktemp)"
-trap 'rm -f "${header_file}"' EXIT
+# Each response body goes to a file: curl truncates it before a retry, while captured stdout would join the bodies of
+# the failed attempts to the final one.
+response_file="$(mktemp)"
+trap 'rm -f "${header_file}" "${response_file}"' EXIT
 printf 'Authorization: Bearer %s\n' "${token}" >"${header_file}"
 
 echo "==> Uploading ${bundle} as '${name}' (${publishing_type})"
-deployment_id="$(curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors \
-  -H @"${header_file}" \
-  --form-string "name=${name}" \
-  --form "bundle=@${bundle};type=application/zip" \
-  "${api}/upload?publishingType=${publishing_type}")"
-deployment_id="$(tr -d '[:space:]"' <<<"${deployment_id}")"
+# Not idempotent: every upload Central receives becomes a deployment, also when its answer is lost (a timeout, a 5xx
+# from a gateway). So it is repeated only when no connection was made (curl exit 5-7: proxy or host not resolved,
+# connection failed), never after the bundle may have been sent.
+attempt=1
+while :; do
+  rc=0
+  curl --fail-with-body --silent --show-error --output "${response_file}" \
+    -H @"${header_file}" \
+    --form-string "name=${name}" \
+    --form "bundle=@${bundle};type=application/zip" \
+    "${api}/upload?publishingType=${publishing_type}" || rc=$?
+  ((rc == 0)) && break
+  if ((rc >= 5 && rc <= 7 && attempt < 4)); then
+    sleep $((2 ** (attempt - 1)))
+    attempt=$((attempt + 1))
+    continue
+  fi
+  echo "FAIL: the upload failed (curl exit ${rc}): $(head -c 2000 "${response_file}")" >&2
+  echo "Central may have received the bundle anyway: look for a deployment named '${name}' at" >&2
+  echo "https://central.sonatype.com/publishing/deployments before uploading it again." >&2
+  exit 1
+done
+deployment_id="$(tr -d '[:space:]"' <"${response_file}")"
 [[ "${deployment_id}" =~ ^[A-Za-z0-9-]+$ ]] || {
   echo "FAIL: unexpected upload response: ${deployment_id}" >&2
   exit 1
@@ -51,8 +72,12 @@ echo "Deployment id: ${deployment_id}"
 
 deadline=$(($(date +%s) + 30 * 60))
 while :; do
-  status_json="$(curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors -X POST \
-    -H @"${header_file}" "${api}/status?id=${deployment_id}")"
+  curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --output "${response_file}" -X POST \
+    -H @"${header_file}" "${api}/status?id=${deployment_id}" || {
+      echo "FAIL: cannot read the status of deployment ${deployment_id}: $(head -c 2000 "${response_file}")" >&2
+      exit 1
+    }
+  status_json="$(cat "${response_file}")"
   state="$(python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("deploymentState",""))' <<<"${status_json}")"
   echo "$(date -u +%H:%M:%S) deployment ${deployment_id}: ${state}"
   case "${state}" in

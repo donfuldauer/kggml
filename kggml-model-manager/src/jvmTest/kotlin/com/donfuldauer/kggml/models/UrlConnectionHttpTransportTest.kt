@@ -426,4 +426,12 @@ class UrlConnectionHttpTransportTest {
     fun defaultTransportIsUrlConnection() {
         assertTrue(defaultHttpTransport() is UrlConnectionHttpTransport)
     }
+
+    @Test
+    fun anInvalidHeaderValueIsNotRepeatedInTheError() = runBlocking {
+        val e = assertFailsWith<DownloadProtocolException> {
+            transport.get("http://127.0.0.1:9/m", mapOf("Authorization" to "Bearer hf_secret\n")) { 0 }
+        }
+        assertEquals("invalid request header 'Authorization': illegal characters in its name or value", e.message)
+    }
 }

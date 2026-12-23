@@ -35,7 +35,7 @@ HEADLINE = {
 
 
 def extract_reports(texts: list[str]) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Returns the complete reports by run id, and the run ids whose chunks are incomplete.
+    """Returns the complete reports by run id, and the run ids whose chunks are incomplete or damaged.
 
     A text that is itself a report (a `<runId>.json` file the harness wrote, e.g. copied off an iPhone) counts too.
     """
@@ -62,7 +62,13 @@ def extract_reports(texts: list[str]) -> tuple[dict[str, dict[str, Any]], list[s
             incomplete.append(emission_id)
             continue
         payload = "".join(parts[i] for i in range(1, count + 1))
-        report = json.loads(base64.b64decode(payload).decode("utf-8"))
+        try:
+            report = json.loads(base64.b64decode(payload).decode("utf-8"))
+        except ValueError:  # a damaged line: binascii.Error, UnicodeDecodeError or JSONDecodeError
+            report = None
+        if not isinstance(report, dict):
+            incomplete.append(emission_id)
+            continue
         # Partial reports ("<runId>~<n>", "complete": false) are emitted after every model; keep the most complete
         # report of each run, so a run cut short still contributes the models it finished.
         run_id = report.get("runId", emission_id.split("~")[0])
@@ -221,7 +227,7 @@ def main(argv: list[str]) -> int:
     files = [p for root in args.logs for p in ([root] if root.is_file() else sorted(root.rglob("*"))) if p.is_file()]
     reports, incomplete = extract_reports([read_text(p) for p in files])
     for run_id in incomplete:
-        print(f"warning: report {run_id} is incomplete (missing chunks)", file=sys.stderr)
+        print(f"warning: report {run_id} is incomplete (missing or damaged chunks)", file=sys.stderr)
     if not reports:
         print("no complete KGGML_BENCH report found", file=sys.stderr)
         return 1

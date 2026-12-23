@@ -150,12 +150,6 @@ internal class CheckedInput(
 ) {
     /** Duration of the input (before the >= 1000 ms zero-padding floor). */
     val audioDurationMs: Long get() = frames.toLong() * MS_PER_SECOND / sampleRate
-
-    /** Converts [samples] natively to 16 kHz mono float into [out]. */
-    fun convert(bridge: NativeWhisperBridge, out: FloatArray): RawIntResult = when (samples) {
-        is PcmSamples.F32 -> bridge.convertF32(samples.samples, frames, channels, sampleRate, out)
-        is PcmSamples.S16 -> bridge.convertS16(samples.samples, frames, channels, sampleRate, out)
-    }
 }
 
 /** Receives the segments and progress of a [WhisperEngine.transcribeEvents] call, on the engine thread (#409). */
@@ -169,21 +163,24 @@ internal interface TranscriptionSink {
 
 /**
  * The [WhisperTranscriptionListener] of one `kggml_whisper_transcribe_with_callbacks()` call: reads every announced
- * segment with [read] (inside the callback, while it is readable) into [segments] and passes it on to [sink].
+ * segment with [read] (inside the callback, while it is readable) into [segments] and passes it on to [sink]. A last
+ * segment that [endsIncomplete] waits for the next one, which may complete its last character (or for the caller, once
+ * the decode is over).
  */
 internal class SegmentAnnouncer(
     private val sink: TranscriptionSink,
+    private val endsIncomplete: (index: Int) -> Boolean,
     private val read: (index: Int) -> WhisperSegment,
 ) : WhisperTranscriptionListener {
     /** Segments read so far, in index order. */
     val segments: MutableList<WhisperSegment> = ArrayList()
 
     /** The failure that made a callback stop the decode, rethrown by the caller after the native call. */
-    var failure: InferenceException? = null
+    var failure: Throwable? = null
         private set
 
     override fun onNewSegments(firstIndex: Int, count: Int): Int = report {
-        for (index in segments.size until firstIndex + count) {
+        for (index in segments.size until readableSegments(firstIndex + count, endsIncomplete)) {
             val segment = read(index)
             segments += segment
             sink.onSegment(segment)
@@ -192,13 +189,11 @@ internal class SegmentAnnouncer(
 
     override fun onProgress(percent: Int): Int = report { sink.onProgress(percent) }
 
-    /** Runs [block]; a typed failure stops the decode (never unwinds through native frames) and is kept in [failure]. */
-    private inline fun report(block: () -> Unit): Int = try {
-        block()
-        WhisperStatus.OK
-    } catch (e: InferenceException) {
-        failure = e
-        WhisperStatus.NATIVE_FAILURE
+    /** Runs [block]; a failure stops the decode (never unwinds through native frames) and is kept in [failure]. */
+    private fun report(block: () -> Unit): Int {
+        // Any Throwable, not only the typed ones: the platform bridges would drop it.
+        failure = runCatching(block).exceptionOrNull() ?: return WhisperStatus.OK
+        return WhisperStatus.NATIVE_FAILURE
     }
 }
 

@@ -67,9 +67,12 @@ internal class ChatTemplateCache {
     /** The parser session of the last rendering with [ChatRenderRequest.parse], until [takeSession] takes it. */
     private var pendingSession: Long = 0L
 
+    /** llama.cpp's builtin format names, read once: the list `kggml_llama_chat_template_init` compares a source with. */
+    private var builtinNames: Set<String>? = null
+
     /**
-     * Validates the messages of [request] and renders them for [model] ([modelHasTemplate]: whether its GGUF has a
-     * `tokenizer.chat_template`). Media markers are counted (or prepended) per message.
+     * Validates the messages of [request] and renders them for [model] ([modelTemplate]: its GGUF's
+     * `tokenizer.chat_template`, `null` if it has none). Media markers are counted (or prepended) per message.
      *
      * libmtmd gives the media to the markers of the rendered text in order, but a template may render messages in
      * another order than they were given. So each item's marker is rendered as a unique placeholder ([MediaPlaceholders])
@@ -79,10 +82,11 @@ internal class ChatTemplateCache {
      * @throws InvalidInputException for invalid messages, template failures, a template that drops or repeats an
      *   media item's marker, and tool calling (#408) without a parsed rendering or with invalid tools.
      */
-    fun render(bridge: NativeLlamaBridge, model: Long, modelHasTemplate: Boolean, request: ChatRenderRequest): RenderedChat {
+    fun render(bridge: NativeLlamaBridge, model: Long, modelTemplate: String?, request: ChatRenderRequest): RenderedChat {
         val messages = request.messages
         chatRuleViolation(messages, request.requireUserLast)?.let { throw InvalidInputException(it) }
-        val toolsJson = ChatTools.json(messages, request.chatOptions, request.parse)
+        val builtin = isBuiltin(bridge, request.chatOptions.template, modelTemplate)
+        val toolsJson = ChatTools.json(messages, request.chatOptions, request.parse, builtin)
         val marker = bridge.mtmdDefaultMarker()
         val options = request.chatOptions
         val contents = messages.mapIndexed { index, message -> contentWithMarkers(message, index, marker) }
@@ -102,19 +106,35 @@ internal class ChatTemplateCache {
             },
             variablesJson = options.templateVariablesJson?.encodeToByteArray(),
         )
-        val parsed = if (request.parse && options.template !is ChatTemplate.Builtin) {
-            renderWithAgent(bridge, model, modelHasTemplate, options.template, raw.toAgentRequest(toolsJson))
+        val parsed = if (request.parse && !builtin) {
+            renderWithAgent(bridge, model, modelTemplate != null, options.template, raw.toAgentRequest(toolsJson))
         } else {
             null
         }
         val text = parsed?.text ?: run {
             discardSession(bridge) // a builtin format is not parsed: no session
-            val template = handle(bridge, model, modelHasTemplate, options.template)
+            val template = handle(bridge, model, modelTemplate != null, options.template)
             val result = bridge.chatTemplateApply(template, raw)
             bridge.check(result.status, "kggml_llama_chat_template_apply")
             result.bytes.decodeToString()
         }
         return (placeholders?.restore(text, media, marker) ?: RenderedChat(text, media)).withConstraints(parsed?.constraints)
+    }
+
+    /**
+     * Whether [template] is one of llama.cpp's builtin formats, which are rendered by the engine and never parsed: a
+     * [ChatTemplate.Builtin], or a template text ([ChatTemplate.Jinja], or [modelTemplate] for [ChatTemplate.Model])
+     * that is exactly a builtin name, which the agent add-on would take for a Jinja source. The text [CHATML] is not:
+     * llama.cpp's chat layer knows that one name and has a Jinja template for it, so the add-on renders and parses it.
+     */
+    private fun isBuiltin(bridge: NativeLlamaBridge, template: ChatTemplate, modelTemplate: String?): Boolean {
+        val source = when (template) {
+            is ChatTemplate.Builtin -> return true // an unknown name is rejected by the engine's renderer
+            is ChatTemplate.Jinja -> template.source
+            ChatTemplate.Model -> modelTemplate
+        }
+        return source != null && source != CHATML &&
+            source in (builtinNames ?: bridge.chatBuiltinTemplates().toSet().also { builtinNames = it })
     }
 
     /**
@@ -228,6 +248,9 @@ internal class ChatTemplateCache {
     }
 
     private companion object {
+        /** The only builtin name that `common_chat_templates_init` (common/chat.cpp) accepts as a template text. */
+        const val CHATML = "chatml"
+
         const val NO_TEMPLATE = "the model has no chat template (tokenizer.chat_template); pass " +
             "ChatOptions(template = ChatTemplate.Builtin(\"chatml\")) or ChatTemplate.Jinja(...) with the model's format"
     }
