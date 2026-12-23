@@ -498,6 +498,37 @@ TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {
     EXPECT_EQ(kggml_llama_decode(ctx.get(), &next, 1, n_past, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
 }
 
+TEST(LlamaMtmd, PositionsThatDoNotContinueTheSequenceAreInvalidArguments) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    kggml_llama_mtmd_chunks * raw = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), "abc", nullptr, 0, 1, 1, &raw), KGGML_STATUS_OK);
+    ChunksPtr chunks(raw);
+    auto ctx = make_context(model.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    const auto stored = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), stored.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    // A gap after the 4 stored positions and an overlap with them, as kggml_llama_decode() reports them.
+    for (const int32_t at : {10, 2}) {
+        SCOPED_TRACE(at);
+        EXPECT_EQ(kggml_llama_decode(ctx.get(), stored.data(), 4, at, 0, 1), KGGML_STATUS_INVALID_ARGUMENT);
+        int32_t n_past = -1;
+        EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), at, 0, 1, &n_past),
+                  KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("position"), std::string::npos)
+            << kggml_llama_mtmd_last_error();
+        EXPECT_EQ(n_past, at);
+        int32_t pos_max = -2;
+        ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);
+        EXPECT_EQ(pos_max, 3) << "what the sequence held stays";
+    }
+    int32_t n_past = -1;
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 4, 0, 1, &n_past), KGGML_STATUS_OK)
+        << kggml_llama_mtmd_last_error();
+}
+
 TEST(LlamaMtmd, AFullCacheIsBufferTooSmallAndDropsThePartialChunk) {
     auto model = load_tiny_model();
     ASSERT_TRUE(model);

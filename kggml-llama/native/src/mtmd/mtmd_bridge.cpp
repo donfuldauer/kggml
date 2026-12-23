@@ -690,6 +690,12 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                                                                 " (context full: remove tokens or increase n_ctx)")
                                                                    .c_str());
                 }
+                if (result.decoding && result.code == -1) { // llama_process(): batch refused, as kggml_llama_decode()
+                    return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                                ("llama_process rejected chunk " + std::to_string(i) + " at position " +
+                                 std::to_string(pos) + " (invalid positions / sequence, see llama.cpp log)")
+                                    .c_str());
+                }
                 return fail(KGGML_STATUS_NATIVE_FAILURE,
                             (std::string(result.decoding ? "decoding" : "encoding") + " chunk " + std::to_string(i) +
                              " failed (" + std::to_string(result.code) + ")")
