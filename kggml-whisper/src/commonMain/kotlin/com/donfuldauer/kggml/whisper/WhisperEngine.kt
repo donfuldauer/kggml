@@ -382,16 +382,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
     ): LanguageDetection {
         val frames = checkDetectable(samples.size, sampleRate, channels)
-        return executor.execute {
-            if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runDetection(samples, samples.size)
-            } else {
-                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                    bridge.convertF32(samples, frames, channels, sampleRate, out)
-                }
-                runDetection(pcm, count)
-            }
-        }
+        return executor.execute { runDetection { PcmSamples.F32(samples).toWhisperPcm(it, frames, sampleRate, channels) } }
     }
 
     /**
@@ -408,12 +399,7 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
     ): LanguageDetection {
         val frames = checkDetectable(samples.size, sampleRate, channels)
-        return executor.execute {
-            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                bridge.convertS16(samples, frames, channels, sampleRate, out)
-            }
-            runDetection(pcm, count)
-        }
+        return executor.execute { runDetection { PcmSamples.S16(samples).toWhisperPcm(it, frames, sampleRate, channels) } }
     }
 
     /**
@@ -444,13 +430,8 @@ public class WhisperEngine internal constructor(
     ): List<SpeechRegion> {
         val frames = checkSpeechDetectable(samples.size, sampleRate, channels)
         return executor.execute {
-            if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runSpeechDetection(samples, samples.size, frames, sampleRate, options)
-            } else {
-                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                    bridge.convertF32(samples, frames, channels, sampleRate, out)
-                }
-                runSpeechDetection(pcm, count, frames, sampleRate, options)
+            runSpeechDetection(frames, sampleRate, options) {
+                PcmSamples.F32(samples).toWhisperPcm(it, frames, sampleRate, channels)
             }
         }
     }
@@ -471,10 +452,9 @@ public class WhisperEngine internal constructor(
     ): List<SpeechRegion> {
         val frames = checkSpeechDetectable(samples.size, sampleRate, channels)
         return executor.execute {
-            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
-                bridge.convertS16(samples, frames, channels, sampleRate, out)
+            runSpeechDetection(frames, sampleRate, options) {
+                PcmSamples.S16(samples).toWhisperPcm(it, frames, sampleRate, channels)
             }
-            runSpeechDetection(pcm, count, frames, sampleRate, options)
         }
     }
 
@@ -784,29 +764,28 @@ public class WhisperEngine internal constructor(
     }
 
     /**
-     * Transcribes `pcm[0 until count]` (16 kHz mono) of input lasting [audioDurationMs]. With a [sink] (#409) every
-     * segment is read as whisper.cpp finalizes it and passed to it with the decode's progress, on this thread.
+     * Transcribes [input] (converted to 16 kHz mono first). With a [sink] (#409) every segment is read as whisper.cpp
+     * finalizes it and passed to it with the decode's progress, on this thread.
      */
-    private suspend fun runTranscription(
-        pcm: FloatArray,
-        count: Int,
-        input: CheckedInput,
-        sink: TranscriptionSink?,
-        started: TimeMark,
-    ): TranscriptionResult {
+    private suspend fun runTranscription(input: CheckedInput, sink: TranscriptionSink?, started: TimeMark): TranscriptionResult {
         val audioDurationMs = input.audioDurationMs
         val options = input.options
         val current = loadedHandle()
         val bridge = bridges.get()
         val config = state.load().config
 
-        val params = options.toRaw(config, count, modelAudioContext.load(), vadHandle = if (options.vad != null) vadHandle else 0L)
         val read = { index: Int -> readSegment(bridge, current, index, audioDurationMs, options.timestamps) }
         val announcer = sink?.let { SegmentAnnouncer(it, read) }
-        val status = if (announcer == null) {
-            abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
-        } else {
-            abortable(bridge, current) { bridge.transcribeWithCallbacks(current, pcm, count, params, announcer) }
+        // Armed from the conversion on: an abort during it stays latched, and the native call ends with it at once.
+        val status = abortable(bridge, current) {
+            val (pcm, count) = input.samples.toWhisperPcm(bridge, input.frames, input.sampleRate, input.channels)
+            val vad = if (options.vad != null) vadHandle else 0L
+            val params = options.toRaw(config, count, modelAudioContext.load(), vadHandle = vad)
+            if (announcer == null) {
+                bridge.transcribe(current, pcm, count, params)
+            } else {
+                bridge.transcribeWithCallbacks(current, pcm, count, params, announcer)
+            }
         }
         if (status != WhisperStatus.CANCELLED) announcer?.failure?.let { throw it }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe")
@@ -855,37 +834,37 @@ public class WhisperEngine internal constructor(
      * reporting to [sink] when given (#409).
      */
     internal suspend fun transcribeChecked(input: CheckedInput, sink: TranscriptionSink?): TranscriptionResult = executor.execute {
-        val started = timeSource.markNow()
-        val samples = input.samples
-        if (samples is PcmSamples.F32 && input.sampleRate == SAMPLE_RATE && input.channels == 1) {
-            runTranscription(samples.samples, samples.size, input, sink, started)
-        } else {
-            val (pcm, count) = convert(bridges.get(), input.frames, input.sampleRate) { bridge, out -> input.convert(bridge, out) }
-            runTranscription(pcm, count, input, sink, started)
-        }
+        runTranscription(input, sink, started = timeSource.markNow())
     }
 
+    /** [detectSpeech] on the 16 kHz mono samples (and their count) of [prepare], which an abort interrupts too. */
     private suspend fun runSpeechDetection(
-        pcm: FloatArray,
-        count: Int,
         inputFrames: Int,
         inputRate: Int,
         options: SileroVadOptions,
+        prepare: (NativeWhisperBridge) -> Pair<FloatArray, Int>,
     ): List<SpeechRegion> {
         val vad = vadHandle
         check(vad != 0L) { "WhisperEngine has no VAD model loaded" }
         val bridge = bridges.get()
-        val result = abortable(bridge, vad, VAD_ABORT) { bridge.vadDetectSpeech(vad, pcm, count, options.toRaw()) }
+        val result = abortable(bridge, vad, VAD_ABORT) {
+            val (pcm, count) = prepare(bridge)
+            bridge.vadDetectSpeech(vad, pcm, count, options.toRaw())
+        }
         throwOnFailure(bridge, result.status, "kggml_whisper_vad_detect_speech")
         return result.toSpeechRegions(inputFrames.toLong() * MS_PER_SECOND / inputRate)
     }
 
-    private suspend fun runDetection(pcm: FloatArray, count: Int): LanguageDetection {
+    /** [detectLanguage] on the 16 kHz mono samples (and their count) of [prepare], which an abort interrupts too. */
+    private suspend fun runDetection(prepare: (NativeWhisperBridge) -> Pair<FloatArray, Int>): LanguageDetection {
         val current = loadedHandle()
         val bridge = bridges.get()
         val threads = threadsOf(state.load().config)
         val capacity = languages.load().count
-        val result = abortable(bridge, current) { bridge.detectLanguage(current, pcm, count, threads, capacity) }
+        val result = abortable(bridge, current) {
+            val (pcm, count) = prepare(bridge)
+            bridge.detectLanguage(current, pcm, count, threads, capacity)
+        }
         throwOnFailure(bridge, result.status, "kggml_whisper_detect_language")
         return languageDetection(result.probabilities)
     }
@@ -908,9 +887,9 @@ public class WhisperEngine internal constructor(
         handle.also { check(it != 0L) { "WhisperEngine has no model loaded (a previous reinitialize failed)" } }
 
     /**
-     * Runs the blocking native [call] on [current] with the native abort wired to the calling coroutine's job:
-     * cancelling it (or [abortActiveTranscription] / [close]) makes whisper.cpp stop at its next abort poll. [current]
-     * is a context handle ([CONTEXT_ABORT], the default) or a VAD handle ([VAD_ABORT], #302).
+     * Runs the blocking native [call] (and the preparation of its input) on [current] with the native abort wired to the
+     * calling coroutine's job: cancelling it (or [abortActiveTranscription] / [close]) makes whisper.cpp stop at its next
+     * abort poll. [current] is a context handle ([CONTEXT_ABORT], the default) or a VAD handle ([VAD_ABORT], #302).
      */
     private suspend inline fun <T> abortable(
         bridge: NativeWhisperBridge,

@@ -38,18 +38,26 @@ internal fun checkedLanguage(
     return if (normalized == options.language) options else options.copy(language = normalized)
 }
 
-internal inline fun convert(
+/**
+ * [frames] frames of these samples at [sampleRate] Hz and [channels] channels as 16 kHz mono float, and their count: in
+ * place if they are that already, converted natively otherwise.
+ */
+internal fun PcmSamples.toWhisperPcm(
     bridge: NativeWhisperBridge,
     frames: Int,
     sampleRate: Int,
-    call: (NativeWhisperBridge, FloatArray) -> RawIntResult,
+    channels: Int,
 ): Pair<FloatArray, Int> {
+    if (this is PcmSamples.F32 && sampleRate == WhisperEngine.SAMPLE_RATE && channels == 1) return samples to frames
     val length = bridge.resampledLength(frames, sampleRate)
     if (length < 0 || length > Int.MAX_VALUE) {
         throw InvalidInputException("Cannot resample $frames frames at $sampleRate Hz to ${WhisperEngine.SAMPLE_RATE} Hz")
     }
     val out = FloatArray(length.toInt())
-    val result = call(bridge, out)
+    val result = when (this) {
+        is PcmSamples.F32 -> bridge.convertF32(samples, frames, channels, sampleRate, out)
+        is PcmSamples.S16 -> bridge.convertS16(samples, frames, channels, sampleRate, out)
+    }
     bridge.check(result.status, "kggml_whisper_pcm_to_whisper")
     return out to result.value.coerceIn(0, out.size)
 }

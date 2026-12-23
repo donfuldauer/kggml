@@ -150,12 +150,6 @@ internal class CheckedInput(
 ) {
     /** Duration of the input (before the >= 1000 ms zero-padding floor). */
     val audioDurationMs: Long get() = frames.toLong() * MS_PER_SECOND / sampleRate
-
-    /** Converts [samples] natively to 16 kHz mono float into [out]. */
-    fun convert(bridge: NativeWhisperBridge, out: FloatArray): RawIntResult = when (samples) {
-        is PcmSamples.F32 -> bridge.convertF32(samples.samples, frames, channels, sampleRate, out)
-        is PcmSamples.S16 -> bridge.convertS16(samples.samples, frames, channels, sampleRate, out)
-    }
 }
 
 /** Receives the segments and progress of a [WhisperEngine.transcribeEvents] call, on the engine thread (#409). */
