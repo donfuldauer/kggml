@@ -570,6 +570,22 @@ public class WhisperEngine internal constructor(
      */
     @IgnorableReturnValue
     public suspend fun reinitialize(backendConfig: BackendConfig): ComputeBackend = executor.execute {
+        reload(backendConfig)
+        activeBackend
+    }
+
+    /**
+     * [reinitialize] with the configuration [next] returns, or nothing if it returns `null`. [next] runs on the engine
+     * thread after every call already queued, so it sees the model those leave loaded, and no call runs in between.
+     */
+    internal suspend fun reinitializeWith(next: () -> BackendConfig?) {
+        executor.execute {
+            val config = next()
+            if (config != null) reload(config)
+        }
+    }
+
+    private fun reload(backendConfig: BackendConfig) {
         val requested = deviceProfile(checkDtw(backendConfig, options))
         val previous = state.load().config
         freeModel()
@@ -583,7 +599,6 @@ public class WhisperEngine internal constructor(
             }
             throw failure
         }
-        activeBackend
     }
 
     /**
@@ -604,17 +619,6 @@ public class WhisperEngine internal constructor(
         // The action read while the gate fires belongs to the armed call: it is only swapped while disarmed.
         val _ = abortGate.fire { handle ->
             if (abortAction.load() === CONTEXT_ABORT) CONTEXT_ABORT(bridges.get(), handle)
-        }
-    }
-
-    /** Suspends until every call queued on the engine thread before this one has finished; returns at once when closed. */
-    internal suspend fun awaitQueuedCalls() {
-        try {
-            executor.execute { }
-        } catch (e: CancellationException) {
-            throw e // a CancellationException is an IllegalStateException: never treat it as "closed"
-        } catch (e: IllegalStateException) {
-            if (!isClosed) throw e
         }
     }
 
