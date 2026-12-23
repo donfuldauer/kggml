@@ -87,6 +87,9 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
 
         /** Ignores Range: 200 announcing the full Content-Length, whose body ends after [bytes]. */
         data class IgnoreRangeShortBody(val bytes: Int) : Behavior
+
+        /** Ignores Range: 200 without a Content-Length, whose body ends after [bytes]. */
+        data class IgnoreRangeUnannounced(val bytes: Int) : Behavior
     }
 
     val requests = ArrayList<Map<String, String>>()
@@ -108,6 +111,7 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
         if (behavior is Behavior.IgnoreRangeShortBody) {
             return handle(response(200, content.copyOf(behavior.bytes), mapOf("content-length" to content.size.toString())))
         }
+        if (behavior is Behavior.IgnoreRangeUnannounced) return handle(response(200, content.copyOf(behavior.bytes), emptyMap()))
         val range = headers["Range"]?.let { Regex("""bytes=(\d+)-(\d+)""").matchEntire(it) }
         if (range == null) return handle(response(200, content, mapOf("content-length" to content.size.toString())))
         val first = range.groupValues[1].toLong()
