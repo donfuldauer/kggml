@@ -152,6 +152,29 @@ class JsonValidationTest {
         )
     }
 
+    /** Regression: a `type` array was ignored, so any value was reported as matching the schema. */
+    @Test
+    fun unionTypesAreChecked() {
+        val schema = """
+            {"type": "object", "properties": {
+              "age": {"type": ["integer", "null"]},
+              "tags": {"type": ["array", "null"], "items": {"type": "string"}},
+              "owner": {"type": ["null", "object"], "required": ["name"], "properties": {"name": {"type": "string"}}},
+              "id": {"type": ["string", "uuid"]}
+            }}
+        """.trimIndent()
+        assertIs<JsonValidation.Valid>(validateJson("""{"age": 3, "tags": ["a"], "owner": {"name": "Ada"}, "id": 5}""", schema))
+        assertIs<JsonValidation.Valid>(validateJson("""{"age": null, "tags": null, "owner": null}""", schema))
+        assertEquals(
+            listOf("$.age must be an integer or null", "$.tags[0] must be a string", "$.owner.name is required"),
+            assertIs<JsonValidation.SchemaViolation>(validateJson("""{"age": "abc", "tags": [1], "owner": {}}""", schema)).problems,
+        )
+        assertEquals(
+            listOf("$.tags must be an array or null", "$.owner must be null or an object"),
+            assertIs<JsonValidation.SchemaViolation>(validateJson("""{"tags": "a", "owner": 1}""", schema)).problems,
+        )
+    }
+
     @Test
     fun malformedSchemaKeywordsAreIgnored() {
         // "required" that is not a list, "properties" that is not an object and a property schema that is not an
