@@ -537,8 +537,7 @@ internal object JsonSchemaToGbnf {
             val min = intKeyword(schema, "minItems") ?: 0
             val max = intKeyword(schema, "maxItems")
             if (max != null && max < min) fail("maxItems ($max) < minItems ($min)")
-            schema["prefixItems"]?.let { p ->
-                val tuple = (p as? Json.Arr)?.items ?: fail("'prefixItems' must be an array")
+            tupleItems(schema)?.let { tuple ->
                 val length = min..(max ?: Int.MAX_VALUE)
                 // An empty tuple says nothing about the items that `items` or `minItems` ask for.
                 if (tuple.isNotEmpty() || !hasItemsAfterTuple(schema, 0, length)) return visitTuple(schema, tuple, length, hint, depth)
@@ -547,8 +546,8 @@ internal object JsonSchemaToGbnf {
             if (min == 0 && max != null && max >= MAX_REPETITION) {
                 fail("'maxItems' must be in 0..${MAX_REPETITION - 1} unless 'minItems' is at least 1, was $max")
             }
-            val item = arrayItem(schema, hint, depth)
             if (max == 0) return addRule(hint, """"[" space "]" space""")
+            val item = arrayItem(schema, hint, depth)
             val more = "( \",\" space $item )"
             val body = if (min == 0) {
                 "\"[\" space ( $item ${more}${repetition(0, max?.minus(1))} )? \"]\" space"
@@ -556,6 +555,12 @@ internal object JsonSchemaToGbnf {
                 "\"[\" space $item ${more}${repetition(min - 1, max?.minus(1))} \"]\" space"
             }
             return addRule(hint, body)
+        }
+
+        /** The items of `prefixItems`: none for `items: false` alone (only the empty array is valid); `null`: no tuple. */
+        private fun tupleItems(schema: Json.Obj): List<Json>? = when (val prefix = schema["prefixItems"]) {
+            null -> if (schema["items"] == Json.Bool(false)) emptyList() else null
+            else -> (prefix as? Json.Arr)?.items ?: fail("'prefixItems' must be an array")
         }
 
         private fun arrayItem(schema: Json.Obj, hint: String, depth: Int): String = when (val items = schema["items"]) {

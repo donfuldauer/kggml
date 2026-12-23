@@ -239,6 +239,21 @@ class JsonSchemaToGbnfEdgeCaseTest {
     }
 
     @Test
+    fun arraysThatAdmitNoItemAreTheEmptyArray() {
+        val empty = """"[" space "]" space"""
+        assertEquals(empty, rules("""{"type":"array","items":false}""")["root-1"])
+        assertEquals(empty, rules("""{"items":false}""")["root-1"])
+        assertEquals(empty, rules("""{"type":"array","items":false,"maxItems":3}""")["root-1"])
+        assertEquals(empty, rules("""{"type":"array","items":false,"maxItems":0}""")["root-1"])
+        // Without room for an item, what `items` says does not matter.
+        assertEquals(empty, rules("""{"type":"array","items":{"pattern":"a"},"maxItems":0}""")["root-1"])
+        assertRejected(
+            """{"type":"array","items":false,"minItems":1}""",
+            "minItems (1) is more than the 0 'prefixItems' that 'items: false' allows",
+        )
+    }
+
+    @Test
     fun mapObjectsWithoutExplicitType() {
         val g = rules("""{"additionalProperties":{"type":"integer"}}""")
         assertEquals("""string ":" space integer""", g["root-kv"])
