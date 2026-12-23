@@ -994,18 +994,21 @@ kggml_status check_loras_against_model(kggml_diffusion_context & context, const 
     }
     for (uint32_t i = 0; i < p.lora_count; ++i) {
         const std::string & key = keys[i];
-        if (context.checked_loras.count(key) != 0) {
+        // A pass at weight 0 leaves out the merge check, so it is remembered apart and only for weight 0.
+        const float weight = p.loras[i].weight;
+        const std::string checked = weight != 0.0f ? key : key + "\nweight 0";
+        if (context.checked_loras.count(key) != 0 || context.checked_loras.count(checked) != 0) {
             continue;
         }
         try {
-            kggml_sd_check_lora(context.sd, p.loras[i].path);
+            kggml_sd_check_lora(context.sd, p.loras[i].path, weight);
         } catch (const LoraMismatch & e) {
             return fail_with_sd_log(KGGML_STATUS_INVALID_ARGUMENT, e.what());
         } catch (const nlohmann::json::exception & e) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         ("LoRA '" + std::string(p.loras[i].path) + "' could not be parsed: " + e.what()).c_str());
         }
-        context.checked_loras.insert(key);
+        context.checked_loras.insert(checked);
     }
     for (uint32_t i = 0; i < p.lora_count; ++i) {
         context.lora_keys[p.loras[i].path] = keys[i];

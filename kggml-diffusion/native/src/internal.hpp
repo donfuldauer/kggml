@@ -65,7 +65,8 @@ struct kggml_diffusion_context {
     /// generations, which callers serialize per context.
     std::string failed_reason;
     /// Identities (path, size, modification time) of the LoRA files already checked against this context's model
-    /// (#411): each file is loaded for the check once, not on every generation. Only touched by generations.
+    /// (#411): each file is loaded for the check once, not on every generation. A file checked only at weight 0 has an
+    /// entry of its own, which does not count for other weights. Only touched by generations.
     std::unordered_set<std::string> checked_loras;
     /// The identity each LoRA path had when a generation last used it (#411): a file merged into the weights (MERGE
     /// mode) must still be the same file when a later generation takes it out again.

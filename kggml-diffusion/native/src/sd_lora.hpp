@@ -40,8 +40,9 @@ inline constexpr int kSdVersionUnknown = -1;
 } // namespace kggml::diffusion
 
 /// Loads the LoRA at `path` on the CPU (never on the context's GPU) and checks it against `sd_ctx`'s model (see
-/// kggml_sd_check_lora_tensors()). Throws kggml::diffusion::LoraMismatch when it does not fit.
-void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path);
+/// kggml_sd_check_lora_tensors()). Throws kggml::diffusion::LoraMismatch when it does not fit. At `weight` 0 nothing is
+/// merged, so whether the backend could merge it is not checked: that pass does not hold for other weights.
+void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path, float weight);
 
 /// The LoRAs stable-diffusion.cpp has merged into `sd_ctx`'s weights (path -> weight): its current state in MERGE
 /// mode (LORA_APPLY_IMMEDIATELY) without those at weight 0, always empty in RUNTIME mode. A generation whose LoRAs

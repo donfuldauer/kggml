@@ -290,6 +290,30 @@ TEST(DiffusionLoraMerge, WeightTypeTheBackendCannotWriteFailsTypedBeforeMerging)
     EXPECT_EQ(generate_merged(c, {}), KGGML_STATUS_OK) << kggml_diffusion_last_error();
 }
 
+TEST(DiffusionLoraMerge, WeightZeroIsAcceptedForAWeightTypeTheBackendCannotWrite) {
+    const std::string a = write_tiny_lora(TinyLora::Valid, 256);
+    const ContextPtr c = merge_model(GGML_TYPE_IQ3_XXS); // the CPU backend cannot quantize to it at run time
+    const std::vector<float> base = weight_of(c);
+    // Twice: the second generation finds the file already checked. Every graph compute fails, so nothing is merged.
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(generate_merged(c, {{a.c_str(), 0.0f}}, nullptr, true), KGGML_STATUS_OK)
+            << kggml_diffusion_last_error();
+    }
+    EXPECT_EQ(weight_of(c), base);
+
+    // Passing at weight 0 does not vouch for merging the file at another weight, nor for any other file.
+    EXPECT_EQ(generate_merged(c, {{a.c_str(), 1.0f}}), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_diffusion_last_error()).find("cannot be merged"), std::string::npos)
+        << kggml_diffusion_last_error();
+    EXPECT_EQ(weight_of(c), base);
+
+    const std::string junk = write_file("kggml-diffusion-junk-lora-", ".safetensors", std::string(256, '\x5A'));
+    const std::string wrong_shape = write_tiny_lora(TinyLora::WrongShape, 256);
+    for (const std::string & bad : {junk, wrong_shape}) {
+        EXPECT_EQ(generate_merged(c, {{bad.c_str(), 0.0f}}), KGGML_STATUS_INVALID_ARGUMENT) << bad;
+    }
+}
+
 TEST(DiffusionLoraMerge, LoraAtWeightZeroIsNotMergedSoItsFileMayDisappear) {
     const std::string never_merged = write_tiny_lora(TinyLora::Valid, 256);
     const ContextPtr c = merge_model();

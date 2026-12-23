@@ -141,13 +141,14 @@ void kggml_sd_check_lora_tensors(const std::map<std::string, ggml_tensor *> & mo
     }
 }
 
-void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path) {
+void kggml_sd_check_lora(sd_ctx_t * sd_ctx, const char * path, float weight) {
     if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
         throw std::invalid_argument("kggml_sd_check_lora: no model");
     }
     StableDiffusionGGML & sd = *sd_ctx->sd;
+    const bool merges = sd.apply_lora_immediately && weight != 0.0f; // weight 0 writes no weight back
     kggml_sd_check_lora_tensors(sd.tensors, static_cast<int>(sd.version), sd.n_threads, path,
-                                sd.apply_lora_immediately ? sd.backend_for(SDBackendModule::DIFFUSION) : nullptr);
+                                merges ? sd.backend_for(SDBackendModule::DIFFUSION) : nullptr);
 }
 
 bool kggml_sd_lora_merge_incomplete(const sd_ctx_t * sd_ctx) {
