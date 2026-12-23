@@ -11,6 +11,7 @@
 #endif
 
 #include "ggml-backend.h"
+#include "llama-grammar.h"
 #include "llama.h"
 
 #include <algorithm>
@@ -914,6 +915,15 @@ kggml_status accept_token(kggml_llama_sampler * sampler, kggml_llama_token token
     }
     llama_sampler_accept(sampler->chain, token);
     return KGGML_STATUS_OK;
+}
+
+/// Whether `grammar` parses and defines `root`. llama.cpp only checks that the grammar mentions its root: a symbol that
+/// only a later redefined rule referred to has no rule, and llama_grammar_init_impl() would read past the rule list.
+bool defines_root(const llama_vocab * vocab, const char * grammar, const char * root) {
+    llama_grammar_parser parser(vocab);
+    if (!parser.parse(grammar)) return false;
+    const auto symbol = parser.symbol_ids.find(root);
+    return symbol != parser.symbol_ids.end() && symbol->second < parser.rules.size();
 }
 
 /// Accepts the sampler's grammar prefill (#408) into its grammar: INVALID_ARGUMENT when the grammar does not admit it.
@@ -1828,7 +1838,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         sampler->n_top_logprobs = p.n_top_logprobs;
         if (has_grammar) {
             const char * root = p.grammar_root != nullptr && p.grammar_root[0] != '\0' ? p.grammar_root : "root";
-            if (p.grammar_lazy == 1) {
+            const bool root_defined = kggml::llama::defines_root(model->vocab, p.grammar, root);
+            if (root_defined && p.grammar_lazy == 1) {
                 // #408: llama.cpp compiles each trigger pattern with std::regex, which throws for an invalid one.
                 std::vector<const char *> patterns(p.grammar_trigger_patterns,
                                                    p.grammar_trigger_patterns + p.n_grammar_trigger_patterns);
@@ -1842,7 +1853,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
                     return fail(KGGML_STATUS_INVALID_ARGUMENT,
                                 (std::string("invalid grammar trigger pattern: ") + e.what()).c_str());
                 }
-            } else {
+            } else if (root_defined) {
                 sampler->grammar = llama_sampler_init_grammar(model->vocab, p.grammar, root);
             }
             if (sampler->grammar == nullptr) {

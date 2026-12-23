@@ -182,6 +182,18 @@ TEST_F(LlamaSamplerTest, InvalidGrammarsAreRejected) {
     ASSERT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_OK) << kggml_llama_last_error();
     kggml_llama_sampler_free(s);
     s = nullptr;
+    // Found by fuzz_llama_grammar: only the first definition of "x", replaced by the second, refers to the root symbol.
+    // It is known but has no rule, and llama.cpp read past its rule list.
+    p = greedy("x ::= start\nx ::= \"a\"");
+    p.grammar_root = "start";
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("undefined root symbol 'start'"), std::string::npos);
+    const char * trigger = "a";
+    p.grammar_lazy = 1;
+    p.grammar_trigger_patterns = &trigger;
+    p.n_grammar_trigger_patterns = 1;
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(s, nullptr);
     p = greedy();
     p.repeat_penalty = 0.0f;
     EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
