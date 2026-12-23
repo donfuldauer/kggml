@@ -32,13 +32,29 @@ inline bool is_digit(char c) noexcept {
     return c >= '0' && c <= '9';
 }
 
-/// Whether the three-byte UTF-8 character `code` is punctuation: General Punctuation (dashes, curly quotes, ellipsis),
-/// and the CJK and full-width marks.
+/// An inclusive range of code points.
+struct CodeRange {
+    unsigned first;
+    unsigned last;
+};
+
+/// Punctuation among the three-byte UTF-8 characters: General Punctuation (dashes, curly quotes, ellipsis), and the CJK
+/// and full-width marks.
+inline constexpr std::array<CodeRange, 8> kWidePunctuation = {{
+    {0x2000U, 0x206FU},
+    {0x3000U, 0x3003U},
+    {0x3008U, 0x3011U},
+    {0x3014U, 0x301FU},
+    {0xFF01U, 0xFF0FU},
+    {0xFF1AU, 0xFF20U},
+    {0xFF3BU, 0xFF40U},
+    {0xFF5BU, 0xFF65U},
+}};
+
+/// Whether the three-byte UTF-8 character `code` is punctuation.
 inline bool is_wide_punctuation(unsigned code) noexcept {
-    return (code >= 0x2000U && code <= 0x206FU) || (code >= 0x3000U && code <= 0x3003U) ||
-           (code >= 0x3008U && code <= 0x3011U) || (code >= 0x3014U && code <= 0x301FU) ||
-           (code >= 0xFF01U && code <= 0xFF0FU) || (code >= 0xFF1AU && code <= 0xFF20U) ||
-           (code >= 0xFF3BU && code <= 0xFF40U) || (code >= 0xFF5BU && code <= 0xFF65U);
+    return std::any_of(kWidePunctuation.begin(), kWidePunctuation.end(),
+                       [code](const CodeRange & range) { return code >= range.first && code <= range.last; });
 }
 
 /**
