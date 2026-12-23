@@ -37,7 +37,7 @@ struct kggml_llama_speculative {
     int32_t n_draft_max = 3;
     float p_min = 0.0f;
     std::vector<llama_token> target_history; // the target's sequence 0, as synced and extended by the steps
-    std::vector<llama_token> draft_history;  // what the draft's sequence 0 holds
+    std::vector<llama_token> draft_history;  // what the draft's sequence 0 holds while draft->drafted_by is this
     std::vector<llama_token> want;           // scratch: target history + pending
     std::vector<llama_token> batch;          // scratch: [pending, drafts...]
     bool drafting = true;                    // false after a draft failure, until the next sync
@@ -52,6 +52,7 @@ struct kggml_llama_speculative {
     kggml_llama_speculative & operator=(kggml_llama_speculative &&) = delete;
     ~kggml_llama_speculative() {
         if (draft == nullptr) return;
+        if (draft->drafted_by == this) draft->drafted_by = nullptr;
         // Another object may have linked the draft to its own target since: leave that link alone.
         const std::atomic<bool> * own = &target->abort;
         static_cast<void>(draft->linked_abort.compare_exchange_strong(own, nullptr, std::memory_order_release,
@@ -181,6 +182,12 @@ kggml_status draft_decode(kggml_llama_speculative * spec, const llama_token * to
 /// returned for the caller to turn drafting off.
 kggml_status catch_up(kggml_llama_speculative * spec, const std::vector<llama_token> & want, bool logits) {
     auto & have = spec->draft_history;
+    if (spec->draft->drafted_by != spec) {
+        // First use, or another object sharing the draft context used it since: sequence 0 is not this history.
+        have.clear();
+        truncate_seq0(spec->draft, 0);
+        spec->draft->drafted_by = spec;
+    }
     size_t keep = 0;
     const size_t common = std::min(have.size(), want.size());
     while (keep < common && have[keep] == want[keep]) ++keep;

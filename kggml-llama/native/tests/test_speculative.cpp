@@ -537,6 +537,50 @@ TEST_F(LlamaSpeculativeTest, FreeingOneObjectKeepsTheAbortLinkOfAnotherOnTheSame
     }
 }
 
+TEST_F(LlamaSpeculativeTest, ObjectsSharingADraftContextDraftFromTheirOwnHistory) {
+    kggml_llama_context * draft = draft_context(TinyVariant::BASE);
+    auto other_target = make_context(target_model_.get(), small_context_params());
+    ASSERT_NE(other_target, nullptr);
+    const auto prompt = letter_prompt(12);
+    auto other_prompt = prompt;
+    for (size_t i = 1; i < other_prompt.size(); ++i) { // the letters in reverse, after BOS
+        other_prompt[i] = kTinyLetterBase + 25 - (other_prompt[i] - kTinyLetterBase);
+    }
+    // The other object leaves a history of the same length, then a shorter one, in the shared draft context.
+    for (const int32_t n_other : {12, 6}) {
+        SCOPED_TRACE(n_other);
+        auto first = create(draft);
+        const auto params = spec_params();
+        kggml_llama_speculative * raw = nullptr;
+        ASSERT_EQ(kggml_llama_speculative_create(other_target.get(), draft, &params, &raw), KGGML_STATUS_OK);
+        const SpecPtr second(raw);
+        auto sampler = make_sampler(target_model_.get(), 0.0f);
+        ASSERT_EQ(kggml_llama_memory_clear(target_.get()), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_decode(target_.get(), prompt.data(), 12, 0, 0, 1), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_speculative_sync(first.get(), prompt.data(), 12), KGGML_STATUS_OK);
+        kggml_llama_token pending = -1;
+        ASSERT_EQ(kggml_llama_sampler_sample(sampler.get(), target_.get(), -1, &pending), KGGML_STATUS_OK);
+
+        ASSERT_EQ(kggml_llama_speculative_sync(second.get(), other_prompt.data(), n_other), KGGML_STATUS_OK);
+        EXPECT_EQ(pos_max(draft), n_other - 1) << "the draft holds the last synced history";
+
+        int32_t n_past = 12;
+        std::vector<kggml_llama_token> out(KGGML_LLAMA_SPECULATIVE_MAX_DRAFT + 1);
+        for (int i = 0; i < 3; ++i) {
+            int32_t count = 0;
+            int32_t drafted = 0;
+            ASSERT_EQ(kggml_llama_speculative_step(first.get(), sampler.get(), pending, n_past, 16, out.data(),
+                                                   static_cast<int32_t>(out.size()), &count, &drafted),
+                      KGGML_STATUS_OK)
+                << kggml_llama_last_error();
+            EXPECT_GT(drafted, 0) << "step " << i;
+            EXPECT_EQ(count, drafted + 1) << "a self-draft is always accepted, step " << i;
+            n_past += count;
+            pending = out[static_cast<size_t>(count - 1)];
+        }
+    }
+}
+
 TEST_F(LlamaSpeculativeTest, AFailingSampleAfterAcceptedDraftsKeepsThem) {
     // Plain greedy decoding of the grammar below delivers t0, t1 and then fails: its third token is banned.
     const auto prompt = letter_prompt(8);
