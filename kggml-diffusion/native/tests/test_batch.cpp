@@ -245,8 +245,7 @@ TEST(DiffusionBatch, TheRealGenerationReportsImageIndicesAndStopsBetweenDecodes)
     Recorder r;
     Image img;
     ASSERT_EQ(generate(c.get(), batch_params(2, 2, 64, 5), r, img), KGGML_STATUS_OK) << kggml_diffusion_last_error();
-    EXPECT_EQ(r.progress,
-              (std::vector<std::pair<int32_t, int32_t>>{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2}}));
+    EXPECT_EQ(r.progress, (std::vector<std::pair<int32_t, int32_t>>{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2}}));
 
     Recorder aborted;
     aborted.abort_after_first = c.get();
