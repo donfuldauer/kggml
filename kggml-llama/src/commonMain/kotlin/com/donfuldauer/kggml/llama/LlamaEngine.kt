@@ -853,7 +853,8 @@ public class LlamaEngine internal constructor(
     /**
      * Computes the embeddings of [texts], in their order, like [embed] of each text but several texts per
      * `llama_decode()` call, which raises the throughput when indexing many short ones (modestly on a CPU; the module
-     * README has a measurement). Consecutive texts share a batch while they hold at most [LlamaContextConfig.embeddingContextLength] tokens together and are at most
+     * README has a measurement). Consecutive texts share a batch while they hold at most
+     * [LlamaContextConfig.embeddingContextLength] tokens together and are at most
      * [LlamaContextConfig.embeddingMaxSequences]: raise the former to batch more or longer texts.
      *
      * The vectors equal those of single calls up to floating-point differences (a quantized model's kernels can vary

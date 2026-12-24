@@ -623,8 +623,8 @@ internal class BenchmarkRunner(
 
         /**
          * Speedup samples of the speculative workload (and, batched over single, of the embeddings workload): each rate
-         * [withDraft] over the rate [withoutDraft] of the same repetition index (the two run one after the other). Pairs with a non-positive rate are skipped;
-         * extra samples on either side are ignored.
+         * [withDraft] over the rate [withoutDraft] of the same repetition index (the two run one after the other). Pairs
+         * with a non-positive rate are skipped; extra samples on either side are ignored.
          */
         fun speedups(withoutDraft: List<Double>, withDraft: List<Double>): List<Double> = withoutDraft.zip(withDraft)
             .filter { (plain, speculative) -> plain > 0.0 && speculative > 0.0 }
