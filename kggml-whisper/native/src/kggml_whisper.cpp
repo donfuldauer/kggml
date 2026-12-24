@@ -618,6 +618,11 @@ int32_t resolve_threads(int32_t requested) {
     return n_threads;
 }
 
+/// Smallest non-zero fallback increment passed to whisper.cpp, i.e. at most about 100 fallback steps. It lists every
+/// temperature t, t + inc, ... <= 1 before decoding: an increment too small to change `t` as a float grows that list
+/// until memory runs out, before any abort callback is polled.
+constexpr float kMinTemperatureInc = 0.01f;
+
 /// Validates `params` (NULL = defaults) and fills `wparams` with everything except the callbacks and `language` with
 /// the call's language choice. wparams.language is a static string (whisper's table), set here for explicit languages
 /// and by the caller after a detection.
@@ -665,7 +670,9 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     wparams.temperature = p.temperature;
     // whisper.cpp tries temperatures t, t + inc, ... up to 1 when inc > 0: from above 1 that list is empty and
     // whisper_full never advances (#387). Above 1 there is nothing to fall back to: decode once at that temperature.
-    wparams.temperature_inc = p.temperature > 1.0f ? 0.0f : p.temperature_inc;
+    // A smaller increment than kMinTemperatureInc is raised to it; 0 (no fallback) stays 0.
+    const bool fallback = p.temperature <= 1.0f && p.temperature_inc > 0.0f;
+    wparams.temperature_inc = fallback ? std::max(p.temperature_inc, kMinTemperatureInc) : 0.0f;
     wparams.initial_prompt = p.initial_prompt;
     wparams.audio_ctx = p.audio_ctx; // fitted to the input by fit_audio_ctx() once the input length is known (#399)
     if (p.token_timestamps != 0 || p.max_len > 0) {

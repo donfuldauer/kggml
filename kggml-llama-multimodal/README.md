@@ -46,5 +46,5 @@ its own (`scripts/ci/audit-llama-linkage.sh`). On Apple targets its klib embeds 
 `libkggml_llama_mtmd.a`, whose llama.cpp and ggml references the Kotlin/Native link resolves against the `kggml-llama`
 and `kggml-runtime` klibs. On the JVM, its jar carries `kggml_llama_mtmd` and `kggml_llama_mtmd_jni` for the five
 desktop platforms. Lookup: `-Dkggml.llama_mtmd.native.path` (or `KGGML_LLAMA_MTMD_NATIVE_PATH`), then the engine's
-`kggml.llama.native.path` directory when it holds them (a host build tree has both), then `kggml.native.path`, then
-the jar, then `java.library.path`.
+`kggml.llama.native.path` (or `KGGML_LLAMA_NATIVE_PATH`) directory when it holds them (a host build tree has both),
+then `kggml.native.path`, then the jar, then `java.library.path`.

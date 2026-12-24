@@ -191,7 +191,7 @@ typedef struct kggml_llama_context kggml_llama_context;
 typedef struct kggml_llama_context_params {
     uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
     uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
-    uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch                                     */
+    uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch (non-causal models: n_batch) */
     uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1          */
     int32_t n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
     int32_t n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
@@ -218,6 +218,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * compute pipeline the driver cannot build returns KGGML_STATUS_BACKEND_UNAVAILABLE here (reason logged) instead of
  * failing the first decode. `params` may be NULL for defaults.
  *
+ * Encoder-decoder models (T5; kggml_llama_model_info has_encoder and has_decoder both 1) return
+ * KGGML_STATUS_INVALID_ARGUMENT: kggml never runs the encoder pass their decoder needs. A model with non-causal
+ * attention (GGUF `<arch>.attention.causal` = false) needs every batch in one micro-batch, so n_ubatch is raised to
+ * n_batch for it.
+ *
  * KV cache types (type_k / type_v) are validated before llama.cpp sees them; each case returns
  * KGGML_STATUS_INVALID_ARGUMENT with a message: a value other than the KGGML_LLAMA_KV_CACHE_* types, a quantized
  * type_v with flash_attn == 0 or on a model llama.cpp runs without flash attention (Grok), unequal types on an MLA
@@ -226,7 +231,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * variants, else n_embd / n_head). Models without attention heads skip the head-size check.
  *
  * n_outputs_max (#395) caps the output rows llama.cpp reserves per llama_decode() call (llama_context_params
- * .n_outputs_max; ignored by encoder-decoder models, which keep n_batch). kggml never asks for more rows than the cap
+ * .n_outputs_max; ignored by models with an encoder, which keep n_batch). kggml never asks for more rows than the cap
  * in one call: kggml_llama_decode() and multimodal evaluation output one row (the last token), the load-time warm-up
  * one per decode, and kggml_llama_score() splits its llama_decode() calls to at most n_outputs_max scored rows each
  * (llama.cpp would abort the process on a call over the cap). A value below n_seq_max, or below n_batch with
@@ -272,7 +277,8 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
  * kggml_llama_get_embeddings(). Returns KGGML_STATUS_CANCELLED if an abort was requested before or during the
  * call (the KV cache then holds a partial batch: remove it with kggml_llama_memory_seq_rm()),
  * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids (and, in a
- * pooled embeddings context, for more than n_batch tokens: the pooled embedding covers one batch), and
+ * pooled embeddings context, for more than n_batch tokens, or more than n_ubatch unless the pooling is LAST: the
+ * pooled embedding covers one micro-batch), and
  * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full). On any other
  * failure than CANCELLED the positions of this batch that the sequence did not hold before the call are removed
  * again, so no partial batch stays in the KV cache (except in memories without partial removal, such as recurrent
@@ -688,6 +694,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_sync(kggml_llama_speculativ
  * `pending` and the m accepted drafts; out_tokens[m] is the next `pending`. Each sample appends one log-probability
  * record to `sampler` (kggml_llama_sampler_get_logprobs(): record i belongs to out_tokens[i]).
  *
+ * When sampling fails after at least one accepted draft (e.g. the grammar admits no further token), the step succeeds
+ * with the samples taken so far, the last of them as the next `pending`; the next step then reports the failure.
+ *
  * KGGML_STATUS_CANCELLED (an abort of the target) and every other failure leave the target's sequence 0 at
  * [0, n_past); a draft failure is not an error, the step is then a plain one and drafting stays off until the next
  * kggml_llama_speculative_sync(). KGGML_STATUS_INVALID_ARGUMENT for n_past outside 0 .. the known history, n_max_out < 1,
@@ -794,8 +803,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_is_jinja(const kggml_llam
  * ends the prompt with the opening of an assistant turn; CONTINUE (2, #407) continues the final message, which must be
  * an assistant message without reasoning, the way llama.cpp's server continues one (continue_final_message): the
  * messages before it are rendered with the generation prompt and its content is appended, so the model goes on with
- * that text inside the open turn instead of answering it. CONTINUE is INVALID_ARGUMENT when the final message is not an
- * assistant message or has reasoning, and for a template that cannot continue: one whose rendering with the
+ * that text inside the open turn instead of answering it. A generation prompt that ends inside an opened reasoning block
+ * ("<think>") gets that block closed, empty, before a non-empty content. CONTINUE is INVALID_ARGUMENT when the
+ * final message is not an assistant message or has reasoning, and for a template that cannot continue: one whose rendering with the
  * generation prompt equals the rendering without it (it opens no assistant turn). `enable_thinking` -1 = leave the variable undefined (the template's default), 0 / 1 = false / true.
  * `variables_json` (may be NULL; `variables_json_len` bytes) is a JSON object whose keys become extra template
  * variables, like llama-server's chat_template_kwargs; `messages`, `bos_token`, `eos_token`, `add_generation_prompt`

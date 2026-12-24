@@ -213,6 +213,46 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_check_lora(const char * lo
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_lora(const char * lora_path, float multiplier, float * out,
                                                                  size_t n_floats);
 
+/* Values of the weight of kggml_diffusion_test_context_create_merge_model(). */
+#define KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS 2048
+
+/**
+ * Creates a CPU context in KGGML_DIFFUSION_LORA_APPLY_MERGE mode around a fake model run by stable-diffusion.cpp's real
+ * code: one weight "model.diffusion_model.kggml.test.linear.weight" (ne = [256, 8]) of ggml type `weight_type`, a fake
+ * diffusion model and the TAESD decoder with zero weights. Free with kggml_diffusion_context_free().
+ */
+KGGML_DIFFUSION_API kggml_status
+kggml_diffusion_test_context_create_merge_model(int32_t weight_type, kggml_diffusion_context ** out_context);
+
+/** Copies that weight, dequantized (KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS floats), to `out`. */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,
+                                                                         float * out, size_t n_floats);
+
+/**
+ * The LoRA part of kggml_diffusion_generate() on such a context: validates and checks `loras`, then applies them inside
+ * the generation machinery. `remove_file` (may be NULL) is deleted between the check and the merge; `fail_compute` != 0
+ * makes every graph compute of the merge fail.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_diffusion_context * context,
+                                                                          const kggml_diffusion_lora * loras,
+                                                                          uint32_t lora_count, const char * remove_file,
+                                                                          int32_t fail_compute);
+
+/**
+ * The seed the calling thread's last kggml_diffusion_generate() passed to stable-diffusion.cpp (set before the
+ * generation starts, so also for one that is then cancelled); -1 before the first.
+ */
+KGGML_DIFFUSION_API int64_t kggml_diffusion_test_last_seed(void);
+
+/**
+ * Runs stable-diffusion.cpp's sampler (KGGML_DIFFUSION_PHASE_DENOISING, 3 steps) or a tiled VAE decode
+ * (KGGML_DIFFUSION_PHASE_VAE_DECODE) of such a context inside the generation machinery; `abort_cb` as for
+ * kggml_diffusion_generate(). `*out_held_buffers` = how many compute buffers the models hold afterwards.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_run_model_phase(kggml_diffusion_context * context, int32_t phase,
+                                                                      kggml_diffusion_abort_callback abort_cb,
+                                                                      void * user_data, int32_t * out_held_buffers);
+
 #ifdef __cplusplus
 }
 #endif

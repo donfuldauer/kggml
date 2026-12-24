@@ -14,7 +14,10 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *   [MODEL_CONTEXT_LENGTH] (`0`) uses the model's training length, which can be very large (and memory hungry)
  *   for modern models.
  * @property batchSize maximum tokens per `llama_decode()` call during prompt processing; longer prompts are split.
- * @property microBatchSize physical micro-batch size, `0` = [batchSize].
+ * @property microBatchSize physical micro-batch size, `0` (default) = [batchSize]. Some vision models (Gemma 3, most
+ *   Gemma 4 sizes) decode an image with non-causal attention, which needs its tokens in one micro-batch: with a value
+ *   below the smaller of [batchSize] and the tokens of the image (256 for Gemma 3), a prompt with an image fails with
+ *   [com.donfuldauer.kggml.core.InvalidInputException]. Leave it at `0` for them.
  * @property embeddingPooling how [LlamaEngine.embed] pools token embeddings into one vector.
  * @property embeddingContextLength context window of the embedding context created lazily by
  *   [LlamaEngine.embed]. Inputs must fit in one batch of this size.
@@ -388,14 +391,18 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * `anyOf` / `oneOf`, object `allOf` (components merge `properties`, `required`, `$ref`, nested `allOf` and a
          * boolean `additionalProperties`; the schema holding `allOf` is merged as one of its components), and local
          * `$ref`s into `$defs` / `definitions` (recursion allowed). Objects with `properties` never produce undeclared
-         * keys. Numeric bounds and `format` are not enforced.
+         * keys. An array with `prefixItems` has exactly those items (at most `maxItems`), followed by more only when
+         * `items` or a larger `minItems` asks for them. Length and item count bounds go up to 2000 (`maxItems`: 1999
+         * unless `minItems` is at least 1), the most llama.cpp can repeat. A `type` next to `enum`, `const`, `anyOf` or
+         * `oneOf` narrows them. Numeric bounds, `multipleOf` and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
          *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
          *   `uniqueItems: true`, `contains`, `propertyNames`, `dependentRequired`, `unevaluatedProperties`, remote
-         *   `$ref`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` / `const` inside an
-         *   `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
-         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property): such
+         *   `$ref`, `$dynamicRef`, `$recursiveRef`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` /
+         *   `const` inside an `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
+         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property,
+         *   `properties`, `required` or another restricting keyword next to `$ref`, `anyOf` or `oneOf`): such
          *   keywords are rejected, never ignored.
          */
         public fun jsonSchema(schema: String): LlamaGrammar = LlamaGrammar(JsonSchemaToGbnf.convert(schema), "root")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import types
 from pathlib import Path
 from typing import Any
@@ -135,6 +136,36 @@ class AskModelTest(TestCase):
         self.assertIsInstance(result, da.Blocked)
         self.assertIn("refusal", str(result))
         self.assertEqual(len(limits), 1)
+
+
+class ApplyEditsTest(TestCase):
+    """apply_edits writes model answers only into the tracked tree, never into git's own metadata or CI."""
+
+    def apply(self, *paths: str) -> tuple[list[str], list[str]]:
+        """Returns the applied paths and every file the repository root holds afterwards."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / ".git").mkdir()
+            (root / "git-link").symlink_to(".git", target_is_directory=True)
+            with (
+                mock.patch.object(da, "REPO_ROOT", root),
+                mock.patch.object(da, "submodule_paths", return_value={"third_party/ggml"}),
+                mock.patch.object(da, "log"),
+            ):
+                applied = da.apply_edits({"file_edits": [{"path": p, "content": "x"} for p in paths]})
+            return applied, sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+    def test_writes_tracked_paths(self) -> None:
+        paths = ["docs/a.md", "scripts/x.gitconfig.txt"]
+        self.assertEqual(self.apply(*paths), (paths, paths))
+
+    def test_refuses_git_metadata(self) -> None:
+        paths = [".git/config", "./.git/hooks/pre-commit", ".GIT/config", "kggml-x/.git", "git-link/config"]
+        self.assertEqual(self.apply(*paths), ([], []))
+
+    def test_refuses_workflows_submodules_and_paths_outside(self) -> None:
+        paths = [".github/workflows/ci.yml", "third_party/ggml/a.c", "../a", "/tmp/kggml-drift-audit-test"]
+        self.assertEqual(self.apply(*paths), ([], []))
 
 
 class CodeRabbitApprovedTest(TestCase):

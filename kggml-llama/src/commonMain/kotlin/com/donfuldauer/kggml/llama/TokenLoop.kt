@@ -112,8 +112,7 @@ internal class TokenLoop(
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val limited = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
-                val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
+                val reason = if (limitReached) StopReason.MAX_TOKENS else produce(out)
                 if (reason != null) {
                     sendHeld(out)
                     return out.send(TokenEvent.Completed(produced, reason), clock)
@@ -124,6 +123,9 @@ internal class TokenLoop(
             throw e
         }
     }
+
+    /** `true` once [GenerationOptions.maxTokens] tokens were produced. */
+    private val limitReached: Boolean get() = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
 
     /** Sends the [held] token, if any, with the decoder's incomplete bytes flushed into its text (U+FFFD). */
     private suspend fun sendHeld(out: TokenSink) {
@@ -236,17 +238,20 @@ internal class TokenLoop(
 
     /**
      * Decodes [token] at the end of the session (shifting the context as [shift] allows) and returns `null`, or
-     * [StopReason.CONTEXT_FULL] when the context stays full; throws for a failed decode.
+     * [StopReason.CONTEXT_FULL] when the context stays full; throws for a failed decode. The last requested token is
+     * decoded only for the next prompt's prefix reuse: it never shifts, and without room for it the reason is
+     * [StopReason.MAX_TOKENS].
      */
     private suspend fun decodeOrStop(token: Int): StopReason? {
         one[0] = token
         val engine = host.engine
+        val last = limitReached
         var failure: InferenceException? = null
         // The diagnostic is read before decodeNext's cleanup replaces it (#387).
-        val status = host.shifting.decodeNext(one, shift, host.contextLength) {
+        val status = host.shifting.decodeNext(one, shift.takeUnless { last }, host.contextLength) {
             failure = bridge.nativeError(it, "kggml_llama_decode", engine.activeBackend)
         }
-        if (status == LlamaStatus.BUFFER_TOO_SMALL) return StopReason.CONTEXT_FULL
+        if (status == LlamaStatus.BUFFER_TOO_SMALL) return if (last) StopReason.MAX_TOKENS else StopReason.CONTEXT_FULL
         if (status != LlamaStatus.OK) {
             val _ = runCatching { host.truncateSession(bridge, host.session.length) } // best effort: `failure` is reported
             engine.throwNativeError(status, failure ?: bridge.nativeError(status, "kggml_llama_decode", engine.activeBackend))

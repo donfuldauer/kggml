@@ -211,8 +211,9 @@ sealed interface JsonValidation {
 
 /**
  * Validates [json] against a JSON [schema] subset: `type` (`object`, `array`, `string`, `integer`, `number`,
- * `boolean`, `null`), `properties`, `required`, `items`, `enum`. A parse error at the very end of the text is
- * [JsonValidation.Incomplete] (the model is still streaming), anywhere else [JsonValidation.Invalid].
+ * `boolean`, `null`, or a union of them such as `["integer", "null"]`), `properties`, `required`, `items`, `enum`. A
+ * parse error at the very end of the text is [JsonValidation.Incomplete] (the model is still streaming), anywhere else
+ * [JsonValidation.Invalid].
  */
 fun validateJson(json: String, schema: String?): JsonValidation {
     if (json.isBlank()) return JsonValidation.Empty
@@ -244,35 +245,47 @@ private fun checkSchema(value: Any?, schema: Map<*, *>, path: String, problems: 
     (schema["enum"] as? List<*>)?.let { options ->
         if (options.none { sameJson(it, value) }) problems += "$path is not one of ${options.joinToString()}"
     }
-    when (val type = schema["type"] as? String) {
-        null -> Unit
-        "object" -> {
-            if (value !is Map<*, *>) {
-                problems += "$path must be an object"
-                return
-            }
-            (schema["required"] as? List<*>)?.filterIsInstance<String>()?.forEach { key ->
-                if (!value.containsKey(key)) problems += "$path.$key is required"
-            }
-            (schema["properties"] as? Map<*, *>)?.forEach { (key, sub) ->
-                if (key is String && sub is Map<*, *> && value.containsKey(key)) checkSchema(value[key], sub, "$path.$key", problems)
-            }
-        }
-        "array" -> {
-            if (value !is List<*>) {
-                problems += "$path must be an array"
-                return
-            }
-            val items = schema["items"] as? Map<*, *> ?: return
-            value.forEachIndexed { index, item -> checkSchema(item, items, "$path[$index]", problems) }
-        }
-        "string" -> if (value !is String) problems += "$path must be a string"
-        "integer" -> if (!(value is Long || (value is Double && value % 1.0 == 0.0))) problems += "$path must be an integer"
-        "number" -> if (value !is Long && value !is Double) problems += "$path must be a number"
-        "boolean" -> if (value !is Boolean) problems += "$path must be a boolean"
-        "null" -> if (value != null) problems += "$path must be null"
-        else -> Unit
+    // One type name, or a union of them (["integer", "null"]).
+    val types = when (val type = schema["type"]) {
+        is String -> listOf(type)
+        is List<*> -> type.filterIsInstance<String>()
+        else -> emptyList()
     }
+    if (types.isEmpty()) return
+    if (types.none { hasType(value, it) }) {
+        problems += "$path must be ${types.joinToString(" or ") { withArticle(it) }}"
+        return
+    }
+    if (value is Map<*, *> && "object" in types) {
+        (schema["required"] as? List<*>)?.filterIsInstance<String>()?.forEach { key ->
+            if (!value.containsKey(key)) problems += "$path.$key is required"
+        }
+        (schema["properties"] as? Map<*, *>)?.forEach { (key, sub) ->
+            if (key is String && sub is Map<*, *> && value.containsKey(key)) checkSchema(value[key], sub, "$path.$key", problems)
+        }
+    }
+    if (value is List<*> && "array" in types) {
+        val items = schema["items"] as? Map<*, *> ?: return
+        value.forEachIndexed { index, item -> checkSchema(item, items, "$path[$index]", problems) }
+    }
+}
+
+/** Whether [value] is of the JSON schema [type]; an unknown type name is not checked. */
+private fun hasType(value: Any?, type: String): Boolean = when (type) {
+    "object" -> value is Map<*, *>
+    "array" -> value is List<*>
+    "string" -> value is String
+    "integer" -> value is Long || (value is Double && value % 1.0 == 0.0)
+    "number" -> value is Long || value is Double
+    "boolean" -> value is Boolean
+    "null" -> value == null
+    else -> true
+}
+
+private fun withArticle(type: String): String = when (type) {
+    "object", "array", "integer" -> "an $type"
+    "null" -> type
+    else -> "a $type"
 }
 
 private fun sameJson(a: Any?, b: Any?): Boolean = when {

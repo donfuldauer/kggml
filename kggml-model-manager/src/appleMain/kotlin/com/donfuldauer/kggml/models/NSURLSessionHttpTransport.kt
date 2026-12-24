@@ -28,9 +28,11 @@ import platform.posix.memcpy
  *
  * Redirects are followed by the session, but a redirect from HTTPS to plain HTTP fails with
  * [DownloadProtocolException], and request headers other than `Range` are removed when a redirect leaves the original
- * origin (scheme, host, port). Both are enforced before the redirected request is sent through a task delegate
- * (iOS 15 / macOS 12 and later, keeping [session]'s own delegate for everything else); on older systems the
- * downgrade is still refused, from the final response, and App Transport Security blocks plain HTTP by default.
+ * origin (scheme, host, port); on the same origin they are all sent again, `Authorization` included, which
+ * `NSURLSession` drops from every redirect by itself. All of this is applied before the redirected request is sent,
+ * through a task delegate (iOS 15 / macOS 12 and later, keeping [session]'s own delegate for everything else); on
+ * older systems the downgrade is still refused, from the final response, App Transport Security blocks plain HTTP by
+ * default, and a redirected request goes out without `Authorization`.
  */
 @OptIn(ExperimentalForeignApi::class)
 public class NSURLSessionHttpTransport(
@@ -40,7 +42,7 @@ public class NSURLSessionHttpTransport(
     private class Result(val status: Int, val response: NSHTTPURLResponse, val body: ByteArray)
 
     override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
-        val nsUrl = NSURL.URLWithString(url) ?: throw DownloadProtocolException("invalid URL $url")
+        val nsUrl = NSURL.URLWithString(url) ?: throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}")
         val request = NSMutableURLRequest(
             uRL = nsUrl,
             // Never serve a Range chunk from the URL cache; GET is the default method.
@@ -101,14 +103,19 @@ public class NSURLSessionHttpTransport(
 
 /**
  * Applies [UrlPolicy] to each redirect before it is sent: refuses an HTTPS -> HTTP downgrade (the task then
- * completes with the redirect response and [refusal] set) and drops the caller's [headers] other than `Range` on
- * a change of origin. Delegate calls and the completion handler run on the session's delegate queue.
+ * completes with the redirect response and [refusal] set) and gives the redirected request exactly the caller's
+ * headers that may go there. Headers dropped on a change of origin stay dropped on every later redirect, also back to
+ * the first origin, as in the JVM transport. One guard serves one task, whose redirects arrive one after another;
+ * delegate calls and the completion handler run on the session's delegate queue.
  */
 @OptIn(ExperimentalForeignApi::class)
-private class RedirectGuard(private val headers: Map<String, String>) :
+internal class RedirectGuard(private val headers: Map<String, String>) :
     NSObject(),
     NSURLSessionTaskDelegateProtocol {
     val refusal = AtomicReference<String?>(null)
+
+    /** The caller's headers that every redirect so far allowed. */
+    private val allowed = AtomicReference(headers)
 
     override fun URLSession(
         session: NSURLSession,
@@ -125,13 +132,11 @@ private class RedirectGuard(private val headers: Map<String, String>) :
             completionHandler(null)
             return
         }
-        val kept = UrlPolicy.headersForRedirect(headers, from, to)
-        if (kept.size == headers.size) {
-            completionHandler(newRequest)
-            return
-        }
-        val stripped = newRequest.mutableCopy() as NSMutableURLRequest
-        headers.keys.filterNot { it in kept }.forEach { stripped.setValue(null, forHTTPHeaderField = it) }
-        completionHandler(stripped)
+        val kept = UrlPolicy.headersForRedirect(allowed.load(), from, to)
+        allowed.store(kept)
+        // Set every header explicitly instead of trusting newRequest: NSURLSession leaves Authorization out of it.
+        val redirected = newRequest.mutableCopy() as NSMutableURLRequest
+        headers.keys.forEach { redirected.setValue(kept[it], forHTTPHeaderField = it) }
+        completionHandler(redirected)
     }
 }

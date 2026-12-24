@@ -52,7 +52,7 @@ public class UrlConnectionHttpTransport(
             instanceFollowRedirects = false
             // Byte offsets must refer to the stored representation, not a gzip-decoded stream.
             setRequestProperty("Accept-Encoding", "identity")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            headers.forEach { (k, v) -> setHeader(k, v) }
             connect()
         }
     } catch (e: IOException) {
@@ -62,6 +62,13 @@ public class UrlConnectionHttpTransport(
         throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.reason}")
     } catch (e: IllegalArgumentException) {
         throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.message}")
+    }
+
+    private fun HttpURLConnection.setHeader(name: String, value: String) = try {
+        setRequestProperty(name, value)
+    } catch (_: IllegalArgumentException) {
+        // Neither the message nor the cause: both repeat the value, which can be a credential.
+        throw DownloadProtocolException("invalid request header '$name': illegal characters in its name or value")
     }
 
     private fun resolve(base: String, location: String): String = try {

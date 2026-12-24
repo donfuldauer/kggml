@@ -366,4 +366,32 @@ class HuggingFaceResolverTest {
         assertFailsWith<IllegalArgumentException> { ok.copy(sha256 = SHA256.uppercase()) }
         assertFailsWith<IllegalArgumentException> { ok.copy(gitBlobSha1 = "x") }
     }
+
+    /** [body] announced with its full length, but cut in half by the connection. */
+    private fun truncated(body: String, headers: Map<String, String> = emptyMap()) = body.encodeToByteArray().let {
+        FakeHubTransport.Reply(200, mapOf("Content-Length" to it.size.toString()) + headers, it.copyOf(it.size / 2))
+    }
+
+    @Test
+    fun aTruncatedBodyIsRetried() = runTest {
+        val hub = FakeHubTransport()
+        hub.route(revisionUrl(), truncated(revision()), FakeHubTransport.Reply.json(revision()))
+        hub.json(treeUrl(), HubFixtures.rootTree)
+        assertEquals(COMMIT, resolver(hub).resolve(smol).commitSha)
+        assertEquals(3, hub.requests.size)
+
+        val alwaysCut = FakeHubTransport().apply { route(revisionUrl(), truncated(revision())) }
+        assertFailsWith<DownloadTransportException> { resolver(alwaysCut, retries = 1).resolve(smol) }
+        assertEquals(2, alwaysCut.requests.size)
+    }
+
+    @Test
+    fun theLengthOfADecodedBodyIsNotCompared() = runTest {
+        // Content-Length counts the encoded bytes, which can be more than a transport that decodes the body delivers.
+        val body = revision().encodeToByteArray()
+        val headers = mapOf("Content-Length" to (body.size + 20).toString(), "Content-Encoding" to "gzip")
+        val hub = HubFixtures.smolVlmHub().apply { routes.getValue(revisionUrl()).clear() }
+        hub.route(revisionUrl(), FakeHubTransport.Reply(200, headers, body))
+        assertEquals(COMMIT, resolver(hub).resolve(smol).commitSha)
+    }
 }

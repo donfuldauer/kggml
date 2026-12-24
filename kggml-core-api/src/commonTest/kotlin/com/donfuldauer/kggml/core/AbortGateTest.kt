@@ -55,6 +55,22 @@ class AbortGateTest {
     }
 
     @Test
+    fun aLateCancellationHandlerDoesNotAbortTheNextCall() {
+        val gate = AbortGate()
+        val fired = mutableListOf<Long>()
+        val first = gate.arm(1L)
+        assertTrue(gate.fire(first) { fired += it })
+        gate.disarm()
+        assertFalse(gate.fire(first) { fired += it }) // nothing is running
+        val second = gate.arm(1L) // the next call on the same native context
+        assertFalse(gate.fire(first) { fired += it }, "the first call's handler aborted the second call")
+        assertEquals(listOf(1L), fired)
+        assertTrue(gate.fire(second) { fired += it })
+        gate.disarm()
+        assertEquals(listOf(1L, 1L), fired)
+    }
+
+    @Test
     fun nullHandleCannotBeArmed() {
         val gate = AbortGate()
         assertFailsWith<IllegalArgumentException> { gate.arm(0L) }

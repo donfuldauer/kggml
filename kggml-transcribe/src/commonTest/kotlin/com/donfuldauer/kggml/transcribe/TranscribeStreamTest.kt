@@ -6,6 +6,8 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.SpeechVadConfig
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -13,13 +15,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 /** [TranscribeEngine.transcribeStream] over [FakeTranscribeBridge]: committed / partial events, VAD turns, errors. */
 class TranscribeStreamTest {
@@ -78,6 +83,33 @@ class TranscribeStreamTest {
         val feeds = bridge.feeds.items
         assertTrue(feeds.all { it >= 1_600 }, feeds.toString())
         assertEquals(16_000, feeds.sum())
+        engine.close()
+    }
+
+    @Test
+    fun aFlowThatReusesItsBufferIsFedIntact() = runTest {
+        val fake = FakeTranscribeBridge()
+        val fed = ConcurrentLog<Float>()
+        val producing = NativeHold()
+        val bridge = object : NativeTranscribeBridge by fake {
+            override fun streamFeed(context: Long, samples: FloatArray, offset: Int, count: Int): RawFeedResult {
+                samples.copyOfRange(offset, offset + count).distinct().forEach(fed::add)
+                // The first decode is slow: the flow emits (and overwrites its buffer) meanwhile.
+                producing.hold()
+                return fake.streamFeed(context, samples, offset, count)
+            }
+        }
+        val engine = openTestEngine(bridge)
+        val audio = flow {
+            val buffer = FloatArray(1_600)
+            for (value in 1..20) {
+                buffer.fill(value / 100f)
+                emit(buffer)
+            }
+            producing.release()
+        }
+        assertIs<TranscriptionEvent.Completed>(engine.transcribeStream(audio).toList().last())
+        assertEquals((1..20).map { it / 100f }, fed.items)
         engine.close()
     }
 
@@ -170,6 +202,36 @@ class TranscribeStreamTest {
     }
 
     @Test
+    fun aStreamOfAnotherFamilyIsNotCutAtTheMoonshineDecodeLimit() = runTest {
+        for (vad in listOf(null, SpeechVadConfig(maxTurnMs = 200_000))) {
+            val bridge = FakeTranscribeBridge(family = "parakeet")
+            val engine = openTestEngine(bridge)
+            val events = engine.transcribeStream(
+                chunks(FakeTranscribeBridge.tone(83.0), 16_000),
+                options = SpeechStreamOptions(vad = vad),
+            ).toList()
+            assertEquals(1, bridge.begins.items.size, "vad=$vad")
+            assertEquals(1, bridge.finalizes.items.size, "vad=$vad")
+            assertEquals(83 * 16_000, bridge.feeds.items.sum(), "vad=$vad")
+            assertEquals(TranscriptionEvent.Completed(committed(events).size, 83_000), events.last(), "vad=$vad")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aTurnOfAnotherFamilyThatDoesNotStreamIsNotCutAtTheMoonshineDecodeLimit() = runTest {
+        val bridge = FakeTranscribeBridge(streaming = false, family = "parakeet")
+        val engine = openTestEngine(bridge)
+        val events = engine.transcribeStream(
+            chunks(FakeTranscribeBridge.tone(83.0), 16_000),
+            options = SpeechStreamOptions(vad = SpeechVadConfig(maxTurnMs = 200_000)),
+        ).toList()
+        assertEquals(1, bridge.runs.items.size)
+        assertEquals(1, committed(events).size)
+        engine.close()
+    }
+
+    @Test
     fun silenceAloneNeverReachesNativeCodeWithVad() = runTest {
         val bridge = FakeTranscribeBridge()
         val engine = openTestEngine(bridge)
@@ -197,6 +259,22 @@ class TranscribeStreamTest {
         assertTrue(segments[1].startMs > segments[0].endMs)
         assertTrue(bridge.begins.items.isEmpty())
         assertEquals(TranscriptionEvent.Completed(2, 3_000), events.last())
+        engine.close()
+    }
+
+    @Test
+    fun aFewSamplesLeftAfterASplitTurnDoNotFailAModelThatDoesNotStream() = runTest {
+        val bridge = FakeTranscribeBridge(streaming = false, minRunSamples = 160)
+        val engine = openTestEngine(bridge)
+        // The first turn is split after 33 frames of 30 ms; five samples of speech are left when the audio ends.
+        val split = 33 * 480
+        val events = engine.transcribeStream(
+            chunks(FakeTranscribeBridge.tone(1.0).copyOf(split + 5), split + 5),
+            options = SpeechStreamOptions(vad = SpeechVadConfig(maxTurnMs = 1_000)),
+        ).toList()
+        assertEquals(TranscriptionEvent.Completed(2, 990), events.last(), events.toString())
+        assertEquals(2, bridge.runs.items.size)
+        assertEquals(990L, committed(events).last().endMs, "the padding is not part of the segment")
         engine.close()
     }
 
@@ -271,6 +349,31 @@ class TranscribeStreamTest {
         assertFailsWith<IllegalArgumentException> {
             engine.transcribeStream(flow<FloatArray> { throw IllegalArgumentException("boom") }).toList()
         }
+        engine.close()
+    }
+
+    @Test
+    fun aCancellationRaisedByTheAudioFlowReachesTheCollector() = runTest {
+        val engine = openTestEngine(FakeTranscribeBridge())
+        val cancelled = assertFailsWith<CancellationException> {
+            engine.transcribeStream(
+                flow {
+                    emit(FakeTranscribeBridge.tone(0.5))
+                    throw CancellationException("microphone channel cancelled")
+                },
+            ).toList()
+        }
+        assertEquals("microphone channel cancelled", cancelled.message)
+        assertFailsWith<TimeoutCancellationException> {
+            engine.transcribeStream(
+                flow {
+                    emit(FakeTranscribeBridge.tone(0.5))
+                    withTimeout(1) { awaitCancellation() }
+                },
+            ).toList()
+        }
+        // The engine was never closed and stays usable.
+        assertTrue(committed(engine.transcribeStream(chunks(FakeTranscribeBridge.tone(1.0), 4_000)).toList()).isNotEmpty())
         engine.close()
     }
 

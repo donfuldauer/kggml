@@ -117,7 +117,8 @@ afterwards. ggml's GPU backends build compute pipelines lazily, so a pipeline th
 `createComputePipeline: ErrorUnknown` on the Adreno 730) now fails the create with `BACKEND_UNAVAILABLE` and a logged
 reason (`kggml_llama: Vulkan backend failed the load-time warm-up: ...`), and `LlamaEngine` frees the model and falls
 back along `ComputeBackend.fallback` to the CPU instead of failing the first generation. CPU models and
-encoder-decoder models (whose decoder needs an encoder output first) skip it. The libmtmd projector keeps
+encoder-only models skip it (encoder-decoder models, e.g. T5, get no context at all: `INVALID_ARGUMENT`, since nothing
+here runs the encoder pass their decoder needs). The libmtmd projector keeps
 `mtmd_context_params.warmup = 0`: libmtmd's warm-up only reserves the encoder graph's buffers and computes nothing, so
 it would not build a pipeline either.
 

@@ -202,7 +202,8 @@ private:
 
 /// The stream chunk sizes a FastConformer (parakeet family) model offers (#403), its default first. Cache-aware
 /// streaming models (Nemotron ASR streaming) train a menu of (left, right) attention contexts: a chunk is right + 1
-/// encoder frames. Chunked-attention models (parakeet-unified) list their chunk menu in frames.
+/// encoder frames. Chunked-attention models (parakeet-unified) list their chunk menu in frames, in any
+/// order.
 void read_chunk_choices(const char * path, kggml_transcribe_context & ctx) {
     const GgufMetadata gguf(path);
     const int64_t subsampling = gguf.integer("stt.parakeet.encoder.subsampling_factor", 0);
@@ -222,6 +223,10 @@ void read_chunk_choices(const char * path, kggml_transcribe_context & ctx) {
     } else if (transcribe_model_accepts_ext_kind(ctx.model, TRANSCRIBE_EXT_SLOT_STREAM,
                                                  TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM)) {
         frames = gguf.int32_array("stt.parakeet.encoder.att_chunk_chunk_choices");
+        // transcribe.cpp's default is the largest chunk wherever the menu lists it (resolve_buffered_stream_geom).
+        if (const auto largest = std::max_element(frames.begin(), frames.end()); largest != frames.end()) {
+            std::rotate(frames.begin(), largest, largest + 1);
+        }
     }
     std::set<int32_t> seen;
     for (const int32_t n : frames) {

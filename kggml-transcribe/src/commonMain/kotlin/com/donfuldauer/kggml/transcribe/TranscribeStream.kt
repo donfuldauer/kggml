@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,6 +62,9 @@ internal class TranscribeStream(
     private var pending = FloatArray(FEED_SAMPLES * 2)
     private var pendingCount = 0
 
+    /** Most audio of one native stream or turn: only Moonshine decodes have a limit. */
+    private val maxDecodeSamples = maxDecodeSamples(engine.modelInfo.family)
+
     // VAD: turns committed by the detector during the last accept(), and how much of the turn in progress was fed.
     private val turns = ArrayDeque<SpeechTurn>()
     private var fedInTurn = 0
@@ -102,17 +106,28 @@ internal class TranscribeStream(
 
     /**
      * Collects [audioFlow] until it ends. [TranscribeEngine.close] stops a collection that is waiting for audio: it
-     * then fails with the engine's closed error.
+     * then fails with the engine's closed error. A [CancellationException] the flow itself raises (e.g. a timeout in it)
+     * is rethrown.
      */
     private suspend fun collect(audioFlow: Flow<FloatArray>) = coroutineScope {
-        val collector = launch { audioFlow.flowOn(audioDispatcher).collect(::accept) }
+        var cancellation: CancellationException? = null
+        val collector = launch {
+            try {
+                // flowOn queues chunks: each is copied before emit() returns, as the flow may reuse its buffer.
+                audioFlow.map { it.copyOf() }.flowOn(audioDispatcher).collect(::accept)
+            } catch (e: CancellationException) {
+                cancellation = e
+                throw e
+            }
+        }
         val watcher = launch {
             engine.closedSignal.await()
             collector.cancel()
         }
         collector.join()
         watcher.cancel()
-        if (collector.isCancelled) throw engine.closedError() // only the watcher cancels it while this scope lives
+        // While this scope lives, the collector is cancelled by the watcher or by the audio flow's own cancellation.
+        if (collector.isCancelled) throw cancellation?.takeUnless { engine.isClosed } ?: engine.closedError()
     }
 
     private suspend fun accept(chunk: FloatArray) {
@@ -174,17 +189,17 @@ internal class TranscribeStream(
         if (pendingCount >= FEED_SAMPLES) feedPending()
     }
 
-    /** Feeds the buffered audio; a native stream that reaches [MAX_DECODE_MS] ends and the next one starts there. */
+    /** Feeds the buffered audio; a native stream that reaches [maxDecodeSamples] ends and the next one starts there. */
     private suspend fun feedPending() {
         val total = pendingCount
         pendingCount = 0
         var offset = 0
         while (offset < total) {
             if (!streamActive) beginStream(base = streamBase + streamFed)
-            val count = minOf((total - offset).toLong(), MAX_DECODE_SAMPLES - streamFed).toInt()
+            val count = minOf((total - offset).toLong(), maxDecodeSamples - streamFed).toInt()
             feed(pending, offset, count)
             offset += count
-            if (streamFed >= MAX_DECODE_SAMPLES) finalizeStream()
+            if (streamFed >= maxDecodeSamples) finalizeStream()
         }
     }
 
@@ -196,7 +211,9 @@ internal class TranscribeStream(
             minSpeechMs = vad.minSpeechMs,
             trailingSilenceMs = vad.trailingSilenceMs,
             preRollMs = vad.preRollMs,
-            maxTurnMs = minOf(vad.maxTurnMs, MAX_DECODE_MS), // never a turn longer than one decode can take
+            // Never a turn longer than one decode can take.
+            maxTurnMs = msOf(minOf(vad.maxTurnMs * SAMPLES_PER_MS, maxDecodeSamples)).toInt(),
+            minTurnSamples = MIN_RUN_SAMPLES,
         ),
         onTurn = turns::addLast,
     )
@@ -230,9 +247,9 @@ internal class TranscribeStream(
         fedInTurn = copied
     }
 
-    /** A model that does not stream: one `kggml_transcribe_run` per turn. */
+    /** A model that does not stream: one `kggml_transcribe_run` per turn (zero-padded to [MIN_RUN_SAMPLES]). */
     private suspend fun runTurn(turn: SpeechTurn) {
-        val status = engine.abortable(bridge) { bridge.run(engine.context, turn.samples, turn.audioSamples, language) }
+        val status = engine.abortable(bridge) { bridge.run(engine.context, turn.samples, turn.samples.size, language) }
         engine.throwOnFailure(bridge, status, "kggml_transcribe_run")
         val result = bridge.result(engine.context)
         bridge.check(result.status, "kggml_transcribe_text", engine.activeBackend)
@@ -318,6 +335,12 @@ internal class TranscribeStream(
         /** Smallest feed: 100 ms of 16 kHz audio (each feed costs a roughly fixed amount of work). */
         const val FEED_SAMPLES = 1_600
 
+        /**
+         * Shortest one-shot run, 100 ms (shorter audio is zero-padded): the parakeet front end rejects less than one 10 ms mel hop, which a
+         * short clip has and a turn split at its maximum length can leave when the audio ends.
+         */
+        const val MIN_RUN_SAMPLES = 1_600
+
         /** `min_decode_interval_ms` for the family's own cadence (no partial hypotheses requested). */
         const val DEFAULT_DECODE_INTERVAL = -1
 
@@ -325,6 +348,8 @@ internal class TranscribeStream(
         const val DEFAULT_CHUNK = -1
 
         const val MS_PER_SECOND = 1_000L
+
+        private const val SAMPLES_PER_MS = SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
 
         /**
          * The most audio one Moonshine decode covers (transcribe.cpp's `max_audio_ms`: 4,096 encoder positions of
@@ -335,6 +360,12 @@ internal class TranscribeStream(
 
         /** [MAX_DECODE_MS] in 16 kHz samples. */
         const val MAX_DECODE_SAMPLES = MAX_DECODE_MS * SpeechToTextEngine.SAMPLE_RATE / MS_PER_SECOND
+
+        /** The only family with a decode limit ([TranscribeModelInfo.family]). */
+        private const val MOONSHINE_FAMILY = "moonshine_streaming"
+
+        /** The most 16 kHz samples one decode of a [family] model covers; `Long.MAX_VALUE` when it has no limit. */
+        fun maxDecodeSamples(family: String): Long = if (family == MOONSHINE_FAMILY) MAX_DECODE_SAMPLES else Long.MAX_VALUE
 
         fun msOf(sample: Long): Long = sample * MS_PER_SECOND / SpeechToTextEngine.SAMPLE_RATE
     }

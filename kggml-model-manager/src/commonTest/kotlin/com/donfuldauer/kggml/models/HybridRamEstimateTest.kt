@@ -192,4 +192,58 @@ class HybridRamEstimateTest {
         )
         assertFailsWith<ModelFormatException> { estimateLlmPeakRam(negativeHeads) }
     }
+
+    private fun falconH1(configure: GgufBuilder.() -> Unit) = GgufModelHeader.parse(
+        ByteArrayModelSource(
+            GgufBuilder()
+                .string("general.architecture", "falcon-h1")
+                .u32("falcon-h1.block_count", 36)
+                .u32("falcon-h1.embedding_length", 1024)
+                .u32("falcon-h1.attention.head_count", 8)
+                .u32("falcon-h1.attention.key_length", 64)
+                .u32("falcon-h1.attention.value_length", 64)
+                .u32("falcon-h1.ssm.conv_kernel", 4)
+                .u32("falcon-h1.ssm.inner_size", 1536)
+                .u32("falcon-h1.ssm.state_size", 256)
+                .u32("falcon-h1.ssm.group_count", 1)
+                .apply(configure)
+                .build(),
+        ),
+    )
+
+    @Test
+    fun falconH1KeepsAKvCacheAndAMambaStateInEveryLayer() {
+        val options = LlmRamEstimateOptions(contextLength = 100)
+        val expected = 36L * 100 * 2 * 128 * 2 + 36L * (3 * (1536 + 2 * 256) + 256 * 1536) * 4
+        val scalar = falconH1 { u32("falcon-h1.attention.head_count_kv", 2) }
+        assertEquals(expected, estimateLlmPeakRam(scalar, options).kvCacheBytes)
+        assertEquals(expected, estimateLlmPeakRam(scalar, options, keyCacheType = GgmlType.F16).kvCacheBytes)
+        val perLayer = falconH1 { intArray("falcon-h1.attention.head_count_kv", List(36) { 2 }) }
+        assertEquals(expected, estimateLlmPeakRam(perLayer, options).kvCacheBytes)
+    }
+
+    @Test
+    fun minimax01DefaultsToEveryEighthLayerAndCountsTheLinearAttentionState() {
+        fun kvCacheBytes(interval: Int?) = estimateLlmPeakRam(
+            GgufModelHeader.parse(
+                ByteArrayModelSource(
+                    GgufBuilder()
+                        .string("general.architecture", "minimax-01")
+                        .u32("minimax-01.block_count", 80)
+                        .u32("minimax-01.embedding_length", 6144)
+                        .u32("minimax-01.attention.head_count", 64)
+                        .u32("minimax-01.attention.head_count_kv", 8)
+                        .u32("minimax-01.attention.key_length", 128)
+                        .u32("minimax-01.attention.value_length", 128)
+                        .apply { if (interval != null) u32("minimax-01.full_attention_interval", interval) }
+                        .build(),
+                ),
+            ),
+            LlmRamEstimateOptions(contextLength = 4096),
+        ).kvCacheBytes
+        // 10 attention layers with a KV cache, 70 linear-attention layers with 128 * 128 * 64 F32 values (4 MiB) each.
+        assertEquals(10L * 4096 * 8 * 256 * 2 + 70 * 4 * mib, kvCacheBytes(null))
+        assertEquals(kvCacheBytes(8), kvCacheBytes(null))
+        assertEquals(20L * 4096 * 8 * 256 * 2 + 60 * 4 * mib, kvCacheBytes(4))
+    }
 }

@@ -22,15 +22,31 @@ private const val HAN_SUPPLEMENTARY_LAST = 0x2FA1F
 /** UTF-8 and script helpers of [WordAssembler] (#303). */
 internal object Utf8 {
     /** `true` if [bytes] end inside a multi-byte UTF-8 sequence that more bytes could complete. */
-    fun endsIncomplete(bytes: ByteArray): Boolean {
+    fun endsIncomplete(bytes: ByteArray): Boolean = missingBytes(bytes) > 0
+
+    /**
+     * How many bytes at the end of [bytes] start a multi-byte UTF-8 character that the first bytes of [next] complete;
+     * `0` if [bytes] end with a complete character or [next] does not continue it.
+     */
+    fun splitCharacterBytes(bytes: ByteArray, next: ByteArray): Int {
+        val missing = missingBytes(bytes)
+        if (missing == 0 || next.size < missing || (0 until missing).any { !isContinuation(next[it]) }) return 0
+        return bytes.size - bytes.indexOfLast { !isContinuation(it) }
+    }
+
+    /** `true` for a byte `10xxxxxx`, which never starts a character. */
+    fun isContinuation(byte: Byte): Boolean = byte.toInt() and CONTINUATION_MASK == CONTINUATION_BITS
+
+    /** The bytes missing from the multi-byte UTF-8 sequence [bytes] end inside of, or `0`. */
+    private fun missingBytes(bytes: ByteArray): Int {
         // Walk back over the continuation bytes to the lead byte of the last sequence.
         var i = bytes.size - 1
         var continuation = 0
-        while (i >= 0 && continuation < MAX_SEQUENCE_LENGTH && bytes[i].toInt() and CONTINUATION_MASK == CONTINUATION_BITS) {
+        while (i >= 0 && continuation < MAX_SEQUENCE_LENGTH && isContinuation(bytes[i])) {
             continuation++
             i--
         }
-        if (i < 0) return false
+        if (i < 0) return 0
         val lead = bytes[i].toInt() and BYTE_MASK
         val length = when {
             lead and TWO_BYTE_MASK == TWO_BYTE_LEAD -> 2
@@ -38,7 +54,7 @@ internal object Utf8 {
             lead and FOUR_BYTE_MASK == FOUR_BYTE_LEAD -> MAX_SEQUENCE_LENGTH
             else -> 1
         }
-        return length > 1 && continuation < length - 1
+        return (length - 1 - continuation).coerceAtLeast(0)
     }
 
     /** The first code point of [text], or `-1` for an empty text. */

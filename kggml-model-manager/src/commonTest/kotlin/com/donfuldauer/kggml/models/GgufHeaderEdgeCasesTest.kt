@@ -278,8 +278,9 @@ class GgufHeaderEdgeCasesTest {
             17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S", 22 to "IQ3_XS",
             23 to "IQ3_XXS", 24 to "IQ1_S", 25 to "IQ4_NL", 26 to "IQ3_S", 27 to "IQ3_M", 28 to "IQ2_S", 29 to "IQ2_M",
             30 to "IQ4_XS", 31 to "IQ1_M", 32 to "BF16", 36 to "TQ1_0", 37 to "TQ2_0", 38 to "MXFP4_MOE", 39 to "NVFP4",
+            40 to "Q1_0", 41 to "Q2_0", 42 to "F8_E4M3",
         )
-        for (id in -1..40) assertEquals(expected[id], llamaFileTypeName(id), "llama_ftype $id")
+        for (id in -1..43) assertEquals(expected[id], llamaFileTypeName(id), "llama_ftype $id")
         // Removed (Q4_1_SOME_F16, Q4_2, Q4_3, Q4_0_4_4/4_8/8_8) and LLAMA_FTYPE_GUESSED are not file types.
         listOf(4, 5, 6, 33, 34, 35, 1024).forEach { assertNull(llamaFileTypeName(it)) }
 

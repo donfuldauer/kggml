@@ -29,6 +29,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
@@ -66,15 +67,10 @@ internal class BenchmarkRunner(
     /** Runs [scenario] and returns its report; never throws for a failing scenario. */
     suspend fun run(scenario: BenchmarkScenario): BenchmarkReport {
         log("${scenario.id}: ${options.engine.id} on ${options.backend}, ${options.warmup} warm-up + ${options.repetitions} repetitions")
-        val outcome: Result<Measurement> = try {
-            Result.success(measure(scenario))
-        } catch (e: InferenceException) {
-            Result.failure(e)
-        } catch (e: IllegalArgumentException) {
-            Result.failure(e)
-        } catch (e: IllegalStateException) {
-            Result.failure(e)
-        }
+        // Every exception becomes the report's error, also those of readFile (java.io.IOException has no common type);
+        // cancellation and errors (out of memory, a missing class) propagate.
+        val outcome: Result<Measurement> = runCatching { measure(scenario) }
+            .onFailure { if (it is CancellationException || it !is Exception) throw it }
         // Read last: the CPU backend variant is only known once the runtime is loaded.
         val runtime = runtimeInfo(log)
         val measurement = outcome.getOrNull()

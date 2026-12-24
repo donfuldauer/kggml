@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.whisper.TranscriptionResult
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperSegment
@@ -29,6 +30,10 @@ class FakeSpeechEngine(
 ) : SpeechEngine {
     val log = mutableListOf<String>()
     var closed = false
+
+    /** Thrown by the next [reinitialize]; the engine then has no model, as when restoring the old one fails too. */
+    var failNextReload: Throwable? = null
+    private var modelLoaded = true
     override var activeBackend: ComputeBackend = resolve(config.backend)
     override val usesGpu: Boolean get() = activeBackend != ComputeBackend.CPU_ONLY
     override val whisperEngine: WhisperEngine? = null
@@ -42,11 +47,18 @@ class FakeSpeechEngine(
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {
         log += "reinitialize ${config.backend}"
+        modelLoaded = false
+        failNextReload?.let {
+            failNextReload = null
+            throw it
+        }
+        modelLoaded = true
         activeBackend = resolve(config.backend)
         return activeBackend
     }
 
     override suspend fun transcribe(audio: PcmAudio): TranscriptionResult {
+        check(modelLoaded) { "no model loaded (a previous reinitialize failed)" }
         log += "transcribe ${audio.sampleCount}"
         failNext?.let {
             failNext = null
@@ -137,6 +149,30 @@ class WhisperSampleSessionTest {
         assertFailsWith<InvalidInputException> { session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY) }
         assertFalse(activeEngine.closed)
         session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY)
+    }
+
+    @Test
+    fun selectingThePreviousBackendAfterAFailedSwitchReloadsTheEngine() = runTest {
+        var engine: FakeSpeechEngine? = null
+        val session = WhisperSampleSession(factory = { path, config -> FakeSpeechEngine(path, config).also { engine = it } })
+        session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY)
+        val activeEngine = checkNotNull(engine)
+        activeEngine.failNextReload = ModelLoadException("out of memory")
+        assertFailsWith<ModelLoadException> { session.transcribe("a.bin", audio, ComputeBackend.AUTO) }
+
+        session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY)
+        session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY)
+        assertSame(activeEngine, session.currentEngine)
+        assertEquals(
+            listOf(
+                "transcribe 16000",
+                "reinitialize AUTO",
+                "reinitialize CPU_ONLY",
+                "transcribe 16000",
+                "transcribe 16000",
+            ),
+            activeEngine.log,
+        )
     }
 
     @Test

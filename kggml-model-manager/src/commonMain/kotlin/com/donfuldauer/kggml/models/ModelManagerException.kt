@@ -23,13 +23,14 @@ public class DownloadTransportException(message: String, cause: Throwable? = nul
     ModelDownloadException(message, cause)
 
 /**
- * The server answered with an HTTP status that cannot be retried (for example 403 or 404).
+ * The server answered with an HTTP status that cannot be retried (for example 403 or 404). The message names the URL
+ * without its user info, query and fragment, which can hold credentials.
  *
  * @property statusCode the HTTP status code.
- * @property url the requested URL.
+ * @property url the requested URL, credentials included.
  */
 public class DownloadHttpException(public val statusCode: Int, public val url: String) :
-    ModelDownloadException("HTTP $statusCode for $url")
+    ModelDownloadException("HTTP $statusCode for ${UrlPolicy.redact(url)}")
 
 /** The server answered in a way that breaks the HTTP Range protocol (for example a `Content-Range` at the wrong offset). */
 public class DownloadProtocolException(message: String) : ModelDownloadException(message)

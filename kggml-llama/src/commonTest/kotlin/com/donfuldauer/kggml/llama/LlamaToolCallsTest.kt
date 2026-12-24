@@ -216,8 +216,26 @@ class LlamaToolCallsTest {
             assertFailsWith<InvalidInputException> { engine.formatChat(listOf(ChatMessage.user("q"), ChatMessage.tool("c", "r"))) }
             val builtin = engine.events(user, tools.copy(template = ChatTemplate.Builtin("chatml"))).error()
             assertTrue("builtin" in builtin.message.orEmpty(), builtin.message)
+            // A Jinja text that is a builtin name is that format, so it is rejected the same way (but "chatml", below).
+            val named = engine.events(user, tools.copy(template = ChatTemplate.Jinja("llama3"))).error()
+            assertIs<InvalidInputException>(named)
+            assertEquals(builtin.message, named.message)
             assertTrue(agent.sessions.items.isEmpty())
             assertTrue(bridge.decodes.items.isEmpty())
+        }
+    }
+
+    /** llama.cpp's chat layer has a Jinja template for the text `chatml`, unlike for the other builtin names. */
+    @Test
+    fun theTemplateTextChatmlIsParsedAndCanUseTools() = runTest {
+        for ((template, modelTemplate) in listOf(ChatTemplate.Jinja("chatml") to null, ChatTemplate.Model to "chatml")) {
+            val (bridge, agent) = withAgent("hi")
+            bridge.chatTemplate = modelTemplate
+            openTestEngine(bridge).use { engine ->
+                val reply = engine.chatReply(listOf(ChatMessage.user("q")), GenerationOptions.GREEDY, tools.copy(template = template))
+                assertEquals("hi", reply.message.content, "$template")
+                assertNotNull(json(agent.sessions.items.single().toolsJson)["tools"], "$template")
+            }
         }
     }
 
@@ -325,6 +343,10 @@ class LlamaToolCallsTest {
         assertTrue(ids.of(0) != second)
         val calls = ChatTools.parseCalls("""[{"id":"","name":"f","arguments":"{}"},{"id":"x","arguments":"[]"}]""", ids)
         assertEquals(listOf(ToolCall(ids.of(0), "f", "{}"), ToolCall("x", "unknown", "[]")), calls)
+        // The parser may report a name of Unicode whitespace only, which ToolCall rejects like an empty one.
+        for (blank in listOf(" ", "\u3000", "\u00A0")) {
+            assertEquals("unknown", ChatTools.parseCalls("""[{"id":"x","name":"$blank","arguments":"{}"}]""", ids).single().name)
+        }
         assertFailsWith<InvalidInputException> { ChatTools.parseCalls("{}", ids) }
         assertFailsWith<InvalidInputException> { ChatTools.parseCalls("[1]", ids) }
         assertNull(ChatTools.parseConstraints("""{"grammar":"","stops":[""]}"""))

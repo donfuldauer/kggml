@@ -78,7 +78,7 @@ public data class WhisperEngineOptions(
  *   temperature fallback: the audio is decoded once at that temperature.
  * @property temperatureIncrement temperature fallback increment, finite; `0` disables temperature fallback. A decode
  *   that fails the [entropyThreshold] or [logProbThreshold] test is retried at `temperature + temperatureIncrement`,
- *   and so on up to `1.0`.
+ *   and so on up to `1.0`. A non-zero increment below `0.01` is raised to `0.01`.
  * @property decoding decoding strategy: [WhisperDecoding.Greedy] (default, best of 5 on temperature fallback) or
  *   [WhisperDecoding.BeamSearch]. More decoders cost decode time and KV-cache memory (see [WhisperDecoding]); a KV
  *   cache that cannot be allocated throws [com.donfuldauer.kggml.core.OutOfMemoryException] and the engine stays

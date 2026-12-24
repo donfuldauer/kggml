@@ -568,4 +568,162 @@ class ModelDownloaderTest {
         assertContentEquals(content, fs.files[dest])
         assertEquals(10L, completed.resumedFromBytes)
     }
+
+    @Test
+    fun interruptionsThatMakeProgressDoNotUseUpTheRetries() = runTest {
+        repeat(8) { server.script += FakeHttpServer.Behavior.DropAfter(100) }
+        val _ = downloader(retries = 2).downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
+    fun interruptionsOfRestartedFullBodiesThatGetNoFurtherAreBounded() = runTest {
+        // Every response starts over at byte 0 and ends before more than the first one delivered: no progress.
+        listOf(300, 200, 300, 100, 300, 300).forEach { server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(it) }
+        assertFailsWith<DownloadTransportException> { downloader(retries = 2).downloadTo(request()) }
+        assertEquals(3, server.requests.size)
+    }
+
+    @Test
+    fun aConnectFailureOnTheFirstRequestKeepsTheExpectedSize() = runTest {
+        server.script += FakeHttpServer.Behavior.ConnectFail
+        repeat(20) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        val events = downloader().download(request()).toList()
+        assertEquals(listOf<Long?>(1000L), events.filterIsInstance<DownloadEvent.Progress>().map { it.totalBytes }.distinct())
+        assertEquals("bytes=896-999", server.requests.last()["Range"])
+    }
+
+    @Test
+    fun aConnectionLostAfterTheLastByteEndsTheDownload() = runTest {
+        server.script += FakeHttpServer.Behavior.IgnoreRangeDropAtEnd
+        val _ = downloader(retries = 0).downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+        assertEquals(listOf<String?>("bytes=0-127"), server.requests.map { it["Range"] })
+    }
+
+    @Test
+    fun chunkAlignedUnknownSizeEndsOn416WithAnUnknownTotal() = runTest {
+        server.content = content.copyOf(256)
+        repeat(2) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        server.script += FakeHttpServer.Behavior.Status(416, contentRange = "bytes */*")
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(256L, completed.sizeBytes)
+        assertEquals(3, server.requests.size)
+    }
+
+    @Test
+    fun errorMessagesDoNotContainUrlCredentials() = runTest {
+        val request = DownloadRequest("https://user:pw@h/m.bin?X-Amz-Signature=SECRET", dest)
+        server.script += FakeHttpServer.Behavior.Status(403)
+        val denied = assertFailsWith<DownloadHttpException> { downloader().downloadTo(request) }
+        assertEquals("HTTP 403 for https://h/m.bin", denied.message)
+        assertEquals(request.url, denied.url)
+        server.script += FakeHttpServer.Behavior.Status(503)
+        val unavailable = assertFailsWith<DownloadTransportException> { downloader(retries = 0).downloadTo(request) }
+        assertEquals("HTTP 503 for https://h/m.bin", unavailable.message)
+    }
+
+    @Test
+    fun clearingPartialDownloadsKeepsTheFilesOfARunningDownload() = runTest {
+        val cache = ModelCache("/cache", fs)
+        val sidecar = "$dest${ModelCache.METADATA_SUFFIX}"
+        fs.files["/cache/abandoned.gguf.part"] = ByteArray(3)
+        fs.files[sidecar] = ByteArray(1)
+        val cleared = ArrayList<List<String>>()
+        downloader().download(request(sha256 = null, size = null)).collect { event ->
+            if (event is DownloadEvent.Progress && event.downloadedBytes in 300..310) cleared += cache.clearPartialDownloads()
+        }
+        assertEquals(listOf("abandoned.gguf.part"), cleared.flatten())
+        assertContentEquals(content, fs.files[dest])
+        assertTrue(fs.exists(sidecar))
+        // Nothing runs any more: a leftover partial file of the same model is abandoned.
+        fs.files[part] = ByteArray(3)
+        assertEquals(listOf("model.gguf.part"), cache.clearPartialDownloads())
+    }
+
+    /** Answers 416 with [contentRange] to every range starting at or beyond [limit]; fails the test if it never ends. */
+    private fun rangeLimit(limit: Long, contentRange: String?) = object : HttpTransport {
+        override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+            check(server.requests.size < 100) { "the download kept restarting" }
+            val first = headers.getValue("Range").removePrefix("bytes=").substringBefore('-').toLong()
+            if (first >= limit) server.script += FakeHttpServer.Behavior.Status(416, contentRange)
+            return server.get(url, headers, handle)
+        }
+    }
+
+    @Test
+    fun a416BelowTheAnnouncedSizeFailsAfterMaxRetriesRestarts() = runTest {
+        for (contentRange in listOf("bytes */1000", null)) {
+            server.requests.clear()
+            val e = assertFailsWith<DownloadHttpException> {
+                downloaderWith(rangeLimit(256, contentRange), retries = 2).downloadTo(request(sha256 = null, size = null))
+            }
+            assertEquals(416, e.statusCode)
+            // The first 416 restarts freely, the next two use the retries, the fourth fails.
+            assertEquals(4 * 3, server.requests.size)
+            assertFalse(fs.exists(dest))
+            fs.files.remove(part)
+        }
+    }
+
+    @Test
+    fun progressAfterATruncatedFullBodyDoesNotUseUpTheRetries() = runTest {
+        fs.files[part] = content.copyOf(500)
+        server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(100)
+        repeat(6) { server.script += FakeHttpServer.Behavior.DropAfter(50) }
+        val _ = downloader(retries = 3).downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
+    fun truncatedFullBodiesThatKeepUndoingTheProgressAreBounded() = runTest {
+        // Every interrupted range gets 50 bytes further, then a truncated 200 throws them away again.
+        repeat(50) {
+            server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(100)
+            server.script += FakeHttpServer.Behavior.DropAfter(50)
+        }
+        assertFailsWith<DownloadTransportException> { downloader(retries = 2).downloadTo(request()) }
+        assertTrue(server.requests.size < 20, "${server.requests.size} requests")
+    }
+
+    /** Serves at most [cap] bytes per range with an unknown total, and [pastEnd] beyond the end of the file. */
+    private fun cappedRanges(cap: Int, pastEnd: FakeHttpServer.Behavior) = object : HttpTransport {
+        override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+            val (first, last) = headers.getValue("Range").removePrefix("bytes=").split('-').map { it.toLong() }
+            server.script += if (first >= server.content.size) pastEnd else FakeHttpServer.Behavior.UnknownTotal
+            return server.get(url, headers + ("Range" to "bytes=$first-${minOf(last, first + cap - 1)}"), handle)
+        }
+    }
+
+    @Test
+    fun rangesCappedByTheServerWithAnUnknownTotalAreFollowedToTheEnd() = runTest {
+        for (contentRange in listOf("bytes */1000", "bytes */*", null)) {
+            val pastEnd = FakeHttpServer.Behavior.Status(416, contentRange)
+            val completed = downloaderWith(cappedRanges(100, pastEnd)).downloadTo(request(sha256 = null, size = null))
+            assertEquals(1000L, completed.sizeBytes)
+            assertContentEquals(content, fs.files.remove(dest))
+        }
+    }
+
+    @Test
+    fun anEmptyRangeAfterAShortOneConfirmsTheEnd() = runTest {
+        // Past the end some servers answer 206 without a byte range and without a body instead of 416.
+        for (contentRange in listOf("bytes 1000-999/*", null)) {
+            val pastEnd = FakeHttpServer.Behavior.Status(206, contentRange)
+            val completed = downloaderWith(cappedRanges(100, pastEnd)).downloadTo(request(sha256 = null, size = null))
+            assertEquals(1000L, completed.sizeBytes)
+            assertContentEquals(content, fs.files.remove(dest))
+        }
+    }
+
+    @Test
+    fun aResumedUnknownSizeDownloadIsNotRestartedByThe416ThatConfirmsItsEnd() = runTest {
+        fs.files[part] = content.copyOf(896)
+        server.script += FakeHttpServer.Behavior.UnknownTotal
+        server.script += FakeHttpServer.Behavior.Status(416)
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(listOf<String?>("bytes=896-1023", "bytes=1000-1127"), server.requests.map { it["Range"] })
+        assertEquals(896L, completed.resumedFromBytes)
+        assertContentEquals(content, fs.files[dest])
+    }
 }

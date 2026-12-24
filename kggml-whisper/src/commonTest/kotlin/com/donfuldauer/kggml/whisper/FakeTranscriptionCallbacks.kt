@@ -40,11 +40,11 @@ internal class FakeTranscriptionCallbacks(private val bridge: FakeWhisperBridge)
         for (step in 0 until maxOf(n, progress.size)) {
             if (bridge.abortRequested(handle)) break
             progress.getOrNull(step)?.let { percent ->
-                val stop = listener.onProgress(percent)
+                val stop = callback { listener.onProgress(percent) }
                 if (stop != WhisperStatus.OK) return stopped(handle, stop)
             }
             if (step < n && announceSegments) {
-                val stop = listener.onNewSegments(step + announcedIndexOffset, 1)
+                val stop = callback { listener.onNewSegments(step + announcedIndexOffset, 1) }
                 if (stop != WhisperStatus.OK) return stopped(handle, stop)
             }
             if (step + 1 == blockAfterAnnounced) {
@@ -53,6 +53,13 @@ internal class FakeTranscriptionCallbacks(private val bridge: FakeWhisperBridge)
             }
         }
         return if (bridge.abortRequested(handle)) cancelled() else WhisperStatus.OK
+    }
+
+    /** The platform bridges never let an exception unwind through native frames: they drop it and stop the decode. */
+    private inline fun callback(block: () -> Int): Int = try {
+        block()
+    } catch (_: Throwable) {
+        WhisperStatus.NATIVE_FAILURE
     }
 
     private fun stopped(handle: Long, status: Int): Int {

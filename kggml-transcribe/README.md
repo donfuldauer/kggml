@@ -50,6 +50,7 @@ suspend fun dictate(microphone: Flow<FloatArray>) { // 16 kHz mono; pass the rea
 - One Moonshine decode covers at most 81.92 s of audio (the model's position table, transcribe.cpp's `max_audio_ms`).
   `transcribe` rejects a longer recording with `InvalidInputException` (split it, or stream it with a VAD); a stream
   continues in a new native stream after 81.92 s, so a word at that boundary can be cut. Use the VAD for dictation.
+  FastConformer models have no such limit, but the memory of one decode grows with the length of its audio.
 - Moonshine may revise text it has already committed (a comma, a capital letter). Committed text is never rewritten:
   the rest of that native stream is reported as a partial hypothesis and committed when the stream (or VAD turn) ends.
 - Any sample rate from 1 kHz to 384 kHz and up to 8 interleaved channels are converted to 16 kHz mono by the runtime's

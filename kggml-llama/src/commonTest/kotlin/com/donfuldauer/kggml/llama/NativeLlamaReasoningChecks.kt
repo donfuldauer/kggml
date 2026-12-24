@@ -27,6 +27,7 @@ internal val THINKING: ChatTemplate = ChatTemplate.Jinja(
 internal suspend fun LlamaEngine.checkReasoning(twoLetters: GenerationOptions) {
     checkForcedOpenThinkingIsReasoning(twoLetters)
     checkReasoningHistoryAndPrefill(twoLetters)
+    checkBuiltinNameAsJinjaText(twoLetters)
 }
 
 /** With the generation prompt opening the thinking block, every generated letter is reasoning; HIDE drops it, RAW keeps it unparsed. */
@@ -75,4 +76,21 @@ internal suspend fun LlamaEngine.checkReasoningHistoryAndPrefill(twoLetters: Gen
     // The model's own template continues a final assistant message too.
     val plain = listOf(ChatMessage.user("ab"), ChatMessage.assistant("a"))
     assertEquals("user ab</s>assistant a", engine.formatChat(plain))
+}
+
+/** A Jinja text that is a builtin format's name gives [chatReply] the conversation in that format, as it gives [chatText]. */
+internal suspend fun LlamaEngine.checkBuiltinNameAsJinjaText(twoLetters: GenerationOptions) {
+    val engine = this
+    val messages = listOf(ChatMessage.user("ab"))
+    val builtin = ChatOptions(ChatTemplate.Builtin("llama3"))
+    val named = ChatOptions(ChatTemplate.Jinja("llama3"))
+    val prompt = engine.formatChat(messages, builtin)
+    assertTrue("ab" in prompt, prompt)
+    assertEquals(prompt, engine.formatChat(messages, named))
+    engine.clearSession()
+    val text = engine.chatText(messages, twoLetters, builtin).text
+    val tokens = engine.sessionTokenCount
+    engine.clearSession()
+    assertEquals(text, engine.chatReply(messages, twoLetters, named).message.content)
+    assertEquals(tokens, engine.sessionTokenCount, "the parsed chat evaluates the same prompt")
 }

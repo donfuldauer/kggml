@@ -63,6 +63,18 @@
 # (and pmid.hpp, which includes it too) with quotes, so the patched copy next to the patched stable-diffusion.cpp wins;
 # pmid.hpp is copied verbatim for the same reason.
 #
+# LoRA merging (MERGE mode, StableDiffusionGGML::apply_loras_immediately() and LoraModel::apply()): upstream recorded what
+# it merged only after merging every LoRA, skipped a LoRA it could not load and ignored a failed merge graph, so a failure
+# left curr_lora_state and the weights out of step and later generations ran on wrong weights. The patched copies record
+# each LoRA as it is merged, throw LoraMismatch for one that cannot be loaded and std::runtime_error for a failed graph,
+# and keep kggml_lora_merge_incomplete set when the weights may hold part of a LoRA (kggml_sd_lora_merge_incomplete();
+# kggml_diffusion_generate() retires the context). LoRAs whose weight did not change are skipped: upstream merged them
+# again with a delta of 0. lora.hpp casts quantized tensors to F32 with ggml_cast() instead of ggml_ext_cast_f32(), whose
+# ggml_mul_mat() with a quantized second operand aborts the process on the CPU backend (Vulkan keeps upstream's cast).
+#
+# kggml_sd_free_compute_buffers() (src/sd_compute_buffers.hpp) is appended to the patched stable-diffusion.cpp: a
+# generation left by an exception (an abort) frees the compute buffers upstream frees only on its return paths.
+#
 # #410: stable-diffusion.cpp's live-preview hook (sd_set_preview_callback()) and its mode / denoised / noisy settings are
 # process-wide, and its interval is never applied. The patched copy reads them from the generation running on the
 # calling thread instead (src/sd_preview.hpp): prepare_sample_preview_context() takes kggml_sd_preview_callback() /
@@ -382,12 +394,155 @@ function(_kggml_sd_patch_lora content_var)
             }\n"
         "#411 lora.hpp delta size assert"
     )
+    _kggml_sd_replace_once(_content
+[=[        dry_run = false;
+        model_loader.load_tensors(on_new_tensor_cb, n_threads);
+]=]
+[=[        dry_run = false;
+        if (!model_loader.load_tensors(on_new_tensor_cb, n_threads)) {  // kggml: upstream used the partly read LoRA
+            return false;
+        }
+]=]
+        "LoRA load failure"
+    )
+    _kggml_sd_replace_once(_content
+[=[        GGMLRunner::compute<float>(get_graph, n_threads, false, true);
+]=]
+[=[        if (!GGMLRunner::compute<float>(get_graph, n_threads, false, true).has_value()) {  // kggml: upstream ignored it
+            throw std::runtime_error("merging LoRA '" + file_path + "' into the model's weights failed (a graph compute failed)");
+        }
+]=]
+        "LoRA merge compute failure"
+    )
+    # Every cast of a LoRA or model tensor goes through kggml_sd_cast_f32(), defined after ggml_extend.hpp below.
+    _kggml_sd_replace_n(_content "ggml_ext_cast_f32(" "kggml_sd_cast_f32(" 18 "LoRA casts to F32")
+    _kggml_sd_replace_once(_content
+[=[#include "ggml_extend.hpp"
+]=]
+[=[#include "ggml_extend.hpp"
+
+// kggml: ggml_ext_cast_f32() for quantized tensors too; its ggml_mul_mat() aborts the process on the CPU backend there.
+inline ggml_tensor* kggml_sd_cast_f32(ggml_context* ctx, ggml_backend_t backend, ggml_tensor* a) {
+    if (ggml_is_quantized(a->type) && !sd_backend_is(backend, "Vulkan")) {
+        return ggml_cast(ctx, a, GGML_TYPE_F32);
+    }
+    return ggml_ext_cast_f32(ctx, backend, a);
+}
+]=]
+        "LoRA cast helper"
+    )
     cmake_path(SET _kggml_sd_lora_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_lora.hpp")
     set(${content_var}
         "// kggml #411: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
 #include \"${_kggml_sd_lora_header}\"
+#include <stdexcept>
 #include <string>
 ${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
+# Keeps curr_lora_state in step with the weights when merging LoRAs fails, and skips LoRAs that did not change.
+function(_kggml_sd_patch_lora_merge content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[    std::unordered_map<std::string, float> curr_lora_state;
+]=]
+[=[    std::unordered_map<std::string, float> curr_lora_state;
+    // kggml: a LoRA merge failed after it may have changed weights (kggml_sd_lora_merge_incomplete()).
+    bool kggml_lora_merge_incomplete = false;
+]=]
+        "LoRA merge state"
+    )
+    _kggml_sd_replace_once(_content
+[=[        if (lora_state_diff.empty()) {
+            return;
+        }
+
+        LOG_INFO("apply lora immediately");
+
+        size_t rm = lora_state_diff.size() - lora_state.size();
+]=]
+[=[        size_t rm = lora_state_diff.size() - lora_state.size();
+        // kggml: upstream merged a LoRA whose multiplier did not change again, with a delta of 0.
+        for (auto it = lora_state_diff.begin(); it != lora_state_diff.end();) {
+            it = it->second == 0.f ? lora_state_diff.erase(it) : std::next(it);
+        }
+
+        if (lora_state_diff.empty()) {
+            curr_lora_state = lora_state;
+            return;
+        }
+
+        LOG_INFO("apply lora immediately");
+
+]=]
+        "LoRA merge of unchanged LoRAs"
+    )
+    _kggml_sd_replace_once(_content
+[=[            if (!lora || lora->lora_tensors.empty()) {
+                continue;
+            }
+            lora->apply(tensors, version, n_threads);
+            lora->free_params_buffer();
+]=]
+[=[            if (!lora || lora->lora_tensors.empty()) {
+                // kggml: upstream skipped it and still recorded it as merged.
+                throw kggml::diffusion::LoraMismatch("LoRA '" + kv.first + "' could not be loaded to merge it");
+            }
+            kggml_lora_merge_incomplete = true;
+            try {
+                lora->apply(tensors, version, n_threads);
+            } catch (const kggml::diffusion::LoraMismatch&) {
+                kggml_lora_merge_incomplete = false;  // thrown while building the graph: no weight changed
+                throw;
+            }
+            kggml_lora_merge_incomplete = false;
+            lora->free_params_buffer();
+            // kggml: recorded per LoRA, so a later one that fails leaves the state matching the weights.
+            if (auto merged = lora_state.find(kv.first); merged != lora_state.end()) {
+                curr_lora_state[kv.first] = merged->second;
+            } else {
+                curr_lora_state.erase(kv.first);
+            }
+]=]
+        "LoRA merge loop"
+    )
+    set(${content_var} "${_content}" PARENT_SCOPE)
+endfunction()
+
+# Appends kggml_sd_free_compute_buffers() (src/sd_compute_buffers.hpp).
+function(_kggml_sd_append_free_compute_buffers content_var)
+    cmake_path(
+        SET _kggml_sd_buffers_header
+        NORMALIZE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_compute_buffers.hpp"
+    )
+    set(${content_var}
+        "${${content_var}}
+// Appended by kggml-sd-patch.cmake: frees the compute buffers of a generation left by an exception.
+#include \"${_kggml_sd_buffers_header}\"
+void kggml_sd_free_compute_buffers(sd_ctx_t* sd_ctx) noexcept {
+    if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
+        return;
+    }
+    StableDiffusionGGML& sd = *sd_ctx->sd;
+    for (const auto& model : {sd.diffusion_model, sd.high_noise_diffusion_model}) {
+        if (model) {
+            model->free_compute_buffer();
+        }
+    }
+    if (sd.control_net) {
+        sd.control_net->free_control_ctx();
+        sd.control_net->free_compute_buffer();
+    }
+    for (const auto& vae : {sd.first_stage_model, sd.preview_vae}) {
+        if (vae) {
+            vae->free_compute_buffer();
+        }
+    }
+}
+"
         PARENT_SCOPE
     )
 endfunction()
@@ -423,6 +578,21 @@ function(_kggml_sd_append_lora_check content_var)
     )
 endfunction()
 
+# Appends the test hooks' model (src/sd_test_model.inl), compiled in KGGML_DIFFUSION_TEST_HOOKS builds only.
+function(_kggml_sd_append_test_model content_var)
+    cmake_path(SET _kggml_sd_test_model NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_test_model")
+    set(${content_var}
+        "${${content_var}}
+// Appended by kggml-sd-patch.cmake: the fake model of the test hooks.
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+#include \"${_kggml_sd_test_model}.hpp\"
+#include \"${_kggml_sd_test_model}.inl\"
+#endif
+"
+        PARENT_SCOPE
+    )
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -437,6 +607,9 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_append_spatial_multiple(_sd)
     file(READ "${src_dir}/lora.hpp" _kggml_sd_lora_hpp)
     _kggml_sd_append_lora_check(_sd)
+    _kggml_sd_patch_lora_merge(_sd)
+    _kggml_sd_append_free_compute_buffers(_sd)
+    _kggml_sd_append_test_model(_sd)
     _kggml_sd_patch_lora(_kggml_sd_lora_hpp)
     _kggml_sd_patch_phases(_sd)
     _kggml_sd_patch_previews(_sd)

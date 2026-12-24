@@ -4,8 +4,8 @@
 #
 # Each case writes $STATE_DIR/state.json: {"pulls": [pull, ...] (what commits/<sha>/pulls lists),
 # "reviews": {"<pr>": [review, ...]}, "now": {"<pr>": pull} (what pulls/<pr> returns after the checks were read;
-# default: the listed pull)} and $STATE_DIR/wait.<pr> (the waiter's exit code for that PR; default 0). The fake gh
-# applies --jq with jq, records every approval in $STATE_DIR/approved, and fails every call when $STATE_DIR/down exists.
+# default: the listed pull), "badreviews": true (the review list answers with an empty body)} and $STATE_DIR/wait.<pr> (the waiter's exit code for that PR; default 0). The fake gh
+# applies --jq with jq (to every page of the review list with --paginate, else to the first), records every approval in $STATE_DIR/approved, and fails every call when $STATE_DIR/down exists.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APPROVE="$REPO_ROOT/scripts/ci/auto-approve-pr.sh"
@@ -23,7 +23,7 @@ if os.path.exists(os.path.join(d, "down")):
 state = json.load(open(os.path.join(d, "state.json")))
 args = sys.argv[1:]
 assert args[0] == "api", args
-method, jq, fields, rest = "GET", None, {}, args[1:]
+method, jq, fields, rest, paginate = "GET", None, {}, args[1:], False
 path = None
 i = 0
 while i < len(rest):
@@ -32,15 +32,23 @@ while i < len(rest):
         method = rest[i + 1]; i += 2
     elif a == "--jq":
         jq = rest[i + 1]; i += 2
+    elif a == "--paginate":
+        paginate = True; i += 1
     elif a == "-f":
         k, v = rest[i + 1].split("=", 1); fields[k] = v; i += 2
     else:
         path = a; i += 1
 sha = "a" * 40
+pages = None
 if path == f"repos/o/r/commits/{sha}/pulls?per_page=100":
     out = state["pulls"]
 elif path.startswith("repos/o/r/pulls/") and path.endswith("/reviews?per_page=100"):
-    out = state.get("reviews", {}).get(path.split("/")[4], [])
+    reviews = state.get("reviews", {}).get(path.split("/")[4], [])
+    pages = [reviews[i:i + 100] for i in range(0, len(reviews), 100)] or [[]]
+    if not paginate:
+        pages = pages[:1]
+    if state.get("badreviews"):
+        pages = []
 elif path.startswith("repos/o/r/pulls/") and path.endswith("/reviews") and method == "POST":
     with open(os.path.join(d, "approved"), "a") as f:
         f.write(f'{path.split("/")[4]} {fields["event"]} {fields["commit_id"]}\n')
@@ -51,7 +59,7 @@ elif path.startswith("repos/o/r/pulls/"):
 else:
     sys.stderr.write(f"unexpected gh call: {args}\n")
     sys.exit(2)
-text = json.dumps(out)
+text = "\n".join(json.dumps(page) for page in ([out] if pages is None else pages))
 if jq:
     text = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True, check=True).stdout
 print(text, end="" if jq else "\n")
@@ -128,6 +136,19 @@ case_dir already "{\"pulls\": [$(pull 1)], \"reviews\": {\"1\": [$(review 'bot[b
 expect already 0 ""
 case_dir stale "{\"pulls\": [$(pull 1)], \"reviews\": {\"1\": [$(review 'bot[bot]' APPROVED "$OTHER"), $(review coderabbitai APPROVED "$SHA"), $(review 'bot[bot]' COMMENTED "$SHA")]}}"
 expect stale 0 "1 APPROVE $SHA"
+# More than one page of reviews (oldest first): an approval of the head on a later page (or an earlier one) counts,
+# and without one the head is approved once.
+old100="$(review coderabbitai COMMENTED "$OTHER")"
+for _ in {1..99}; do old100+=", $(review coderabbitai COMMENTED "$OTHER")"; done
+case_dir page2 "{\"pulls\": [$(pull 1)], \"reviews\": {\"1\": [$old100, $(review 'bot[bot]' APPROVED "$SHA")]}}"
+expect page2 0 ""
+case_dir page1of2 "{\"pulls\": [$(pull 1)], \"reviews\": {\"1\": [$(review 'bot[bot]' APPROVED "$SHA"), $old100]}}"
+expect page1of2 0 ""
+case_dir page2stale "{\"pulls\": [$(pull 1)], \"reviews\": {\"1\": [$old100, $(review 'bot[bot]' APPROVED "$OTHER")]}}"
+expect page2stale 0 "1 APPROVE $SHA"
+# An answer that is not a review list is unreadable, never "not approved yet".
+case_dir badreviews "{\"pulls\": [$(pull 1)], \"badreviews\": true}"
+expect badreviews 3 ""
 # The head moved or the PR became a draft while the checks were read.
 case_dir moved "{\"pulls\": [$(pull 1)], \"now\": {\"1\": $(pull 1 owner false o/r "$OTHER")}}"
 expect moved 0 ""

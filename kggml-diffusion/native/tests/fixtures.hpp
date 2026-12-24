@@ -69,7 +69,8 @@ enum class TinyLora {
 };
 
 /// Writes `variant` to a fresh temp .gguf file (written through the ggml gguf_* API; deterministic xorshift values).
-std::string write_tiny_lora(TinyLora variant);
+/// `in` is the input size of its down matrix (256 for kggml_diffusion_test_context_create_merge_model()).
+std::string write_tiny_lora(TinyLora variant, int64_t in = 16);
 
 /// The up (ne = [4, 8]) and down (ne = [16, 4]) values TinyLora::Valid holds, in ggml element order.
 void tiny_lora_up_down(std::vector<float> & up, std::vector<float> & down);

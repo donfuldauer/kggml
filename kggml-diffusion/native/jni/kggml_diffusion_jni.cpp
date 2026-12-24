@@ -60,9 +60,11 @@ constexpr jsize kGenerateIntCount = 16; // width, height, sample_steps, sample_m
 constexpr jsize kGenerateFloatCount = 3; // cfg_scale, distilled_guidance, strength
 constexpr jsize kImageDimsCount = 3;     // width, height, channels
 
-/// Runs `body` (returning jint status) behind the FFI exception firewall.
+/// Runs `body` (returning jint status) behind the FFI exception firewall. The thread's last error is cleared first: a
+/// failure of the JNI layer itself (bad arguments, no memory for the input copies) must not report an earlier call's.
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
+    kggml_diffusion_clear_last_error();
     try {
         return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {

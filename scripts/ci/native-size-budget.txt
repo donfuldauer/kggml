@@ -49,7 +49,7 @@ android-arm64-v8a    libkggml_transcribe_jni.so                   51
 android-arm64-v8a    libkggml_upscaler.so                         840
 android-arm64-v8a    libkggml_upscaler_jni.so                     40
 android-arm64-v8a    libkggml_whisper.so                          581
-android-arm64-v8a    libkggml_whisper_jni.so                      76
+android-arm64-v8a    libkggml_whisper_jni.so                      81
 
 android-x86_64       libc++_shared.so                             1359
 android-x86_64       libggml-base.so                              823
@@ -82,4 +82,4 @@ android-x86_64       libkggml_transcribe_jni.so                   49
 android-x86_64       libkggml_upscaler.so                         933
 android-x86_64       libkggml_upscaler_jni.so                     39
 android-x86_64       libkggml_whisper.so                          619
-android-x86_64       libkggml_whisper_jni.so                      74
+android-x86_64       libkggml_whisper_jni.so                      78

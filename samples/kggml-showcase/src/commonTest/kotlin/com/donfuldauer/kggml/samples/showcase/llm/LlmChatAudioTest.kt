@@ -215,6 +215,48 @@ class LlmChatAudioTest {
     }
 
     @Test
+    fun answeredClipsAreNotResentToAModelWithoutAudio() = runTest {
+        val capture = FakeAudioCapture()
+        val factory = FakeChatModelFactory { it.supportsAudio = it.spec.modelPath == "/models/ultravox.gguf" }
+        val h = AudioHarness(this, factory, capture = capture)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        for (question in listOf("What is said?", "")) {
+            h.controller.startAudioRecording()
+            advanceUntilIdle()
+            capture.sendMs(200)
+            advanceUntilIdle()
+            h.controller.stopAudioRecording()
+            advanceUntilIdle()
+            h.say(question)
+            advanceUntilIdle()
+            assertEquals("Heard 1 clip(s).", h.state.messages.last().content)
+        }
+
+        h.controller.useModel("/models/text.gguf")
+        h.say("Thanks")
+        advanceUntilIdle()
+        assertNull(h.state.error)
+        assertEquals("Echo: Thanks", h.state.messages.last().content)
+        val sent = h.model.calls.single()
+        assertTrue(sent.audio.isEmpty())
+        // The turns stay, so user and assistant still alternate; a turn that was only a clip says so.
+        assertEquals(
+            listOf("What is said?", "Heard 1 clip(s).", "(audio clip)", "Heard 1 clip(s).", "Thanks"),
+            sent.messages.map { it.content }.takeLast(5),
+        )
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        assertTrue(h.model.formatCalls.single().audio.isEmpty())
+
+        // The conversation on screen keeps the clips: a model that takes audio hears them again.
+        h.controller.useModel("/models/ultravox.gguf")
+        h.say("And now?")
+        advanceUntilIdle()
+        assertEquals(2, h.model.calls.single().audio.size)
+    }
+
+    @Test
     fun closingStopsARunningRecording() = runTest {
         val (h, capture) = audioHarness()
         h.controller.startAudioRecording()

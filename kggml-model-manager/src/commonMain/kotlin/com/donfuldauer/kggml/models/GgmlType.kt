@@ -44,6 +44,9 @@ public enum class GgmlType(public val id: Int, public val blockSize: Int, public
     TQ2_0(35, 256, 66),
     MXFP4(39, 32, 17),
     NVFP4(40, 64, 36),
+    Q1_0(id = 41, blockSize = 128, typeSize = 18),
+    Q2_0(id = 42, blockSize = 64, typeSize = 18),
+    F8_E4M3(id = 43, blockSize = 1, typeSize = 1),
     ;
 
     /** Whether this is a block-quantized type (as opposed to a plain float/int type). */

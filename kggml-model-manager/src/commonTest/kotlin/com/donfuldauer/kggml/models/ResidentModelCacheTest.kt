@@ -9,6 +9,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class ResidentModelCacheTest {
@@ -272,5 +275,113 @@ class ResidentModelCacheTest {
         cache.put("a", Long.MAX_VALUE, FakeModel("a")).close()
         cache.put("b", Long.MAX_VALUE, FakeModel("b")).close()
         assertEquals(Long.MAX_VALUE, cache.residentBytes)
+    }
+
+    @Test
+    fun getOrPutReturnsItsLeaseWhenClosingTheDuplicateFails() = runTest {
+        val cache = ResidentModelCache()
+        val resident = FakeModel("resident")
+        val failure = assertFailsWith<IllegalStateException> {
+            cache.getOrPut<AutoCloseable>("k", 1) {
+                cache.put("k", 1, resident).close() // another caller loads the same key meanwhile
+                AutoCloseable { error("close failed") }
+            }
+        }
+        assertEquals("close failed", failure.message)
+        assertTrue(cache.remove("k"), "no caller holds a lease")
+        assertEquals(1, resident.closeCount)
+    }
+
+    @Test
+    fun getOrPutKeepsTheResidentModelWhenTheLoaderReturnsThatInstance() = runTest {
+        val cache = ResidentModelCache()
+        val shared = CompletableDeferred<FakeModel>() // one memoized load, awaited by both callers
+        val first = async { cache.getOrPut("k", 1) { shared.await() } }
+        val second = async { cache.getOrPut("k", 1) { shared.await() } }
+        runCurrent()
+        val model = FakeModel("shared")
+        shared.complete(model)
+        val leases = listOf(first.await(), second.await())
+        leases.forEach { assertSame(model, it.resource) }
+        assertEquals(0, model.closeCount, "the model is leased")
+        leases.forEach { it.close() }
+        cache.close()
+        assertEquals(1, model.closeCount)
+    }
+
+    @Test
+    fun anInstanceUnderTwoKeysIsNotClosedWhileOneOfThemIsLeased() = runTest {
+        for (insert in listOf<suspend (ResidentModelCache, String, Long, FakeModel) -> ModelLease<FakeModel>>(
+            { cache, key, bytes, model -> cache.put(key, bytes, model) },
+            { cache, key, bytes, model -> cache.getOrPut(key, bytes) { model } },
+        )) {
+            val cache = ResidentModelCache(budgetBytes = 100)
+            val model = FakeModel("shared")
+            insert(cache, "a", 80, model).close()
+            val lease = insert(cache, "b", 90, model)
+            assertEquals(0, model.closeCount, "leased under b")
+            assertEquals(90L, cache.residentBytes, "one model, resident once")
+            assertEquals(emptyList(), cache.evict(MemoryPressureLevel.CRITICAL))
+            assertFalse(cache.remove("a"), "the model is leased")
+            assertEquals(0, model.closeCount)
+            lease.close()
+            assertEquals(listOf("a", "b"), cache.evict(MemoryPressureLevel.CRITICAL))
+            assertEquals(1, model.closeCount, "closed once")
+        }
+    }
+
+    @Test
+    fun removingOrReplacingOneKeyOfAnInstanceKeepsItForTheOther() {
+        val cache = ResidentModelCache()
+        val model = FakeModel("shared")
+        for (key in listOf("a", "b", "c")) cache.put(key, 1, model).close()
+        assertTrue(cache.remove("a"))
+        cache.put("b", 1, FakeModel("other")).close()
+        assertEquals(0, model.closeCount, "still resident under c")
+        assertSame(model, cache.acquire<FakeModel>("c")!!.also { it.close() }.resource)
+        assertTrue(cache.remove("c"))
+        assertEquals(1, model.closeCount)
+    }
+
+    @Test
+    fun anInstanceUnderTwoKeysIsAsRecentAsItsLatestUse() {
+        val cache = ResidentModelCache(budgetBytes = 100)
+        val shared = FakeModel("shared")
+        val other = FakeModel("other")
+        cache.put("a", 40, shared).close()
+        cache.put("other", 40, other).close()
+        cache.put("b", 40, shared).close()
+        cache.put("c", 40, FakeModel("c")).close()
+        assertEquals(1, other.closeCount)
+        assertEquals(0, shared.closeCount)
+        assertEquals(listOf("a", "b", "c"), cache.keys)
+    }
+
+    @Test
+    fun getOrPutDoesNotCloseAnInstanceResidentUnderAnotherKey() = runTest {
+        val cache = ResidentModelCache()
+        val shared = FakeModel("shared")
+        val sharedLease = cache.put("a", 1, shared)
+        // Another caller registers a model under "b" while the loader runs, and the loader returns a's instance.
+        val lease = cache.getOrPut("b", 1) {
+            cache.put("b", 1, FakeModel("b")).close()
+            shared
+        }
+        assertEquals("b", lease.resource.name)
+        assertEquals(0, shared.closeCount)
+        assertFailsWith<IllegalArgumentException> { cache.getOrPut("c", -1) { shared } }
+        assertEquals(0, shared.closeCount, "the insertion failed, but a still holds the model")
+        sharedLease.close()
+        lease.close()
+    }
+
+    @Test
+    fun closeClosesAnInstanceUnderTwoKeysOnce() {
+        val cache = ResidentModelCache()
+        val model = FakeModel("shared")
+        cache.put("a", 1, model).close()
+        cache.put("b", 1, model).close()
+        cache.close()
+        assertEquals(1, model.closeCount)
     }
 }
