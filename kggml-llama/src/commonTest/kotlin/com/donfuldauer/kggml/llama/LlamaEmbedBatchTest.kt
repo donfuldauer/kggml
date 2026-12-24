@@ -103,22 +103,35 @@ class LlamaEmbedBatchTest {
 
     @Test
     fun anAbortBetweenTwoBatchesStopsTheNextOne() = runTest {
-        lateinit var engine: LlamaEngine
-        // Signalled once the first batch's work is done: the second one must see it.
-        var abort = true
+        var evaluated = 0
         val bridge = FakeLlamaBridge(
-            onDecode = { fake, _, _ ->
-                if (abort && fake.embedBatches.items.size == 2) assertTrue(engine.abortActiveGeneration())
+            onDecode = { _, _, _ ->
+                evaluated++
                 LlamaStatus.OK
             },
         )
-        engine = openTestEngine(bridge, contextConfig = config)
-        engine.use {
-            assertFailsWith<InferenceCancelledException> { it.embed(List(9) { "a" }) }
-            assertEquals(2, bridge.embedBatches.items.size)
-            abort = false
-            assertEquals(9, it.embed(List(9) { "a" }).size, "an earlier abort does not reach the next call")
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            // Signalled while the first batch's vectors are read, when nothing is being decoded.
+            var reads = 0
+            bridge.onEmbeddings = { if (++reads == 3) assertTrue(engine.abortActiveGeneration()) }
+            assertFailsWith<InferenceCancelledException> { engine.embed(List(9) { "a" }) }
+            assertEquals(3, reads, "the first batch's three vectors")
+            assertEquals(1, evaluated, "the second batch is refused before it is evaluated")
+            bridge.onEmbeddings = {}
+            assertEquals(9, engine.embed(List(9) { "a" }).size, "an earlier abort does not reach the next call")
         }
+    }
+
+    @Test
+    fun closeStopsTheListBeforeTheNextTextIsTokenized() = runTest {
+        val bridge = FakeLlamaBridge()
+        val engine = openTestEngine(bridge, contextConfig = config)
+        var tokenized = 0
+        bridge.onTokenize = { if (++tokenized == 2) engine.close() }
+        assertFailsWith<InferenceCancelledException> { engine.embed(List(9) { "a" }) }
+        assertEquals(2, tokenized)
+        assertTrue(bridge.embedBatches.items.isEmpty())
+        engine.closeAndAwait()
     }
 
     @Test

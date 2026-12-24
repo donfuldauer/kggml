@@ -214,6 +214,12 @@ internal class FakeLlamaBridge(
     private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
 
+    /** Invoked by every [tokenize]. */
+    var onTokenize: () -> Unit = {}
+
+    /** Invoked by every [embeddings] read, i.e. between the decodes of `embed(texts)`. */
+    var onEmbeddings: () -> Unit = {}
+
     /** The [embedBatch] calls, as the token lists of their sequences. */
     val embedBatches = ConcurrentLog<List<List<Int>>>()
     private val sequenceLengths = HashMap<Long, IntArray>()
@@ -416,6 +422,7 @@ internal class FakeLlamaBridge(
 
     override fun tokenize(model: Long, utf8: ByteArray, addSpecial: Boolean, parseSpecial: Boolean): RawTokensResult {
         checkLive(model, "model")
+        onTokenize()
         textTokenizes.add(TextTokenizeCall(utf8.decodeToString(), addSpecial, parseSpecial))
         val body = utf8.map { (it.toInt() and 0xFF) + BYTE_BASE }
         return RawTokensResult(LlamaStatus.OK, (if (addSpecial) listOf(BOS) + body else body).toIntArray())
@@ -583,6 +590,7 @@ internal class FakeLlamaBridge(
 
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult {
         checkLive(context, "context")
+        onEmbeddings()
         val n = (sequenceLengths[context]?.get(seqId) ?: kvLength(context)).toFloat()
         return RawFloatsResult(LlamaStatus.OK, if (normalize) floatArrayOf(1f, 0f, 0f, 0f) else floatArrayOf(n, 0f, 0f, 0f))
     }

@@ -835,8 +835,8 @@ public class LlamaEngine internal constructor(
      * [LlamaContextConfig.embeddingPooling] (for causal LMs usually the last token's hidden state).
      *
      * @param normalize L2-normalize the vector (unit length), e.g. for cosine similarity.
-     * @throws InvalidInputException if [text] is empty or longer than [LlamaContextConfig.embeddingContextLength]
-     *   tokens.
+     * @throws InvalidInputException if [text] produces no tokens (e.g. an empty text with a vocabulary that adds no
+     *   BOS) or more than [LlamaContextConfig.embeddingContextLength].
      */
     public suspend fun embed(text: String, normalize: Boolean = true): FloatArray = serial {
         val bridge = bridges.get()
@@ -866,14 +866,15 @@ public class LlamaEngine internal constructor(
      *
      * @param normalize L2-normalize the vectors (unit length), e.g. for cosine similarity.
      * @return one vector per text; empty for an empty list.
-     * @throws InvalidInputException if a text is empty or longer than [LlamaContextConfig.embeddingContextLength]
-     *   tokens; the message names its index.
+     * @throws InvalidInputException if a text produces no tokens (as in [embed] of one text) or more than
+     *   [LlamaContextConfig.embeddingContextLength]; the message names its index.
      */
     @ExperimentalKggmlApi
     public suspend fun embed(texts: List<String>, normalize: Boolean = true): List<FloatArray> = serial {
         val bridge = bridges.get()
         val inputs = texts.mapIndexed { index, text ->
             currentCoroutineContext().ensureActive()
+            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while embedding")
             bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
         }
         val batches = embeddingBatches(inputs, contextConfig.embeddingContextLength, contextConfig.embeddingMaxSequences)

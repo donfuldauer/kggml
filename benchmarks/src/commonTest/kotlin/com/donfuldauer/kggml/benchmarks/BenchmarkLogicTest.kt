@@ -475,7 +475,7 @@ class EmbeddingsWorkloadTest {
     fun cosineSimilarity() {
         assertEquals(1.0, BenchmarkRunner.cosine(floatArrayOf(1f, 2f), floatArrayOf(2f, 4f)), 1e-9)
         assertEquals(0.0, BenchmarkRunner.cosine(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f)), 1e-9)
-        assertFalse(BenchmarkRunner.cosine(floatArrayOf(0f), floatArrayOf(1f)) >= BenchmarkScenario.LlamaEmbeddings.MIN_COSINE)
+        assertEquals(0.0, BenchmarkRunner.cosine(floatArrayOf(0f), floatArrayOf(1f)), "undefined, and not a NaN in the report")
     }
 }
 

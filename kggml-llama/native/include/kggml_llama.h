@@ -207,7 +207,8 @@ typedef struct kggml_llama_context_params {
                              /* != 0 (-1 turns flash attention on)                                    */
     uint32_t n_outputs_max;  /* max output rows (logits) per llama_decode() call, 0 = n_batch (default): */
                              /* sizes the compute buffer's n_vocab x rows logits. >= n_seq_max, and 0  */
-                             /* or >= n_batch with embeddings = 1 (every token is an output there)     */
+                             /* or >= n_batch with embeddings = 1 (every token is an output there; a   */
+                             /* cap below the n_batch rounded for n_seq_max > 1 is raised to it)       */
 } kggml_llama_context_params;
 
 /** Fills `params` with defaults. */

@@ -637,10 +637,10 @@ internal class BenchmarkRunner(
         fun outputsMatch(withoutDraft: List<String?>, withDraft: List<String?>): Boolean =
             withoutDraft.isNotEmpty() && withoutDraft.none { it == null } && withoutDraft == withDraft
 
-        /** The cosine similarity of [a] and [b], `NaN` when either is zero. */
+        /** The cosine similarity of [a] and [b], `0` when it is undefined (a zero vector): the report holds no NaN. */
         fun cosine(a: FloatArray, b: FloatArray): Double {
             fun dot(x: FloatArray, y: FloatArray) = x.indices.sumOf { x[it].toDouble() * y[it] }
-            return dot(a, b) / (sqrt(dot(a, a)) * sqrt(dot(b, b)))
+            return (dot(a, b) / (sqrt(dot(a, a)) * sqrt(dot(b, b)))).takeIf { it.isFinite() } ?: 0.0
         }
 
         /** The thread count an engine runs with: its explicit setting, or the runtime's choice for automatic. */
