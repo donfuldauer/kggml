@@ -19,6 +19,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
 | Text generation, structured output, embeddings | `kggml-llama` |
 | Image understanding (vision-language models) | `kggml-llama`, `kggml-llama-multimodal` (call `LlamaMultimodal.install()` once) |
+| Text-to-speech, also without text generation | `kggml-llama`, `kggml-llama-multimodal` (`SpeechSynthesizer`; no `install()` needed) |
 | Reasoning models: the chain of thought separated from the answer | `kggml-llama`, `kggml-llama-agent` (call `LlamaAgent.install()` once) |
 | Text-to-image with SD 1.x / 2.x / XL | `kggml-diffusion` |
 | Text-to-image with SD3 / 3.5, FLUX.1, Chroma | `kggml-diffusion`, `kggml-diffusion-tokenizer-t5` |
@@ -74,7 +75,7 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-runtime-vulkan`, `kggml-runtime-opencl` | GPU backend add-ons | shipped |
 | `kggml-model-manager` | Downloads, SHA-256 verification, RAM estimates | shipped |
 | `kggml-audio` | Microphone capture as `Flow<FloatArray>` | shipped (0.5.0, [#287](https://github.com/donfuldauer/kggml/issues/287)) |
-| `kggml-llama-multimodal` | libmtmd: image input, audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)); later video input, realtime audio, text-to-speech | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
+| `kggml-llama-multimodal` | libmtmd: image input, audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)), text-to-speech ([#414](https://github.com/donfuldauer/kggml/issues/414), 0.7.0); later video input, realtime audio | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-llama-agent` | llama.cpp's chat layer: reasoning separated from the answer ([#407](https://github.com/donfuldauer/kggml/issues/407)); later tool calls | shipped (0.6.0, [#407](https://github.com/donfuldauer/kggml/issues/407)) |
 | `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |

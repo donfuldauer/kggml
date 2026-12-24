@@ -52,7 +52,7 @@
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-apple-static.sh + scripts/ios/build-sample-apps.sh)
 #   bench         (only with --only) the benchmark suite on the host CPU (#288): scripts/ci/benchmark.py fetch-models
-#                 (about 1.4 GB, cached in ~/.cache/kggml/bench-models) and run --set ci on the host native builds
+#                 (about 1.7 GB, cached in ~/.cache/kggml/bench-models) and run --set ci on the host native builds
 #                 (--only native,bench builds them first); prints the table, writes build/benchmarks/report.json
 #   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
 #              for the Linux CI job when a runner fails or hangs (AGENTS.md "When a runner fails or hangs").
@@ -199,7 +199,7 @@ selected() {
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
   # the Apple static libraries and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
-  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.4 GB
+  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.7 GB
   # of models and runs for many minutes (benchmarks.yml, nightly).
   # samples-at-tag builds a published release's samples from Maven Central (post-release.yml, after a release).
   case "${step}" in coverage | instrumented | ios-apps | sample-audit | samples-at-tag | sanitizers | bench) return 1 ;; esac

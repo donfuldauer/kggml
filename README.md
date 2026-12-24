@@ -23,6 +23,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | --- | --- | --- |
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
 | Text generation, structured output, embeddings, image and audio understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images and audio) | `kggml-llama` (+ `kggml-llama-multimodal` for images and audio) |
+| Text-to-speech | [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `libmtmd` (Kokoro, Pocket TTS) | `kggml-llama` + `kggml-llama-multimodal` |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
 | Streaming speech-to-text with Moonshine | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) | `kggml-transcribe` |
@@ -72,7 +73,7 @@ flowchart TD
     W["kggml-whisper<br/>whisper.cpp"]
     T["kggml-transcribe<br/>transcribe.cpp: Moonshine streaming<br/>optional"]
     L["kggml-llama<br/>llama.cpp"]
-    LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
+    LM["kggml-llama-multimodal<br/>libmtmd: image and audio input, speech<br/>optional add-on"]
     LA["kggml-llama-agent<br/>chat parser: reasoning, tool calls<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
@@ -102,7 +103,7 @@ flowchart TD
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
-| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models, and text-to-speech (`SpeechSynthesizer`, from 0.7.0 on). Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
@@ -837,6 +838,22 @@ suspend fun summarize(samples: ShortArray): String {
 }
 ```
 
+The same add-on speaks: `SpeechSynthesizer` turns text into PCM with Kokoro or Pocket TTS, on the CPU and faster than
+real time on a desktop ([models, voices, licenses](kggml-llama-multimodal/README.md#text-to-speech), #414, from 0.7.0 on):
+
+<!-- snippet: llama-speech -->
+```kotlin
+// Text-to-speech is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun speak(text: String, play: suspend (samples: FloatArray, sampleRate: Int) -> Unit) {
+    // Kokoro-82M-F32.gguf and its mmproj-Kokoro-82M-F16.gguf; no LlamaEngine and no install() needed
+    SpeechSynthesizer(modelPath, projectorPath).use { speech ->
+        // Mono PCM, sentence by sentence; cancelling the collector stops the model.
+        speech.speak(text, SpeechOptions(voice = "af_heart")).collect { chunk -> play(chunk, speech.sampleRate) }
+    }
+}
+```
+
 Every generation and transcription reports how long it took (experimental, #413): `GenerationResult.timings` and
 `TokenEvent.Completed.timings` hold the prompt and generation speed and the time to first token, a Whisper
 `TranscriptionResult` (and a stream's `TranscriptionEvent.Completed`) the encoder and decoder time and the real-time
@@ -1148,7 +1165,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-transcribe` (optional, Moonshine) | 0.34 | 0.35 |
 | `kggml-llama` | 4.86 | 5.26 |
-| `kggml-llama-multimodal` (optional, images and audio) | 2.46 | 2.75 |
+| `kggml-llama-multimodal` (optional, images, audio and speech) | 2.46 | 2.75 |
 | `kggml-llama-agent` (optional, reasoning separation) | 2.34 | 2.50 |
 | `kggml-diffusion` | 3.70 | 4.08 |
 | `kggml-diffusion-tokenizer-t5` (optional, SD3 / FLUX.1) | 2.43 | 2.43 |
