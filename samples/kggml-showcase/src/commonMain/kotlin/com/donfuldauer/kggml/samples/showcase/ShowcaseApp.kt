@@ -58,7 +58,15 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelManagerState
 import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import com.donfuldauer.kggml.samples.showcase.models.ResidentState
 import com.donfuldauer.kggml.samples.showcase.models.choicesFor
+import com.donfuldauer.kggml.samples.showcase.speech.AudioPlayback
+import com.donfuldauer.kggml.samples.showcase.speech.SpeakButton
+import com.donfuldauer.kggml.samples.showcase.speech.SpeechController
+import com.donfuldauer.kggml.samples.showcase.speech.SpeechPanel
+import com.donfuldauer.kggml.samples.showcase.speech.SpeechVoiceFactory
+import com.donfuldauer.kggml.samples.showcase.speech.SynthesizerVoiceFactory
+import com.donfuldauer.kggml.samples.showcase.speech.platformAudioPlayback
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.SpeechTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
@@ -105,6 +113,9 @@ data class LlmChatEnvironment(
     /** Sampler seed of chat replies (`null`: random per reply); fixed by tests for deterministic output. */
     val chatSeed: Long? = null,
     val initialBackend: ComputeBackend = ComputeBackend.AUTO,
+    /** Opens the text-to-speech model of "Speak" and the voice conversation (`SpeechSynthesizer`). */
+    val voiceFactory: SpeechVoiceFactory = SynthesizerVoiceFactory,
+    val playback: AudioPlayback = platformAudioPlayback(),
 )
 
 /** Engine and upscaler factories and export target of the Diffusion Image Studio. */
@@ -181,6 +192,19 @@ fun ShowcaseApp(
         )
     }
     DisposableEffect(llmChat) { onDispose { llmChat.close() } }
+    val speech = remember(llmChat, whisperEnvironment) {
+        SpeechController(
+            scope = scope,
+            factory = llmEnvironment.voiceFactory,
+            playback = llmEnvironment.playback,
+            chat = llmChat,
+            transcriberFactory = whisperEnvironment.transcriberFactory,
+            residents = residents,
+            ioDispatcher = ioDispatcher,
+            audioCapture = llmEnvironment.audioCapture,
+        )
+    }
+    DisposableEffect(speech) { onDispose { speech.close() } }
     val diffusionStudio = remember(diffusionEnvironment, residents, ioDispatcher) {
         DiffusionStudioController(
             scope = scope,
@@ -218,10 +242,7 @@ fun ShowcaseApp(
                     }
 
                     ModelKind.LLM, ModelKind.VISION_LLM -> {
-                        val projector = model.projectorId?.let { id ->
-                            manager.state.value.rows.firstOrNull { it.model.id == id }?.installedPath
-                        }
-                        llmChat.useModel(path, projector)
+                        llmChat.useModel(path, manager.projectorOf(model))
                         selectedName = ShowcaseDestination.LLM_CHAT.name
                     }
 
@@ -239,6 +260,11 @@ fun ShowcaseApp(
                         diffusionStudio.useUpscaler(path)
                         selectedName = ShowcaseDestination.DIFFUSION_STUDIO.name
                     }
+
+                    ModelKind.TEXT_TO_SPEECH, ModelKind.TEXT_TO_SPEECH_PROJECTOR -> {
+                        speech.useCatalogModel(model, path, manager.projectorOf(model))
+                        selectedName = ShowcaseDestination.LLM_CHAT.name
+                    }
                 }
             },
         )
@@ -248,7 +274,7 @@ fun ShowcaseApp(
     val resident by residents.state.collectAsState()
     // Downloaded models the feature screens offer next to a custom path.
     val models by modelManager.state.collectAsState()
-    InstalledModelEffects(models, whisperStudio, diffusionStudio)
+    InstalledModelEffects(models, whisperStudio, diffusionStudio, speech)
 
     MaterialTheme {
         val selected = ShowcaseDestination.valueOf(selectedName)
@@ -272,17 +298,36 @@ fun ShowcaseApp(
                     ShowcaseDestination.BACKEND_INSPECTOR -> BackendInspectorScreen(inspector, ioDispatcher)
                     ShowcaseDestination.MODEL_MANAGER -> ModelManagerScreen(modelManager)
                     ShowcaseDestination.WHISPER_STUDIO -> WhisperStudioScreen(whisperStudio, models.choicesFor(ModelSlot.WHISPER))
-                    ShowcaseDestination.LLM_CHAT -> LlmChatScreen(
-                        llmChat,
-                        resident,
-                        modelChoices = models.choicesFor(ModelSlot.LLM),
-                        projectorChoices = models.choicesFor(ModelSlot.VISION_PROJECTOR),
-                    )
+                    ShowcaseDestination.LLM_CHAT -> SpeakingChatScreen(llmChat, speech, resident, models)
                     ShowcaseDestination.DIFFUSION_STUDIO -> DiffusionStudioScreen(diffusionStudio, models.choicesFor(ModelSlot.DIFFUSION))
                 }
             }
         }
     }
+}
+
+/** The installed projector of [model], if it needs one and it is downloaded. */
+private fun ModelManagerController.projectorOf(model: CatalogModel): String? =
+    model.projectorId?.let { id -> state.value.rows.firstOrNull { it.model.id == id }?.installedPath }
+
+/** Uses the downloaded [model] at [path]: a voice (with its [projector]) or the projector of one. */
+private fun SpeechController.useCatalogModel(model: CatalogModel, path: String, projector: String?) =
+    if (model.kind == ModelKind.TEXT_TO_SPEECH) useModel(path, projector) else setProjectorPath(path)
+
+/** The chat with its voice: "Speak" under every answer and the voice conversation below (#414). */
+@Composable
+private fun SpeakingChatScreen(chat: LlmChatController, speech: SpeechController, resident: ResidentState, models: ModelManagerState) {
+    val chatState by chat.state.collectAsState()
+    LlmChatScreen(
+        chat,
+        resident,
+        modelChoices = models.choicesFor(ModelSlot.LLM),
+        projectorChoices = models.choicesFor(ModelSlot.VISION_PROJECTOR),
+        messageActions = { index, text -> SpeakButton(index, text, speech) },
+        chatFooter = {
+            SpeechPanel(speech, chatState.isBusy, models.choicesFor(ModelSlot.TEXT_TO_SPEECH), models.choicesFor(ModelSlot.WHISPER))
+        },
+    )
 }
 
 /** Keeps the feature screens in step with the installed models (out of [ShowcaseApp] to keep it within detekt's limits). */
@@ -291,7 +336,12 @@ private fun InstalledModelEffects(
     models: ModelManagerState,
     whisperStudio: WhisperStudioController,
     diffusionStudio: DiffusionStudioController,
+    speech: SpeechController,
 ) {
+    // "Speak" and the voice conversation use downloaded models without further setup (#414).
+    val voice = models.choicesFor(ModelSlot.TEXT_TO_SPEECH).firstOrNull { it.projectorPath != null }
+    val transcriber = models.choicesFor(ModelSlot.WHISPER).firstOrNull()
+    LaunchedEffect(speech, voice, transcriber) { speech.offerInstalled(voice, transcriber) }
     // The Diffusion Studio's "Upscale" action uses an installed upscaler model; it disappears when none is left (#292).
     val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
     LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }

@@ -256,6 +256,8 @@ private fun useLabel(kind: ModelKind): String = when (kind) {
     ModelKind.VISION_PROJECTOR -> "Use as projector"
     ModelKind.DIFFUSION -> "Use in Diffusion"
     ModelKind.UPSCALER -> "Use for upscaling"
+    ModelKind.TEXT_TO_SPEECH -> "Use as voice"
+    ModelKind.TEXT_TO_SPEECH_PROJECTOR -> "Use as voice projector"
 }
 
 @Composable

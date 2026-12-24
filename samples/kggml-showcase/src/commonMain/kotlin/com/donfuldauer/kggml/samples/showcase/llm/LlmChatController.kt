@@ -25,6 +25,7 @@ import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
+import com.donfuldauer.kggml.samples.showcase.whisper.recordClip
 import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,7 +36,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -748,37 +748,9 @@ class LlmChatController(
      * metering the length on the way; `null` when not a single frame arrived.
      */
     private suspend fun record(capture: AudioCapture, format: CaptureFormat, stop: CompletableDeferred<Unit>): AttachedAudio? {
-        val limit = format.sampleRate * format.channels * MAX_AUDIO_CLIP_SECONDS
-        val chunks = ArrayList<FloatArray>()
-        var total = 0
-        coroutineScope {
-            val pump = launch {
-                capture.frames().collect { chunk ->
-                    val take = minOf(chunk.size, limit - total)
-                    if (take > 0) {
-                        chunks += if (take == chunk.size) chunk else chunk.copyOf(take)
-                        total += take
-                        mutableState.update { it.copy(recordingMs = format.durationMs(total)) }
-                    }
-                    if (total >= limit) stop.complete(Unit)
-                }
-            }
-            val stopper = launch {
-                stop.await()
-                pump.cancel()
-            }
-            pump.join()
-            stopper.cancel()
-        }
-        val size = total / format.channels * format.channels
-        if (size == 0) return null
-        val samples = FloatArray(size)
-        var offset = 0
-        for (chunk in chunks) {
-            val count = minOf(chunk.size, size - offset)
-            chunk.copyInto(samples, offset, 0, count)
-            offset += count
-        }
+        val samples = recordClip(capture, format, stop, MAX_AUDIO_CLIP_SECONDS) { ms ->
+            mutableState.update { it.copy(recordingMs = ms) }
+        } ?: return null
         return AttachedAudio(LlamaAudio.Pcm(samples, format.sampleRate, format.channels))
     }
 

@@ -40,6 +40,9 @@ enum class ModelSlot(
     // The Diffusion Studio's "Upscale" action: PyTorch ESRGAN checkpoints (an ESRGAN .safetensors / .gguf is offered
     // to the diffusion / LLM screens instead, so only catalog upscalers and .pth files land here).
     UPSCALER(setOf(ModelKind.UPSCALER), setOf("pth"), "upscaler"),
+
+    // By name, like transcribe.cpp's files: any other .gguf is an LLM's.
+    TEXT_TO_SPEECH(setOf(ModelKind.TEXT_TO_SPEECH), setOf("gguf"), "text-to-speech"),
     ;
 
     /** Whether a non-catalog file named [fileName] fits this slot (by extension; projectors are named `mmproj…`). */
@@ -50,8 +53,9 @@ enum class ModelSlot(
         val speech = isTranscribeFile(name)
         return when (this) {
             WHISPER -> name.endsWith(".bin") || speech
-            LLM -> !projector && !speech
-            VISION_PROJECTOR -> projector
+            LLM -> !projector && !speech && !isTextToSpeechFile(name)
+            VISION_PROJECTOR -> projector && !isTextToSpeechFile(name)
+            TEXT_TO_SPEECH -> !projector && isTextToSpeechFile(name)
             else -> true
         }
     }
@@ -74,6 +78,14 @@ fun isFastConformerFile(fileName: String): Boolean = baseName(fileName).let { na
     name.endsWith(".gguf") && ("parakeet" in name || ("nemotron" in name && ("asr" in name || "speech" in name)))
 }
 
+/**
+ * Whether [fileName] is a text-to-speech GGUF for `SpeechSynthesizer` (#414), the model or its projector: a `.gguf`
+ * whose name says `kokoro` or `pocket-tts`, as the published and converted files are named.
+ */
+fun isTextToSpeechFile(fileName: String): Boolean = baseName(fileName).let { name ->
+    name.endsWith(".gguf") && ("kokoro" in name || "pocket-tts" in name || "pocket_tts" in name)
+}
+
 /** The lowercase file name of [path] (after its last `/` or `\`): a folder's name never decides a model's engine. */
 private fun baseName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\').lowercase()
 
@@ -84,7 +96,7 @@ fun isTranscribeFile(fileName: String): Boolean = isMoonshineFile(fileName) || i
  * A downloaded model a screen can use.
  *
  * @property id catalog id, or the file name of a non-catalog file (unique within the model folder).
- * @property projectorPath for a vision LLM, the path of its installed projector, if it is downloaded too.
+ * @property projectorPath for a vision LLM or a text-to-speech model, the path of its installed projector, if it is downloaded too.
  * @property diffusionPreset for a diffusion model, the settings it is made for (applied when it is chosen).
  */
 data class ModelChoice(
@@ -104,11 +116,12 @@ fun ModelManagerState.choicesFor(slot: ModelSlot): List<ModelChoice> {
     val installed = rows.filter { it.isInstalled && it.installedPath != null }
     val catalog = installed.filter { it.model.kind in slot.kinds }.map { row ->
         val projector = row.model.projectorId?.let { id -> installed.firstOrNull { it.model.id == id }?.installedPath }
+        val noun = if (row.model.kind == ModelKind.TEXT_TO_SPEECH) "projector" else "vision projector"
         val note = when {
             row.model.diffusionPreset != null -> " · uses ${row.model.diffusionPreset.label}"
             row.model.projectorId == null -> ""
-            projector != null -> " · with its vision projector"
-            else -> " · vision projector not downloaded"
+            projector != null -> " · with its $noun"
+            else -> " · $noun not downloaded"
         }
         ModelChoice(
             row.model.id,
