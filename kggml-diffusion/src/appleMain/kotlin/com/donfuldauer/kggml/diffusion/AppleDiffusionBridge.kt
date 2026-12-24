@@ -176,8 +176,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             val forward = listener?.let { ProgressForward(context, it) }
             val ref = forward?.let { StableRef.create(it) }
             // The images of a batch (#422) too; without a listener kggml_diffusion_generate() rejects the batch.
-            val batch = params.count > 1
-            p.image_cb = if (ref != null && batch) imageCallback else null
+            p.image_cb = if (ref != null && params.count > 1) imageCallback else null
             // Live previews (#410) reach the same listener through the same StableRef; none without a listener.
             p.preview_cb = if (ref != null && params.previewMode != RawGenerateParams.PREVIEW_NONE) previewCallback else null
             try {
@@ -195,17 +194,22 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
                         ).toInt()
                     }
                 }
-                if (forward?.outOfMemory == true) {
-                    kggml_diffusion_clear_last_error() // the message of the abort that stopped the generation
-                    return@memScoped RawImageResult(DiffusionStatus.OUT_OF_MEMORY)
-                }
-                if (status != DiffusionStatus.OK || batch) return@memScoped RawImageResult(status)
-                copyImage(image)
+                if (params.count > 1) batchResult(status, forward) else singleResult(status, image)
             } finally {
                 ref?.dispose()
                 kggml_diffusion_image_free(image.ptr) // no-op for a zeroed (failed) image
             }
         }
+
+    /** The result of a batch (#422), whose images [imageCallback] has already handed over. */
+    private fun batchResult(status: Int, forward: ProgressForward?): RawImageResult {
+        if (forward?.outOfMemory != true) return RawImageResult(status)
+        kggml_diffusion_clear_last_error() // the message of the abort that stopped the generation
+        return RawImageResult(DiffusionStatus.OUT_OF_MEMORY)
+    }
+
+    private fun singleResult(status: Int, image: kggml_diffusion_image): RawImageResult =
+        if (status == DiffusionStatus.OK) copyImage(image) else RawImageResult(status)
 
     /** Copies the RGB8 pixels of [image] into a `ByteArray` (the caller frees the native buffer). */
     private fun copyImage(image: kggml_diffusion_image): RawImageResult {

@@ -204,8 +204,9 @@ public class DiffusionEngine internal constructor(
         get() = abortGate.isArmed
 
     /**
-     * Generates one image, or [DiffusionGenerationParams.count] of them, from [params] as a cold `Flow` of [DiffusionEvent]s. Each collection runs one generation on
-     * the engine thread (collections on the same engine are serialized).
+     * Generates one image, or [DiffusionGenerationParams.count] of them, from [params] as a cold `Flow` of
+     * [DiffusionEvent]s. Each collection runs one generation on the engine thread (collections on the same engine are
+     * serialized).
      *
      * Events, in order:
      * - [DiffusionEvent.Progress] — `step = 0` when sampling starts, then one per completed denoising step

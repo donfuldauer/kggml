@@ -16,13 +16,11 @@ package com.donfuldauer.kggml.diffusion
  * Not thread-safe: used by one generation on the engine thread.
  */
 internal class DiffusionProgressTracker {
-    /** Phase of the last reported point ([DiffusionPhase.DENOISING] before any). */
-    var phase: DiffusionPhase = DiffusionPhase.DENOISING
-        private set
+    /** The last point returned, without its timing. */
+    private var last: DiffusionEvent.Progress? = null
 
-    private var lastStep = -1
-    private var lastTotal = -1
-    private var lastImage = 0
+    /** Phase of the last reported point ([DiffusionPhase.DENOISING] before any). */
+    val phase: DiffusionPhase get() = last?.phase ?: DiffusionPhase.DENOISING
 
     /** Maps one raw progress point of native phase [nativePhase]; returns `null` for a repeat of the previous one. */
     fun onProgress(
@@ -34,15 +32,10 @@ internal class DiffusionProgressTracker {
     ): DiffusionEvent.Progress? {
         val current = phaseOf(nativePhase)
         val total = totalSteps.coerceAtLeast(0)
-        val clamped = step.coerceIn(0, total)
-        val image = imageIndex.coerceAtLeast(0)
-        if (current == phase && clamped == lastStep && total == lastTotal && image == lastImage) return null
-        phase = current
-        lastStep = clamped
-        lastTotal = total
-        lastImage = image
-        val seconds = if (secondsPerStep.isFinite() && secondsPerStep >= 0f) secondsPerStep else 0f
-        return DiffusionEvent.Progress(current, clamped, total, seconds, image)
+        val point = DiffusionEvent.Progress(current, step.coerceIn(0, total), total, 0f, imageIndex.coerceAtLeast(0))
+        if (point == last) return null
+        last = point
+        return point.copy(secondsPerStep = if (secondsPerStep.isFinite() && secondsPerStep >= 0f) secondsPerStep else 0f)
     }
 
     companion object {
