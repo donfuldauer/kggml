@@ -67,9 +67,9 @@ divided by audio duration (below 1 is faster than real time). Ranges are repeate
 ## 3. Text handling
 
 - **Kokoro reads phonemes.** `tools/tts` renders the GGUF's `tts` chat template (29,450 characters of Jinja), which
-  normalises English ("3:30 pm", "$25") and looks words up in dictionaries stored in the GGUF. Unknown words go through
-  `mtmd_gen_audio_g2p`. Other languages have no such front end: they need phoneme input. A segment holds at most 510
-  phonemes.
+  normalises English ("3:30 pm", "$25") and looks words up in dictionaries stored in the GGUF, including a
+  letter-to-sound table for unknown words. `mtmd_gen_audio_g2p` is not involved: at this pin it only serves tiny-voca.
+  Other languages have no such front end: they need phoneme input. A segment holds at most 510 phonemes.
 - **Pocket TTS takes plain text** and has no `tts` template. Upstream splits it at 50 tokens by itself.
 - **The template is quadratic in the text length** (`ns.out = [ps] + ns.out` per word). Under the engine's #335 budget:
 
@@ -90,8 +90,7 @@ library does not. Measured on x86_64, stripped:
 | Private Jinja, JSON and `chat-tts-norm` copy in `libkggml_llama_mtmd` | 720 KB |
 | `chat-tts-norm.cpp` compiled into `libkggml_llama`, next to its Jinja | **52 KB** |
 
-The second is chosen: the engine gains one internal add-on function that renders a `tts` prompt, with the grapheme-to-
-phoneme step as a callback the add-on supplies. This departs from the issue, which puts the normaliser in
+The second is chosen: the engine gains an internal add-on interface that renders a `tts` prompt. This departs from the issue, which puts the normaliser in
 `:kggml-llama-multimodal`. The public API still lives there; only 52 KB of code, far below the ~250 KB module threshold
 of `docs/MODULES.md`, moves to where its dependency already is, and the template keeps running under the #335 budget.
 
@@ -155,8 +154,8 @@ sample count, streaming and cancellation; their audio is noise. `:benchmarks` co
 
 ## Open points
 
-- **Phone-class CPU:** RTF and memory on a real arm64 device. Deferred to the release acceptance pass through
-  `docs/MANUAL_VERIFICATION.md`, together with listening to the output.
+- **Phone-class CPU:** RTF and memory on a real arm64 device, and listening to the output. There is nothing to run on a
+  device before the API exists, so the implementation PR adds the procedure and its `docs/MANUAL_VERIFICATION.md` line.
 - **Metal, Vulkan, OpenCL:** not run. The macOS CI job will exercise the tiny models on Apple; until a GPU run with real
   weights is compared with the CPU, the synthesizer should default to the CPU.
 - **Pocket TTS cloning** was not run: its weights are gated. The ungated weights reject a speaker clip.
