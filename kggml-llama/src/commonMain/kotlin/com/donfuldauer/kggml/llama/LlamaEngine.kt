@@ -31,6 +31,7 @@ import kotlin.time.measureTime
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.job
@@ -323,6 +324,9 @@ public class LlamaEngine internal constructor(
     private var model: Long = 0L
     private var context: Long = 0L
     private var embeddingContext: Long = 0L
+
+    /** Sequences one batch of [embeddingContext] can hold. */
+    private var embeddingSequences: Int = 0
     private var projector: Long = 0L
 
     /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296); freed in [freeAll] after the contexts. */
@@ -837,13 +841,56 @@ public class LlamaEngine internal constructor(
     public suspend fun embed(text: String, normalize: Boolean = true): FloatArray = serial {
         val bridge = bridges.get()
         val tokens = bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength)
-        val ctx = ensureEmbeddingContext(bridge)
+        val ctx = ensureEmbeddingContext(bridge, sequences = 1)
         bridge.check(bridge.memoryClear(ctx), "kggml_llama_memory_clear")
         val status = abortable(bridge, ctx) { bridge.decode(ctx, tokens, 0, tokens.size, 0, 0, true) }
         throwOnFailure(bridge, status, "kggml_llama_decode")
         val result = bridge.embeddings(ctx, 0, normalize)
         bridge.check(result.status, "kggml_llama_get_embeddings")
         result.values
+    }
+
+    /**
+     * Computes the embeddings of [texts], in their order, like [embed] of each text but several texts per
+     * `llama_decode()` call, which raises the throughput when indexing many short ones (modestly on a CPU; the module
+     * README has a measurement). Consecutive texts share a batch while they hold at most [LlamaContextConfig.embeddingContextLength] tokens together and are at most
+     * [LlamaContextConfig.embeddingMaxSequences]: raise the former to batch more or longer texts.
+     *
+     * The vectors equal those of single calls up to floating-point differences (a quantized model's kernels can vary
+     * slightly with the batch width). All texts are tokenized and checked before the first is evaluated. Cancellation and
+     * [abortActiveGeneration] stop the running batch and discard the finished ones; other calls on this engine wait for
+     * the whole list, so split a very large one to let them in between.
+     *
+     * Experimental: new in 0.7 (#417).
+     *
+     * @param normalize L2-normalize the vectors (unit length), e.g. for cosine similarity.
+     * @return one vector per text; empty for an empty list.
+     * @throws InvalidInputException if a text is empty or longer than [LlamaContextConfig.embeddingContextLength]
+     *   tokens; the message names its index.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun embed(texts: List<String>, normalize: Boolean = true): List<FloatArray> = serial {
+        val bridge = bridges.get()
+        val inputs = texts.mapIndexed { index, text ->
+            currentCoroutineContext().ensureActive()
+            bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
+        }
+        val batches = embeddingBatches(inputs, contextConfig.embeddingContextLength, contextConfig.embeddingMaxSequences)
+        if (batches.isEmpty()) return@serial emptyList()
+        val single = batches.all { it.size == 1 }
+        val ctx = ensureEmbeddingContext(bridge, if (single) 1 else contextConfig.embeddingMaxSequences)
+        // Armed over all batches: an abort that lands between two native decodes stops the next one.
+        abortable(bridge, ctx) {
+            batches.flatMap { batch ->
+                val status = bridge.embedBatch(ctx, batch.concatenate(), IntArray(batch.size) { batch[it].size })
+                throwOnFailure(bridge, status, "kggml_llama_embed_batch")
+                batch.indices.map { sequence ->
+                    val result = bridge.embeddings(ctx, sequence, normalize)
+                    bridge.check(result.status, "kggml_llama_get_embeddings")
+                    result.values
+                }
+            }
+        }
     }
 
     /**
@@ -1143,13 +1190,23 @@ public class LlamaEngine internal constructor(
         llamaContextParams(backendConfig, contextConfig, length, contextConfig.batchSize, kvCacheConfig),
     )
 
-    private fun ensureEmbeddingContext(bridge: NativeLlamaBridge): Long {
-        if (embeddingContext != 0L) return embeddingContext
+    /**
+     * The embedding context, created on first use and again when a batch needs more [sequences] than it holds: single
+     * texts do not pay for per-sequence state (recurrent models) that only `embed(texts)` uses.
+     */
+    private fun ensureEmbeddingContext(bridge: NativeLlamaBridge, sequences: Int): Long {
+        if (embeddingContext != 0L && embeddingSequences >= sequences) return embeddingContext
+        if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
+        embeddingContext = 0L
         val length = contextConfig.embeddingContextLength
+        // A batch of `length` tokens never holds more sequences, and llama.cpp needs n_seq_max <= n_batch.
+        val params = llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null)
+            .copy(maxSequences = minOf(sequences, length))
         // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
-        val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null))
+        val created = bridge.contextCreate(model, params)
         bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
         embeddingContext = loras.adopt(bridge, created.handle) // a fine-tuned embedder's adapters apply too (#296)
+        embeddingSequences = sequences
         return embeddingContext
     }
 

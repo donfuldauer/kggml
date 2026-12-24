@@ -141,6 +141,8 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeMemorySeqShift(handle: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int
 
+    @JvmStatic external fun nativeEmbedBatch(handle: Long, tokens: IntArray, sequenceLengths: IntArray): Int
+
     @JvmStatic external fun nativeGetEmbeddings(handle: Long, seqId: Int, normalize: Int, out: Array<FloatArray?>): Int
 
     @JvmStatic external fun nativeStateSave(handle: Long, seqId: Int, out: Array<ByteArray?>): Int

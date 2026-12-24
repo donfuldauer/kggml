@@ -128,6 +128,7 @@ class ManifestTest(unittest.TestCase):
                 ("moonshine-streaming-tiny-q8", "transcribe"),
                 ("moonshine-streaming-tiny-q8-stream", "stream"),
                 ("llama-qwen05-q4km", None),
+                ("llama-qwen05-q4km-embeddings", "embeddings"),
                 ("diffusion-sdxs-512", None),
             ],
         )
@@ -151,6 +152,22 @@ class ManifestTest(unittest.TestCase):
         )
         with self.assertRaises(bench.BenchmarkError):
             bench.select_models(manifest, "ci", ["moonshine-streaming-tiny-q8-stream-fit-audio"])
+
+    def test_embeddings_scenario_only_on_llama_entries_that_ask_for_it(self) -> None:
+        manifest = bench.load_manifest()
+        wanted = ["llama-qwen05-q4km-embeddings"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual(
+            [(sid, m["id"], w) for sid, m, w in bench.plan_scenarios(selected, wanted)],
+            [("llama-qwen05-q4km-embeddings", "llama-qwen05-q4km", "embeddings")],
+        )
+        self.assertEqual(bench.metric_direction("batchedTextsPerSecond"), "higher")
+        self.assertIsNone(bench.metric_direction("batchedSpeedup"))
+        for model_id, value in (("whisper-tiny-en-q8", True), ("llama-qwen05-q40", "yes")):
+            with self.subTest(model=model_id):
+                broken = copy.deepcopy(manifest)
+                next(m for m in broken["models"] if m["id"] == model_id)["embeddings"] = value
+                self.assertTrue(any("embeddings must be true" in e for e in bench.validate_manifest(broken)))
 
     def test_child_args_pass_the_workload(self) -> None:
         args = bench.child_args(

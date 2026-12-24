@@ -37,7 +37,9 @@ KGGML_LLAMA_API const kggml_llama_model * kggml_llama_addon_context_model(const 
 }
 
 KGGML_LLAMA_API void kggml_llama_addon_context_begin_decode(kggml_llama_context * context) {
-    if (context != nullptr) context->logits_valid = false;
+    if (context == nullptr) return;
+    context->logits_valid = false;
+    context->seq_outputs.clear();
 }
 
 KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * context, int32_t logits_valid,

@@ -213,6 +213,10 @@ internal class FakeLlamaBridge(
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
     private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
+
+    /** The [embedBatch] calls, as the token lists of their sequences. */
+    val embedBatches = ConcurrentLog<List<List<Int>>>()
+    private val sequenceLengths = HashMap<Long, IntArray>()
     private val samplerPos = HashMap<Long, Int>()
     private val samplerTop = HashMap<Long, Int>()
     private val chunkPositions = HashMap<Long, Pair<Int, Int>>() // positions, images
@@ -461,6 +465,7 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         val slice = tokens.copyOfRange(offset, offset + count).toList()
         decodes.add(DecodeCall(context, slice, pos0, seqId, logitsLast))
+        val _ = sequenceLengths.remove(context)
         check(pos0 == kvLength(context)) { "decode at $pos0 but the KV cache holds ${kvLength(context)}" }
         if (abortRequested(context)) return LlamaStatus.CANCELLED
         if (pos0 + count > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
@@ -557,9 +562,28 @@ internal class FakeLlamaBridge(
         return LlamaStatus.OK
     }
 
+    override fun embedBatch(context: Long, tokens: IntArray, sequenceLengths: IntArray): Int {
+        checkLive(context, "context")
+        check(sequenceLengths.sum() == tokens.size) { "lengths ${sequenceLengths.toList()} for ${tokens.size} tokens" }
+        var offset = 0
+        embedBatches.add(sequenceLengths.map { n -> tokens.slice(offset until offset + n).also { offset += n } })
+        if (abortRequested(context)) return LlamaStatus.CANCELLED
+        decodeStatusQueue.removeFirstOrNull()?.let { return it }
+        kv[context] = tokens.size
+        this.sequenceLengths[context] = sequenceLengths
+        return gate.run({ abortRequested(context) }) {
+            val hook = onDecode(this, context, 0)
+            when {
+                hook != LlamaStatus.OK -> hook
+                abortRequested(context) -> LlamaStatus.CANCELLED
+                else -> LlamaStatus.OK
+            }
+        }
+    }
+
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult {
         checkLive(context, "context")
-        val n = kvLength(context).toFloat()
+        val n = (sequenceLengths[context]?.get(seqId) ?: kvLength(context)).toFloat()
         return RawFloatsResult(LlamaStatus.OK, if (normalize) floatArrayOf(1f, 0f, 0f, 0f) else floatArrayOf(n, 0f, 0f, 0f))
     }
 
