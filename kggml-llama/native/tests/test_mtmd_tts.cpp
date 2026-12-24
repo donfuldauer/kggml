@@ -224,6 +224,11 @@ TEST(MtmdTts, ClonesASpeakerClip) {
     const TtsPtr voices_only = load(tiny_pocket().model, tiny_pocket_voices_only_mmproj());
     ASSERT_TRUE(voices_only);
     EXPECT_ERROR(begin(voices_only.get(), "hi", o), KGGML_STATUS_INVALID_ARGUMENT, "cannot clone a voice");
+
+    const TtsPtr clone_only = load(tiny_pocket().model, tiny_pocket_clone_only_mmproj());
+    ASSERT_TRUE(clone_only);
+    EXPECT_ERROR(begin(clone_only.get(), "hi", options()), KGGML_STATUS_INVALID_ARGUMENT, "no predefined voices");
+    expect_audio(speak(clone_only.get(), "hi", o));
 }
 
 TEST(MtmdTts, TheLongestTextFitsWithoutPunctuation) {
@@ -365,6 +370,9 @@ TEST(MtmdTts, RejectsOtherModels) {
     // A vision model is a valid pair, but not a speech model.
     EXPECT_ERROR(kggml_llama_mtmd_tts_load(tiny_model_path().c_str(), tiny_mmproj_path().c_str(), &p, &tts),
                  KGGML_STATUS_MODEL_LOAD_FAILED, "not a supported speech model");
+    // Both tiny backbones are equally wide, which is all llama.cpp compares.
+    EXPECT_ERROR(kggml_llama_mtmd_tts_load(tiny_pocket().model.c_str(), tiny_kokoro().mmproj.c_str(), &p, &tts),
+                 KGGML_STATUS_MODEL_LOAD_FAILED, "not of a 'pockettts' model");
     EXPECT_EQ(tts, nullptr);
 }
 

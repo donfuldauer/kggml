@@ -76,7 +76,8 @@ typedef struct kggml_llama_mtmd_tts_options {
 /**
  * Starts speaking `text` (UTF-8, 1..KGGML_LLAMA_MTMD_TTS_MAX_TEXT_BYTES bytes) and drops whatever an earlier call left
  * unfinished. `options` may be NULL. The buffers are only read during the call. INVALID_ARGUMENT for empty or too long
- * text, an unknown voice, an unusable speaker clip, or text the model has no sounds for; CANCELLED after
+ * text, an unknown voice, a model without voices and no speaker clip, an unusable speaker clip, or text the model has
+ * no sounds for; CANCELLED after
  * kggml_llama_mtmd_tts_request_abort().
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tts_begin(kggml_llama_mtmd_tts * tts, const char * text,

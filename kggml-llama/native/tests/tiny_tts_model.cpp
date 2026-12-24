@@ -352,7 +352,7 @@ void mimi_block(Writer & w, const std::string & prefix) {
     w.random(prefix + "ffn_down.weight", {kFf, kEmbd});
 }
 
-void write_pocket_mmproj(const std::string & path, bool speaker_encoder) {
+void write_pocket_mmproj(const std::string & path, bool speaker_encoder, bool voices = true) {
     Writer w(0x54545321u, 1);
     gguf_context * g = w.gguf();
     gguf_set_val_str(g, "general.architecture", "clip");
@@ -369,8 +369,10 @@ void write_pocket_mmproj(const std::string & path, bool speaker_encoder) {
 
     constexpr int64_t kCh = 4;
     constexpr int64_t kFlow = 8;
-    w.random("voice.alba", {kEmbd, 5});
-    w.random("voice.bob", {kEmbd, 3});
+    if (voices) {
+        w.random("voice.alba", {kEmbd, 5});
+        w.random("voice.bob", {kEmbd, 3});
+    }
     w.constant("a.gen.emb_mean", {kLatent}, 0.0f);
     w.constant("a.gen.emb_std", {kLatent}, 1.0f);
     const auto linear = [&](const std::string & name, int64_t in, int64_t out) {
@@ -458,6 +460,15 @@ const std::string & tiny_pocket_voices_only_mmproj() {
     static const std::string path = [] {
         std::string p = temp_path("pocket-voices-mmproj");
         write_pocket_mmproj(p, false);
+        return p;
+    }();
+    return path;
+}
+
+const std::string & tiny_pocket_clone_only_mmproj() {
+    static const std::string path = [] {
+        std::string p = temp_path("pocket-clone-mmproj");
+        write_pocket_mmproj(p, true, false);
         return p;
     }();
     return path;

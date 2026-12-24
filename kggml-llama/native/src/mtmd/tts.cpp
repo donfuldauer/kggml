@@ -17,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kggml::llama_mtmd {
@@ -150,7 +151,7 @@ kggml_status create_context(const kggml_llama_mtmd_tts_params & p, kggml_llama_m
 }
 
 /// Picks the voice of a segment: a predefined one, the caller's clip, or (neither given) the model's default.
-/// `out_name` is the predefined voice's name, "" for a clip or a model without voices.
+/// `out_name` is the predefined voice's name, "" for a clip.
 kggml_status pick_voice(const kggml_llama_mtmd_tts & tts, const kggml_llama_mtmd_tts_options & options, BitmapPtr & out,
                         std::string & out_name) {
     if (options.speaker != nullptr) {
@@ -182,7 +183,10 @@ kggml_status pick_voice(const kggml_llama_mtmd_tts & tts, const kggml_llama_mtmd
         return KGGML_STATUS_OK;
     }
     const char * name = options.voice != nullptr ? options.voice : mtmd_gen_audio_voice_name(tts.projector.get(), 0);
-    if (name == nullptr) return KGGML_STATUS_OK;
+    if (name == nullptr) {
+        // Pocket TTS files with a speaker encoder may come without voices; unconditioned, they speak near silence.
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "the model has no predefined voices; give it a speaker clip");
+    }
     out.reset(mtmd_gen_audio_get_voice(tts.projector.get(), name));
     if (!out) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
@@ -330,6 +334,17 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tts_load(const char * model_p
             audio.n_channels != 1 || audio.sample_rate <= 0) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                         (std::string("'") + mmproj_path + "' is not a supported speech model (Kokoro or Pocket TTS)")
+                            .c_str());
+        }
+        // llama.cpp compares only the widths of the two files.
+        const char * family = audio.type == MTMD_GEN_AUDIO_TYPE_KOKORO ? "kokoro" : "pockettts";
+        char arch[32] = {};
+        if (llama_model_meta_val_str(kggml_llama_addon_model(tts->model.get()), "general.architecture", arch,
+                                     sizeof(arch)) < 0 ||
+            std::string_view(arch) != family) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (std::string("'") + mmproj_path + "' is the projector of a '" + family + "' model, not of a '" +
+                         arch + "' model")
                             .c_str());
         }
         const mtmd_helper_cap cap =

@@ -506,6 +506,10 @@ abstract class NativeLlamaEngineContract {
     fun projectorsLoadNextToTheModelAndAudioPromptsWork() =
         nativeTest { NativeAudioChecks.run(modelPath, ::writeTempFile, ::deleteFile, { visionEngine() }, { cpuEngine() }) }
 
+    /** Text to speech with the multimodal add-on (#414, bodies in NativeSpeechChecks.kt). */
+    @Test
+    fun speechSynthesizersSpeak() = nativeTest { NativeSpeechChecks.run(modelPath, ::writeTempFile, ::deleteFile) }
+
     @Test
     fun unloadableProjectorsFailTyped() = nativeTest {
         LlamaMultimodal.install()

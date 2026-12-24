@@ -2,7 +2,7 @@
 // backbone, each with its projector, structurally valid for llama.cpp's loaders and graphs, with constant or
 // deterministic pseudo-random weights. Their audio is noise; its length is exact, which is what the tests check.
 // Everything is generated at test time through the gguf_* API; nothing is committed. TinySpeechModels.kt in
-// kggml-llama's commonTest writes the same files byte for byte (SHA-256 asserted on both sides).
+// kggml-llama's commonTest is a byte-for-byte Kotlin port: change both together.
 #pragma once
 
 #include <cstdint>
@@ -46,5 +46,8 @@ const TinySpeechModel & tiny_pocket();
 
 /// The Pocket TTS projector without the speaker encoder, as the published weights come: voices only.
 const std::string & tiny_pocket_voices_only_mmproj();
+
+/// The Pocket TTS projector with the speaker encoder and no predefined voices.
+const std::string & tiny_pocket_clone_only_mmproj();
 
 } // namespace kggml::test
