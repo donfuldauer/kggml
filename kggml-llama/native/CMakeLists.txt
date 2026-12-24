@@ -215,7 +215,7 @@ else()
 endif()
 set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "${_kggml_mtmd_alloc_shim}")
 
-# Chat templates (issue #289): llama.cpp's Jinja engine and its two helpers, the only common/ sources built (verified
+# Chat templates (issue #289): llama.cpp's Jinja engine and its three helpers, the only common/ sources built (verified
 # against the jinja/ entries of upstream common/CMakeLists.txt at the pinned commit; json.cpp wraps the vendored
 # nlohmann/json 3.12.0, whose JSON_ASSERT is GGML_ASSERT, so it needs ggml.h and ggml_abort from the runtime).
 # They are an OBJECT library with their own include order: common/jinja/lexer.cpp and value.cpp include "unicode.h",
@@ -246,6 +246,8 @@ set(_kggml_chat_src
     "${_kggml_common_dir}/jinja/caps.cpp"
     "${_kggml_common_dir}/json.cpp"
     "${_kggml_common_dir}/unicode.cpp"
+    # Text normalisation functions of "tts" templates (#414, src/tts_prompt.cpp).
+    "${_kggml_common_dir}/chat-tts-norm.cpp"
 )
 add_library(kggml_llama_chat OBJECT ${_kggml_chat_src})
 target_include_directories(kggml_llama_chat SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
@@ -267,6 +269,7 @@ set(_kggml_own_sources
     src/addon.cpp
     src/errors.cpp
     src/chat_template.cpp
+    src/tts_prompt.cpp
     src/lora.cpp
     src/speculative.cpp
     src/jinja_budget.cpp
@@ -353,12 +356,18 @@ endif()
 # ---------------------------------------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_llama_mtmd: the multimodal add-on (#450) = libmtmd + its Kggml C ABI (include/kggml_llama_mtmd.h)
+# kggml_llama_mtmd: the multimodal add-on (#450) = libmtmd + its Kggml C ABI (include/kggml_llama_mtmd.h and, for
+# speech synthesis (#414), include/kggml_llama_mtmd_tts.h)
 # ---------------------------------------------------------------------------------------------------------
 
 # It links kggml_llama (llama.cpp's API, the add-on interface of src/kggml_llama_addon.h) and the runtime's ggml, so it
 # holds no copy of either (scripts/ci/audit-llama-linkage.sh checks both libraries).
-set(_kggml_mtmd_own_sources src/mtmd/mtmd_bridge.cpp src/mtmd/projector_alloc.cpp src/mtmd/errors.cpp)
+set(_kggml_mtmd_own_sources
+    src/mtmd/mtmd_bridge.cpp
+    src/mtmd/projector_alloc.cpp
+    src/mtmd/tts.cpp
+    src/mtmd/errors.cpp
+)
 add_library(kggml_llama_mtmd ${_kggml_llama_library_type} ${_kggml_mtmd_own_sources} ${_kggml_mtmd_src})
 add_library(kggml::llama_mtmd ALIAS kggml_llama_mtmd)
 target_include_directories(
@@ -523,6 +532,7 @@ install(
     FILES
         include/kggml_llama.h
         include/kggml_llama_mtmd.h
+        include/kggml_llama_mtmd_tts.h
         include/kggml_llama_agent.h
         "${KGGML_LLAMA_SOURCE_DIR}/include/llama.h"
         "${_kggml_mtmd_dir}/mtmd.h"

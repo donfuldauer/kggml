@@ -64,7 +64,14 @@ gtest_discover_tests(kggml_llama_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS
 
 # The multimodal add-on (libkggml_llama_mtmd, #450) has its own suite: kggml_llama_tests above links the engine only,
 # which proves the engine works without the add-on.
-add_executable(kggml_llama_mtmd_tests test_mtmd.cpp test_mtmd_audio.cpp tiny_model.cpp)
+add_executable(
+    kggml_llama_mtmd_tests
+    test_mtmd.cpp
+    test_mtmd_audio.cpp
+    test_mtmd_tts.cpp
+    tiny_model.cpp
+    tiny_tts_model.cpp
+)
 target_include_directories(
     kggml_llama_mtmd_tests
     PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/mtmd ${KGGML_SHARED_INCLUDE_DIR}

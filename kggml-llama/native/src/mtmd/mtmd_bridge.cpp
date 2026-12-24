@@ -9,6 +9,7 @@
 #include "kggml_llama_addon.h"
 #include "llama.h"
 
+#include "media.hpp"
 #include "mtmd-helper.h"
 #include "mtmd.h"
 #include "projector_alloc.hpp"
@@ -70,11 +71,6 @@ kggml_llama_mtmd_params default_mtmd_params() {
     p.warmup = 0;
     return p;
 }
-
-struct BitmapDeleter {
-    void operator()(mtmd_bitmap * b) const noexcept { mtmd_bitmap_free(b); }
-};
-using BitmapPtr = std::unique_ptr<mtmd_bitmap, BitmapDeleter>;
 
 kggml_status check_mtmd(const kggml_llama_mtmd * mtmd) noexcept {
     if (mtmd == nullptr || mtmd->ctx == nullptr) {
@@ -168,8 +164,9 @@ struct ResamplerDeleter {
     void operator()(mtmd_helper_resampler * r) const noexcept { mtmd_helper_resampler_free(r); }
 };
 
-/// PCM (F32 / S16, interleaved, any supported rate and channel count) -> mono F32 at the projector's rate.
-kggml_status make_pcm_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_media & m, const std::string & where,
+} // namespace
+
+kggml_status make_pcm_bitmap(int32_t target_rate, const kggml_llama_media & m, const std::string & where,
                              BitmapPtr & out) {
     if (m.sample_rate < KGGML_LLAMA_MIN_AUDIO_RATE || m.sample_rate > KGGML_LLAMA_MAX_AUDIO_RATE) {
         return reject(where, "sample_rate " + std::to_string(m.sample_rate) + " is outside " +
@@ -190,7 +187,7 @@ kggml_status make_pcm_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_me
     const size_t n_frames = m.size / (sample_size * channels);
     const auto * bytes = static_cast<const unsigned char *>(m.data);
 
-    if (f32 && channels == 1 && m.sample_rate == mtmd.audio_rate) {
+    if (f32 && channels == 1 && m.sample_rate == target_rate) {
         // Already what the encoder takes: libmtmd copies the caller's buffer once, the minimum.
         if (n_frames < 2) return reject(where, too_short(n_frames));
         out.reset(mtmd_bitmap_init_from_audio(n_frames, static_cast<const float *>(m.data)));
@@ -220,13 +217,13 @@ kggml_status make_pcm_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_me
     const float * samples = mono.data();
     size_t n_samples = mono.size();
     std::unique_ptr<mtmd_helper_resampler, ResamplerDeleter> resampler;
-    if (m.sample_rate != mtmd.audio_rate) {
+    if (m.sample_rate != target_rate) {
         // The whole clip in one pass of one resampler (the helper has no flush; the linear filter's few samples of
         // delay are negligible).
-        resampler.reset(mtmd_helper_resampler_init(m.sample_rate, mtmd.audio_rate));
+        resampler.reset(mtmd_helper_resampler_init(m.sample_rate, target_rate));
         if (!resampler) {
             return fail(KGGML_STATUS_NATIVE_FAILURE, (where + "could not create a " + std::to_string(m.sample_rate) +
-                                                      " -> " + std::to_string(mtmd.audio_rate) + " Hz resampler")
+                                                      " -> " + std::to_string(target_rate) + " Hz resampler")
                                                          .c_str());
         }
         const float * resampled = nullptr;
@@ -242,6 +239,8 @@ kggml_status make_pcm_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_me
     count(g_audio_converted);
     return KGGML_STATUS_OK;
 }
+
+namespace {
 
 /// WAV / MP3 / FLAC bytes -> mono F32 at the projector's rate (miniaudio, in memory).
 kggml_status make_encoded_audio_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_media & m,
@@ -300,7 +299,7 @@ kggml_status make_media_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_
         case KGGML_LLAMA_MEDIA_IMAGE_RGB: s = make_rgb_bitmap(m, where, out); break;
         case KGGML_LLAMA_MEDIA_IMAGE_ENCODED: s = make_encoded_image_bitmap(mtmd.ctx, m, where, out); break;
         case KGGML_LLAMA_MEDIA_AUDIO_ENCODED: s = make_encoded_audio_bitmap(mtmd, m, where, out); break;
-        default: s = make_pcm_bitmap(mtmd, m, where, out); break;
+        default: s = make_pcm_bitmap(mtmd.audio_rate, m, where, out); break;
     }
     if (s != KGGML_STATUS_OK) return s;
     if (!out) return fail(KGGML_STATUS_OUT_OF_MEMORY, (where + "bitmap allocation failed").c_str());
@@ -420,6 +419,81 @@ kggml_status check_context(const kggml_llama_context * context, int32_t seq_id) 
 }
 
 } // namespace
+
+kggml_status init_projector(const kggml_llama_model * model, const char * mmproj_path,
+                            const kggml_llama_mtmd_params * params, ggml_backend_sched_eval_callback cb_eval,
+                            void * cb_eval_user_data, mtmd_context ** out_ctx) {
+    llama_model * llama = kggml_llama_addon_model(model);
+    if (llama == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
+    if (mmproj_path == nullptr || mmproj_path[0] == '\0') {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "mmproj_path is NULL or empty");
+    }
+    kggml_llama_mtmd_params p = default_mtmd_params();
+    if (params != nullptr) {
+        p = *params;
+    } else {
+        p.backend = kggml_llama_addon_model_backend(model);
+    }
+    if (p.backend < KGGML_BACKEND_CPU || p.backend >= KGGML_BACKEND_KIND_COUNT) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
+    }
+    if (p.backend == KGGML_BACKEND_COREML) {
+        return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, "libmtmd has no CoreML backend (use Metal or CPU)");
+    }
+    if (p.backend != KGGML_BACKEND_CPU) {
+        int32_t available = 0;
+        if (kggml_runtime_backend_available(p.backend, &available) != KGGML_STATUS_OK || available != 1) {
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
+                        "requested GPU backend is not available in this kggml runtime / on this device");
+        }
+    }
+    if (p.n_threads < 0 || p.image_min_tokens < 0 || p.image_max_tokens < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads / image_min_tokens / image_max_tokens must be >= 0");
+    }
+    if (p.flash_attn < -1 || p.flash_attn > 1)
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
+    {
+        std::FILE * f = std::fopen(mmproj_path, "rb");
+        if (f == nullptr) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (std::string("cannot open mmproj file '") + mmproj_path + "'").c_str());
+        }
+        // Read-only existence probe: a failing fclose() cannot lose data.
+        static_cast<void>(std::fclose(f));
+    }
+
+    mtmd_context_params mparams = mtmd_context_params_default();
+    mparams.use_gpu = p.backend != KGGML_BACKEND_CPU; // decided before any clip backend exists
+    mparams.print_timings = false;
+    mparams.n_threads = kggml_llama_addon_resolve_threads(p.n_threads);
+    mparams.flash_attn_type = static_cast<llama_flash_attn_type>(p.flash_attn);
+    mparams.warmup = p.warmup != 0;
+    mparams.image_min_tokens = p.image_min_tokens;
+    mparams.image_max_tokens = p.image_max_tokens;
+    mparams.cb_eval = cb_eval;
+    mparams.cb_eval_user_data = cb_eval_user_data;
+
+    const projector_alloc::Scope alloc_scope;
+    mtmd_context * ctx = mtmd_init_from_file(mmproj_path, llama, mparams);
+    if (ctx == nullptr && alloc_scope.failed()) {
+        // #276: a refused projector weight buffer. On a GPU the engine may retry on the CPU.
+        const bool gpu = alloc_scope.failed_on_gpu();
+        return fail(gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                    (std::string("libmtmd could not allocate the ") + alloc_scope.buffer_type() +
+                     " projector weight buffer for '" + mmproj_path + "'" +
+                     (gpu ? " (the GPU refused it)" : " (out of memory)"))
+                        .c_str());
+    }
+    if (ctx == nullptr) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                    (std::string("libmtmd could not load projector '") + mmproj_path +
+                     "' (invalid file or not compatible with the text model)")
+                        .c_str());
+    }
+    *out_ctx = ctx;
+    return KGGML_STATUS_OK;
+}
+
 } // namespace kggml::llama_mtmd
 
 using kggml::llama_mtmd::fail;
@@ -443,70 +517,11 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * mode
         *out_mtmd = nullptr;
         llama_model * llama = kggml_llama_addon_model(model);
         if (llama == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
-        if (mmproj_path == nullptr || mmproj_path[0] == '\0') {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "mmproj_path is NULL or empty");
-        }
-        kggml_llama_mtmd_params p = kggml::llama_mtmd::default_mtmd_params();
-        if (params != nullptr) {
-            p = *params;
-        } else {
-            p.backend = kggml_llama_addon_model_backend(model);
-        }
-        if (p.backend < KGGML_BACKEND_CPU || p.backend >= KGGML_BACKEND_KIND_COUNT) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
-        }
-        if (p.backend == KGGML_BACKEND_COREML) {
-            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, "libmtmd has no CoreML backend (use Metal or CPU)");
-        }
-        if (p.backend != KGGML_BACKEND_CPU) {
-            int32_t available = 0;
-            if (kggml_runtime_backend_available(p.backend, &available) != KGGML_STATUS_OK || available != 1) {
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                            "requested GPU backend is not available in this kggml runtime / on this device");
-            }
-        }
-        if (p.n_threads < 0 || p.image_min_tokens < 0 || p.image_max_tokens < 0) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads / image_min_tokens / image_max_tokens must be >= 0");
-        }
-        if (p.flash_attn < -1 || p.flash_attn > 1)
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
-        {
-            std::FILE * f = std::fopen(mmproj_path, "rb");
-            if (f == nullptr) {
-                return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                            (std::string("cannot open mmproj file '") + mmproj_path + "'").c_str());
-            }
-            // Read-only existence probe: a failing fclose() cannot lose data.
-            static_cast<void>(std::fclose(f));
-        }
-
-        mtmd_context_params mparams = mtmd_context_params_default();
-        mparams.use_gpu = p.backend != KGGML_BACKEND_CPU; // decided before any clip backend exists
-        mparams.print_timings = false;
-        mparams.n_threads = kggml_llama_addon_resolve_threads(p.n_threads);
-        mparams.flash_attn_type = static_cast<llama_flash_attn_type>(p.flash_attn);
-        mparams.warmup = p.warmup != 0;
-        mparams.image_min_tokens = p.image_min_tokens;
-        mparams.image_max_tokens = p.image_max_tokens;
-
         auto mtmd = std::make_unique<kggml_llama_mtmd>();
         mtmd->owner = model;
-        const kggml::llama_mtmd::projector_alloc::Scope alloc_scope;
-        mtmd->ctx = mtmd_init_from_file(mmproj_path, llama, mparams);
-        if (mtmd->ctx == nullptr && alloc_scope.failed()) {
-            // #276: a refused projector weight buffer. On a GPU the engine may retry on the CPU.
-            const bool gpu = alloc_scope.failed_on_gpu();
-            return fail(gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
-                        (std::string("libmtmd could not allocate the ") + alloc_scope.buffer_type() +
-                         " projector weight buffer for '" + mmproj_path + "'" +
-                         (gpu ? " (the GPU refused it)" : " (out of memory)"))
-                            .c_str());
-        }
-        if (mtmd->ctx == nullptr) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("libmtmd could not load projector '") + mmproj_path +
-                         "' (invalid file or not compatible with the text model)")
-                            .c_str());
+        if (const auto s = kggml::llama_mtmd::init_projector(model, mmproj_path, params, nullptr, nullptr, &mtmd->ctx);
+            s != KGGML_STATUS_OK) {
+            return s;
         }
         // #297: audio is usable in a prompt only with an audio encoder that has a preprocessor for regular input (not
         // realtime-only: Voxtral Realtime's token delay makes `chat` false) and no speech generation (Moshi, TTS
