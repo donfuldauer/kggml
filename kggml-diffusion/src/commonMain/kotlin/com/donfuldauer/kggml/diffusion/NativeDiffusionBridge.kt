@@ -84,6 +84,7 @@ internal fun interface DiffusionProgressListener {
      * A live preview of denoising [step] of [totalSteps]: [pixels] is a `width * height * 3` RGB8 copy the listener
      * owns. Default: ignored.
      */
+    @Suppress("LongParameterList") // Called by name from JNI, so it takes plain values instead of a frame object.
     fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) {}
 
     /**
