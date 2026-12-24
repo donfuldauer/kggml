@@ -63,10 +63,10 @@ struct kggml_llama_mtmd_tts {
     kggml_llama_mtmd_tts_info info{};
     int32_t speaker_rate = 0; // sample rate of the speaker encoder
 
-    int nodes = 0;                      // projector graph nodes since the last abort check
-    bool active = false;                // a segment is being spoken
-    const float * hidden = nullptr;     // backbone state the next frame is generated from
-    std::vector<float> samples;         // what the last kggml_llama_mtmd_tts_next() returned
+    int nodes = 0;                  // projector graph nodes since the last abort check
+    bool active = false;            // a segment is being spoken
+    const float * hidden = nullptr; // backbone state the next frame is generated from
+    std::vector<float> samples;     // what the last kggml_llama_mtmd_tts_next() returned
 
     kggml_llama_mtmd_tts() = default;
     kggml_llama_mtmd_tts(const kggml_llama_mtmd_tts &) = delete;
@@ -133,8 +133,8 @@ kggml_status load_model(const char * path, const kggml_llama_mtmd_tts_params & p
 kggml_status create_context(const kggml_llama_mtmd_tts_params & p, kggml_llama_mtmd_tts & tts) {
     kggml_llama_context_params cp{};
     if (const auto s = kggml_llama_context_default_params(&cp); s != KGGML_STATUS_OK) return engine_error(s);
-    const auto trained = static_cast<uint32_t>(
-        std::max(llama_model_n_ctx_train(kggml_llama_addon_model(tts.model.get())), int32_t{1}));
+    const auto trained =
+        static_cast<uint32_t>(std::max(llama_model_n_ctx_train(kggml_llama_addon_model(tts.model.get())), int32_t{1}));
     cp.n_ctx = std::min(kContext, trained);
     cp.n_batch = std::min(kBatch, cp.n_ctx);
     cp.n_ubatch = cp.n_batch;
@@ -172,13 +172,11 @@ kggml_status pick_voice(const kggml_llama_mtmd_tts & tts, const kggml_llama_mtmd
         }
         if (const auto s = make_pcm_bitmap(tts.speaker_rate, clip, where, out); s != KGGML_STATUS_OK) return s;
         if (!out) return fail(KGGML_STATUS_OUT_OF_MEMORY, "speaker: bitmap allocation failed");
-        const auto limit =
-            static_cast<uint64_t>(tts.speaker_rate) * uint64_t{KGGML_LLAMA_MTMD_TTS_MAX_SPEAKER_SECONDS};
+        const auto limit = static_cast<uint64_t>(tts.speaker_rate) * uint64_t{KGGML_LLAMA_MTMD_TTS_MAX_SPEAKER_SECONDS};
         if (mtmd_bitmap_get_nx(out.get()) > limit) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        ("speaker: the clip is longer than " +
-                         std::to_string(KGGML_LLAMA_MTMD_TTS_MAX_SPEAKER_SECONDS) + " s")
-                            .c_str());
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("speaker: the clip is longer than " +
+                                                        std::to_string(KGGML_LLAMA_MTMD_TTS_MAX_SPEAKER_SECONDS) + " s")
+                                                           .c_str());
         }
         return KGGML_STATUS_OK;
     }
@@ -189,10 +187,9 @@ kggml_status pick_voice(const kggml_llama_mtmd_tts & tts, const kggml_llama_mtmd
     }
     out.reset(mtmd_gen_audio_get_voice(tts.projector.get(), name));
     if (!out) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                    ("the model has no voice '" + std::string(name) + "' (" + std::to_string(tts.info.n_voices) +
-                     " predefined voices)")
-                        .c_str());
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("the model has no voice '" + std::string(name) + "' (" +
+                                                    std::to_string(tts.info.n_voices) + " predefined voices)")
+                                                       .c_str());
     }
     out_name = name;
     return KGGML_STATUS_OK;
@@ -231,8 +228,9 @@ kggml_status begin(kggml_llama_mtmd_tts & tts, const char * text, size_t text_le
     const int32_t accepted = mtmd_helper_gen_audio_set_input(tts.generator.get(), &inp);
     if (aborted(tts)) return cancelled();
     if (accepted != 0) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT, "the speech model has no sounds for this text or cannot use the voice "
-                                                   "(see the llama.cpp log)");
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "the speech model has no sounds for this text or cannot use the voice "
+                    "(see the llama.cpp log)");
     }
     kggml_llama_addon_context_begin_decode(tts.context.get());
     const auto n_batch = static_cast<int32_t>(llama_n_batch(lctx));
@@ -332,9 +330,9 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tts_load(const char * model_p
         const mtmd_gen_audio_info audio = mtmd_gen_audio_get_info(projector);
         if ((audio.type != MTMD_GEN_AUDIO_TYPE_KOKORO && audio.type != MTMD_GEN_AUDIO_TYPE_POCKETTTS) ||
             audio.n_channels != 1 || audio.sample_rate <= 0) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("'") + mmproj_path + "' is not a supported speech model (Kokoro or Pocket TTS)")
-                            .c_str());
+            return fail(
+                KGGML_STATUS_MODEL_LOAD_FAILED,
+                (std::string("'") + mmproj_path + "' is not a supported speech model (Kokoro or Pocket TTS)").c_str());
         }
         // llama.cpp compares only the widths of the two files.
         const char * family = audio.type == MTMD_GEN_AUDIO_TYPE_KOKORO ? "kokoro" : "pockettts";
@@ -342,13 +340,11 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tts_load(const char * model_p
         if (llama_model_meta_val_str(kggml_llama_addon_model(tts->model.get()), "general.architecture", arch,
                                      sizeof(arch)) < 0 ||
             std::string_view(arch) != family) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("'") + mmproj_path + "' is the projector of a '" + family + "' model, not of a '" +
-                         arch + "' model")
-                            .c_str());
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("'") + mmproj_path + "' is the projector of a '" +
+                                                         family + "' model, not of a '" + arch + "' model")
+                                                            .c_str());
         }
-        const mtmd_helper_cap cap =
-            mtmd_helper_get_capabilities(kggml_llama_addon_model(tts->model.get()), projector);
+        const mtmd_helper_cap cap = mtmd_helper_get_capabilities(kggml_llama_addon_model(tts->model.get()), projector);
         tts->speaker_rate = mtmd_get_audio_sample_rate(projector);
         tts->info.sample_rate = audio.sample_rate;
         tts->info.n_voices = audio.n_voices;
@@ -360,8 +356,7 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tts_load(const char * model_p
         }
         tts->prompt.reset(prompt);
 
-        tts->generator.reset(
-            mtmd_helper_gen_audio_init(kggml_llama_addon_context(tts->context.get()), projector));
+        tts->generator.reset(mtmd_helper_gen_audio_init(kggml_llama_addon_context(tts->context.get()), projector));
         if (!tts->generator) return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "the speech pipeline could not be created");
         *out_tts = tts.release();
         return KGGML_STATUS_OK;

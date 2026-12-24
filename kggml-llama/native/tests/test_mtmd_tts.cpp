@@ -100,10 +100,10 @@ std::string last_error() {
     return kggml_llama_mtmd_last_error();
 }
 
-#define EXPECT_ERROR(call, status, text)                                 \
-    do {                                                                 \
-        EXPECT_EQ(call, status) << last_error();                         \
-        EXPECT_NE(last_error().find(text), std::string::npos) << last_error(); \
+#define EXPECT_ERROR(call, status, text)                                                                               \
+    do {                                                                                                               \
+        EXPECT_EQ(call, status) << last_error();                                                                       \
+        EXPECT_NE(last_error().find(text), std::string::npos) << last_error();                                         \
     } while (false)
 
 } // namespace
@@ -138,8 +138,8 @@ TEST(MtmdTts, KokoroSpeaksASegmentAtOnce) {
     const TtsPtr tts = load(tiny_kokoro());
     ASSERT_TRUE(tts);
     // Characters without a token (here the capital, the digit and "é") have no sound.
-    for (const auto & [text, known] : {std::pair<std::string, int32_t>{"hello there.", 12},
-                                       std::pair<std::string, int32_t>{"A1\xC3\xA9 b", 2}}) {
+    for (const auto & [text, known] :
+         {std::pair<std::string, int32_t>{"hello there.", 12}, std::pair<std::string, int32_t>{"A1\xC3\xA9 b", 2}}) {
         const Speech speech = speak(tts.get(), text, options());
         expect_audio(speech);
         EXPECT_EQ(static_cast<int64_t>(speech.samples.size()), tiny_kokoro_samples(known)) << text;
@@ -242,9 +242,9 @@ TEST(MtmdTts, TheLongestTextFitsWithoutPunctuation) {
 }
 
 TEST(MtmdTts, RendersTheTextTemplateWithItsDictionaries) {
-    const std::string path = write_tiny_kokoro_with_template(
-        "{%- set text = messages[0]['content'] -%}{{ tts_dict('words', text) or text }}"
-        "{%- if language == 'xx' %}, {{ voice[:2] }}{% endif -%}");
+    const std::string path =
+        write_tiny_kokoro_with_template("{%- set text = messages[0]['content'] -%}{{ tts_dict('words', text) or text }}"
+                                        "{%- if language == 'xx' %}, {{ voice[:2] }}{% endif -%}");
     {
         const TtsPtr tts = load(path, tiny_kokoro().mmproj);
         ASSERT_TRUE(tts);

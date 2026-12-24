@@ -80,13 +80,16 @@ internal class RawSpeechOptions(
 /** `kggml_llama_mtmd_tts_next()`: the new [samples] (copied, may be empty) and whether the segment is [done]. */
 internal class RawSpeechChunk(val status: Int, val samples: FloatArray, val done: Boolean)
 
+private const val BACKEND_KIND_COREML = 3
+private const val BACKEND_KIND_OPENCL = 4
+
 /** `kggml_backend_kind` of the resolved [backend]. */
 internal fun speechBackendKind(backend: ComputeBackend): Int = when (backend) {
     ComputeBackend.CPU_ONLY -> 0
     ComputeBackend.GPU_METAL -> 1
     ComputeBackend.GPU_VULKAN -> 2
-    ComputeBackend.NPU_COREML -> 3
-    ComputeBackend.GPU_OPENCL -> 4
+    ComputeBackend.NPU_COREML -> BACKEND_KIND_COREML
+    ComputeBackend.GPU_OPENCL -> BACKEND_KIND_OPENCL
     ComputeBackend.AUTO -> error("AUTO must be resolved before reaching native code")
 }
 

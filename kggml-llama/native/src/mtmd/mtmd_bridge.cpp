@@ -485,10 +485,9 @@ kggml_status init_projector(const kggml_llama_model * model, const char * mmproj
                         .c_str());
     }
     if (ctx == nullptr) {
-        return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                    (std::string("libmtmd could not load projector '") + mmproj_path +
-                     "' (invalid file or not compatible with the text model)")
-                        .c_str());
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("libmtmd could not load projector '") + mmproj_path +
+                                                     "' (invalid file or not compatible with the text model)")
+                                                        .c_str());
     }
     *out_ctx = ctx;
     return KGGML_STATUS_OK;

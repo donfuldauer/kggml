@@ -28,7 +28,7 @@
 namespace kggml::test {
 namespace {
 
-constexpr int32_t kEmbd = 16;  // width of both backbones
+constexpr int32_t kEmbd = 16; // width of both backbones
 constexpr int32_t kFf = 32;
 constexpr int32_t kHeads = 2;
 constexpr int32_t kStyle = 128;

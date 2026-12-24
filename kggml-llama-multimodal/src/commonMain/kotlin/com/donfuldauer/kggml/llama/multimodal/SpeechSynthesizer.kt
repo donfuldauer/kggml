@@ -186,15 +186,7 @@ public class SpeechSynthesizer internal constructor(
      */
     public fun speak(text: String, options: SpeechOptions = SpeechOptions()): Flow<FloatArray> {
         check(!isClosed) { "SpeechSynthesizer is closed" }
-        if (options.voice != null && options.voice !in supportedVoices) {
-            throw InvalidInputException("the model has no voice '${options.voice}'; it has ${supportedVoices.joinToString()}")
-        }
-        if (options.speakerReference != null && !supportsSpeakerReference) {
-            throw InvalidInputException("the model cannot speak with the voice of a recording; use one of supportedVoices")
-        }
-        if (options.voice == null && options.speakerReference == null && supportedVoices.isEmpty()) {
-            throw InvalidInputException("the model has no voices of its own; set SpeechOptions.speakerReference")
-        }
+        voiceProblem(options)?.let { throw InvalidInputException(it) }
         val raw = RawSpeechOptions.of(options)
         // Failures travel through the channel: thrown inside channelFlow, they would cancel the collector in the middle of
         // a chunk and drop the audio that is still buffered.
@@ -211,6 +203,20 @@ public class SpeechSynthesizer internal constructor(
                 if (activeSpeeches.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
         }.map { it.samples ?: throw checkNotNull(it.failure) }
+    }
+
+    /** Why the model cannot speak with the voice of [options], or `null` when it can. */
+    private fun voiceProblem(options: SpeechOptions): String? = when {
+        options.voice != null && options.voice !in supportedVoices ->
+            "the model has no voice '${options.voice}'; it has ${supportedVoices.joinToString()}"
+
+        options.speakerReference != null && !supportsSpeakerReference ->
+            "the model cannot speak with the voice of a recording; use one of supportedVoices"
+
+        options.voice == null && options.speakerReference == null && supportedVoices.isEmpty() ->
+            "the model has no voices of its own; set SpeechOptions.speakerReference"
+
+        else -> null
     }
 
     /**

@@ -108,7 +108,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_addon_tts_prompt_init(const kggml_llama
         auto prompt = std::make_unique<kggml_llama_addon_tts_prompt>();
         const std::string text = own;
         const kggml_status parsed = kggml::llama::template_guarded(where, [&] {
-            const kggml::llama::jinja_budget::Budget budget(kggml::llama::jinja_budget::limits_for_input(text.size(), 0));
+            const kggml::llama::jinja_budget::Budget budget(
+                kggml::llama::jinja_budget::limits_for_input(text.size(), 0));
             jinja::lexer lexer;
             jinja::lexer_result lexed = lexer.tokenize(text);
             prompt->program = jinja::parse_from_tokens(lexed);
