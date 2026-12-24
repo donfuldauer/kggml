@@ -59,7 +59,9 @@ internal interface NativeDiffusionBridge {
      * `kggml_diffusion_generate()` (txt2img, or image-to-image with [RawGenerateParams.initImage]). The init / mask
      * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener]
      * receives every progress point on the calling thread while the call runs, and every live preview the request
-     * asks for ([RawGenerateParams.previewMode], #410; none without a listener). Abort is driven by the context's
+     * asks for ([RawGenerateParams.previewMode], #410; none without a listener). The images of a batch
+     * ([RawGenerateParams.count] > 1, #422) go to the listener's `onImage`, and the result then carries only the status;
+     * a batch without a listener is INVALID_ARGUMENT. Abort is driven by the context's
      * latched abort flag ([requestAbort]); no abort callback is used.
      */
     fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult
@@ -68,19 +70,27 @@ internal interface NativeDiffusionBridge {
 /**
  * Receives `kggml_diffusion_progress_callback` notifications on the thread running [NativeDiffusionBridge.generate],
  * with the `kggml_diffusion_progress_phase()` of each point ([DiffusionNativePhase]), and the requested live previews
- * (`kggml_diffusion_preview_callback`, #410). Implementations must not throw; a throwable is treated as an abort
+ * (`kggml_diffusion_preview_callback`, #410) and images of a batch (`kggml_diffusion_image_callback`, #422).
+ * `imageIndex` is `kggml_diffusion_progress_image_index()`. Implementations must not throw; a throwable is treated as an abort
  * request by the bridges.
  *
- * The JNI bridge invokes [onProgress] (signature `(IIIF)V`) and [onPreview] (`(IIII[B)V`) by name; keep them stable.
+ * The JNI bridge invokes [onProgress] (signature `(IIIFI)V`), [onPreview] (`(IIII[BI)V`) and [onImage] (`(IJII[B)V`) by
+ * name; keep them stable.
  */
 internal fun interface DiffusionProgressListener {
-    fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float)
+    fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int)
 
     /**
      * A live preview of denoising [step] of [totalSteps]: [pixels] is a `width * height * 3` RGB8 copy the listener
      * owns. Default: ignored.
      */
-    fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {}
+    fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) {}
+
+    /**
+     * Image [index] of a batch, just decoded; it was sampled with [seed]. [pixels] is a `width * height * 3` RGB8 copy
+     * the listener owns. Only called for [RawGenerateParams.count] > 1. Default: ignored.
+     */
+    fun onImage(index: Int, seed: Long, width: Int, height: Int, pixels: ByteArray) {}
 }
 
 /** `KGGML_DIFFUSION_PHASE_*` values of `kggml_diffusion_progress_phase()`. */
@@ -160,6 +170,8 @@ internal data class RawGenerateParams(
     val previewInterval: Int = 1,
     /** `preview_noisy`: preview the noisy input of a step instead of its denoised estimate. */
     val previewNoisy: Boolean = false,
+    /** `batch_count` (#422): with more than one image they go to [DiffusionProgressListener.onImage]. */
+    val count: Int = 1,
 ) {
     companion object {
         /** `KGGML_DIFFUSION_PREVIEW_NONE`. */
@@ -184,7 +196,7 @@ internal class RawImageInput(val width: Int, val height: Int, val channels: Int,
 /** A status code plus an opaque handle (`0` unless [status] is OK). */
 internal data class RawHandleResult(val status: Int, val handle: Long)
 
-/** A status code plus the copied RGB8 image (empty unless [status] is OK). */
+/** A status code plus the copied RGB8 image (empty unless [status] is OK, and for a batch, #422). */
 internal class RawImageResult(
     val status: Int,
     val width: Int = 0,

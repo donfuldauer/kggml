@@ -252,6 +252,13 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  * @property preview live previews of the picture forming while it denoises ([DiffusionEvent.Preview]), or `null` for
  *   none (the default). Experimental (reading it needs the opt-in; passing it to the constructor or to `copy` uses
  *   experimental API): live previews are new in 0.6.0.
+ * @property count how many images one generation makes, `1..`[MAX_COUNT] (default 1). Image `i` uses the seed `seed + i`
+ *   (a random [seed] is picked once, for the first image), and each arrives as a [DiffusionEvent.ImageReady]. The prompt
+ *   is encoded and the [loras] are applied once for all of them. Every finished image stays in memory until the
+ *   generation completes (`width * height * 3` bytes each, e.g. 3 MB at 1024x1024); the native peak is that of a single
+ *   image plus one small latent per image, because the images are sampled and decoded one after the other. Without an
+ *   init image, image `i` is the same as a single generation with `seed + i`; for image-to-image see
+ *   [DiffusionEngine.generate]. Experimental (passing it uses experimental API): new in 0.7.0.
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -272,6 +279,9 @@ public data class DiffusionGenerationParams(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.6.0")
     val preview: DiffusionPreview? = null,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.7.0")
+    val count: Int = 1,
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
@@ -291,6 +301,8 @@ public data class DiffusionGenerationParams(
         require(loras.size <= MAX_LORAS) { "at most $MAX_LORAS LoRAs per generation, got ${loras.size}" }
         val duplicate = loras.groupBy { it.path }.entries.firstOrNull { it.value.size > 1 }?.key
         require(duplicate == null) { "LoRA '$duplicate' is given more than once" }
+        require(count in 1..MAX_COUNT) { "count must be in 1..$MAX_COUNT, was $count" }
+        require(seed <= Long.MAX_VALUE - (count - 1)) { "seed $seed is too large for $count images (image i uses seed + i)" }
     }
 
     /** Constants and factory functions of [DiffusionGenerationParams]. */
@@ -322,6 +334,10 @@ public data class DiffusionGenerationParams(
         /** Most [loras] one generation accepts (the native wrapper's limit). Experimental: new in 0.6.0. */
         @ExperimentalKggmlApi
         public const val MAX_LORAS: Int = 16
+
+        /** Largest accepted [count] (the native wrapper's limit). Experimental: new in 0.7.0. */
+        @ExperimentalKggmlApi
+        public const val MAX_COUNT: Int = 16
 
         /**
          * [width] and [height] must be multiples of this, for every model; the loaded model may need a larger multiple
@@ -533,12 +549,18 @@ public sealed interface DiffusionEvent {
      * @property step completed steps of [phase], `0..`[totalSteps].
      * @property totalSteps number of steps of [phase].
      * @property secondsPerStep stable-diffusion.cpp's timing estimate (`0` when unknown).
+     * @property imageIndex the image being worked on, `0 until `[DiffusionGenerationParams.count]. Every image of a batch
+     *   is denoised first, then they are decoded in the same order, so with [DiffusionPhase.VAE_TILES] progress the index
+     *   starts again at 0. Always 0 for a single image. Experimental: new in 0.7.0.
      */
     public data class Progress(
         val phase: DiffusionPhase,
         val step: Int,
         val totalSteps: Int,
         val secondsPerStep: Float,
+        @property:ExperimentalKggmlApi
+        @IntroducedAt("0.7.0")
+        val imageIndex: Int = 0,
     ) : DiffusionEvent {
         init {
             require(totalSteps >= 0) { "totalSteps must be >= 0, was $totalSteps" }
@@ -560,12 +582,15 @@ public sealed interface DiffusionEvent {
      * @property image the RGB preview, [DiffusionGenerationParams.width] x [DiffusionGenerationParams.height] (a
      *   [DiffusionPreviewMode.PROJECTION] preview is scaled up from latent resolution). The engine copied it out of
      *   native memory; it is the collector's to keep.
+     * @property imageIndex the image of the batch the preview shows, `0 until `[DiffusionGenerationParams.count].
      */
     @ExperimentalKggmlApi
     public data class Preview(
         val step: Int,
         val totalSteps: Int,
         val image: DiffusionImage,
+        @IntroducedAt("0.7.0")
+        val imageIndex: Int = 0,
     ) : DiffusionEvent {
         init {
             require(step >= 0) { "step must be >= 0, was $step" }
@@ -574,11 +599,38 @@ public sealed interface DiffusionEvent {
     }
 
     /**
-     * The finished image. This is the last event.
+     * One finished image of a batch, emitted as soon as its VAE decode is done; only when
+     * [DiffusionGenerationParams.count] is greater than 1 (a single image arrives with [Completed] alone). stable-diffusion.cpp
+     * denoises every image before it decodes the first, so the first [ImageReady] follows the denoising steps of the whole
+     * batch. Images received before an [Error] or a cancellation are complete and can be kept.
      *
-     * @property image the generated image.
+     * Experimental: new in 0.7.0. A `when` over [DiffusionEvent] needs a branch for it (or `else`).
+     *
+     * @property index position in the batch, `0 until `[DiffusionGenerationParams.count], in order.
+     * @property seed the seed of this image: a generation with it and a `count` of 1 makes the same image (image-to-image:
+     *   see [DiffusionEngine.generate]). With a random [DiffusionGenerationParams.seed] it is the one that was picked.
+     * @property image the RGB image, also in [Completed.images] later.
      */
-    public data class Completed(val image: DiffusionImage) : DiffusionEvent
+    @ExperimentalKggmlApi
+    public data class ImageReady(
+        val index: Int,
+        val seed: Long,
+        val image: DiffusionImage,
+    ) : DiffusionEvent
+
+    /**
+     * The generation finished. This is the last event.
+     *
+     * @property image the generated image; the first one of a batch.
+     * @property images every generated image, in order ([DiffusionGenerationParams.count] of them; the same instances
+     *   [ImageReady] delivered). Experimental: new in 0.7.0.
+     */
+    public data class Completed(
+        val image: DiffusionImage,
+        @property:ExperimentalKggmlApi
+        @IntroducedAt("0.7.0")
+        val images: List<DiffusionImage> = listOf(image),
+    ) : DiffusionEvent
 
     /**
      * A typed failure. It is terminal: no event follows it and the flow then completes normally.

@@ -5,8 +5,8 @@ package com.donfuldauer.kggml.diffusion
  *
  * The native side copies the generated RGB8 pixels into a new `ByteArray` and releases the native image buffer
  * (`kggml_diffusion_image_free`) on every path. Init / mask images are copied into native memory before the call, so
- * nothing is pinned during inference (#218). Progress and live previews (#410, each frame copied once into a new
- * `ByteArray`) reach the [DiffusionProgressListener] on the generating thread.
+ * nothing is pinned during inference (#218). Progress, live previews (#410) and the images of a batch (#422), each frame
+ * and image copied once into a new `ByteArray`, reach the [DiffusionProgressListener] on the generating thread.
  *
  * @param loadLibraries loads `kggml_diffusion_jni` and its dependencies; invoked once, before any native call.
  */
@@ -93,6 +93,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[PREVIEW_OFFSET] = params.previewMode
         ints[PREVIEW_OFFSET + 1] = params.previewInterval
         ints[PREVIEW_OFFSET + 2] = params.previewNoisy.toInt()
+        ints[COUNT_OFFSET] = params.count
         val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength)
         val loraPaths = params.loras.takeIf { it.isNotEmpty() }?.map { it.path.encodeToByteArray() }?.toTypedArray()
         val loraWeights = params.loras.takeIf { it.isNotEmpty() }?.map { it.weight }?.toFloatArray()
@@ -124,6 +125,9 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
         /** Index of preview_mode / preview_interval / preview_noisy in the generate ints (#410). */
         private const val PREVIEW_OFFSET = 13
+
+        /** Index of batch_count in the generate ints (#422). */
+        private const val COUNT_OFFSET = 16
 
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {

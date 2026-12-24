@@ -204,7 +204,7 @@ public class DiffusionEngine internal constructor(
         get() = abortGate.isArmed
 
     /**
-     * Generates one image from [params] as a cold `Flow` of [DiffusionEvent]s. Each collection runs one generation on
+     * Generates one image, or [DiffusionGenerationParams.count] of them, from [params] as a cold `Flow` of [DiffusionEvent]s. Each collection runs one generation on
      * the engine thread (collections on the same engine are serialized).
      *
      * Events, in order:
@@ -216,7 +216,10 @@ public class DiffusionEngine internal constructor(
      *   the previews gets only the newest one (older ones are dropped, never queued), so they never stall the sampler
      *   or pile up in memory; the frame it then receives may be of a later step than the progress events around it
      *   ([DiffusionEvent.Preview.step] names the step it shows).
-     * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage].
+     * - [DiffusionEvent.ImageReady] — only with a [DiffusionGenerationParams.count] above 1: each image, as soon as it is
+     *   decoded. The progress of every image comes one after the other ([DiffusionEvent.Progress.imageIndex]).
+     * - [DiffusionEvent.Completed] — the last event, with the RGB8 [DiffusionImage] (all of them in
+     *   [DiffusionEvent.Completed.images]).
      * - [DiffusionEvent.Error] — a typed [InferenceException] (native failure, out of memory, a LoRA that cannot be
      *   used, reported as [com.donfuldauer.kggml.core.InvalidInputException] naming the file ([DiffusionLora]),
      *   [abortActiveGeneration], or [close] of the engine, reported as [InferenceCancelledException]). It is terminal:
@@ -250,6 +253,10 @@ public class DiffusionEngine internal constructor(
      * come first ([DiffusionPhase.VAE_ENCODE_TILES]); a non-tiled encode is one graph and cannot be cancelled midway.
      * [DiffusionPhase.DENOISING] reports the steps the sampler runs: `floor(sampleSteps * strength) + 1` for a
      * strength below 1, `sampleSteps` at 1. The same seed, inputs, model and backend reproduce the same image.
+     *
+     * With a [DiffusionGenerationParams.count] above 1 the init image is encoded once for the batch. The VAE of SD 1.x /
+     * 2.x / XL draws a random sample for that, from the first image's seed, so image `i > 0` can differ slightly from a
+     * single image-to-image generation with `seed + i`.
      *
      * Experimental: new in 0.5.0.
      *
@@ -310,7 +317,8 @@ public class DiffusionEngine internal constructor(
 
     /**
      * Runs [generate] to completion and returns the image. [onProgress] (optional) receives every
-     * [DiffusionEvent.Progress] on the calling coroutine.
+     * [DiffusionEvent.Progress] on the calling coroutine. Always makes one image, whatever
+     * [DiffusionGenerationParams.count] says; [generateImages] returns a batch.
      *
      * @throws InferenceException for the failure a [DiffusionEvent.Error] would report.
      * @throws IllegalStateException if the engine is closed.
@@ -320,11 +328,12 @@ public class DiffusionEngine internal constructor(
     public suspend fun generateImage(
         params: DiffusionGenerationParams,
         onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
-    ): DiffusionImage = collectImage(generate(params), onProgress)
+    ): DiffusionImage = collectImages(generate(params.single()), onProgress).first()
 
     /**
      * Runs the image-to-image [generate] to completion and returns the image. [onProgress] (optional) receives every
-     * [DiffusionEvent.Progress] on the calling coroutine.
+     * [DiffusionEvent.Progress] on the calling coroutine. Always makes one image, whatever
+     * [DiffusionGenerationParams.count] says; [generateImages] returns a batch.
      *
      * Experimental: new in 0.5.0.
      *
@@ -339,22 +348,63 @@ public class DiffusionEngine internal constructor(
         params: DiffusionGenerationParams,
         imageToImage: DiffusionImageToImageParams,
         onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
-    ): DiffusionImage = collectImage(generate(params, imageToImage), onProgress)
+    ): DiffusionImage = collectImages(generate(params.single(), imageToImage), onProgress).first()
 
-    private suspend fun collectImage(
+    /**
+     * Runs [generate] to completion and returns its [DiffusionGenerationParams.count] images in order: image `i` was made
+     * with `seed + i`. [onProgress] (optional) receives every [DiffusionEvent.Progress] on the calling coroutine. Collect
+     * [generate] instead to show each image as soon as it is ready ([DiffusionEvent.ImageReady]) or to learn a random seed.
+     *
+     * Experimental: new in 0.7.0.
+     *
+     * @throws InferenceException for the failure a [DiffusionEvent.Error] would report; no image is returned then.
+     * @throws IllegalStateException if the engine is closed.
+     * @throws IllegalArgumentException if the size is not a multiple of [DiffusionModelInfo.dimensionMultiple] (see
+     *   [generate]), before any native work.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateImages(
+        params: DiffusionGenerationParams,
+        onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
+    ): List<DiffusionImage> = collectImages(generate(params), onProgress)
+
+    /**
+     * Runs the image-to-image [generate] to completion and returns its [DiffusionGenerationParams.count] images in order.
+     * [onProgress] (optional) receives every [DiffusionEvent.Progress] on the calling coroutine.
+     *
+     * Experimental: new in 0.7.0.
+     *
+     * @throws InferenceException for the failure a [DiffusionEvent.Error] would report; no image is returned then.
+     * @throws IllegalStateException if the engine is closed or was not loaded with
+     *   [DiffusionEngineOptions.imageToImage] = `true`.
+     * @throws IllegalArgumentException if the init image or the size does not fit (see [generate]), before any native
+     *   work.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateImages(
+        params: DiffusionGenerationParams,
+        imageToImage: DiffusionImageToImageParams,
+        onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
+    ): List<DiffusionImage> = collectImages(generate(params, imageToImage), onProgress)
+
+    private fun DiffusionGenerationParams.single(): DiffusionGenerationParams = if (count == 1) this else copy(count = 1)
+
+    private suspend fun collectImages(
         flow: Flow<DiffusionEvent>,
         onProgress: ((DiffusionEvent.Progress) -> Unit)?,
-    ): DiffusionImage {
-        var image: DiffusionImage? = null
+    ): List<DiffusionImage> {
+        var images: List<DiffusionImage> = emptyList()
         flow.collect { event ->
             when (event) {
                 is DiffusionEvent.Progress -> onProgress?.invoke(event)
                 is DiffusionEvent.Preview -> Unit // only emitted when requested; generate() delivers them
-                is DiffusionEvent.Completed -> image = event.image
+                is DiffusionEvent.ImageReady -> Unit // Completed has them all
+                is DiffusionEvent.Completed -> images = event.images
                 is DiffusionEvent.Error -> throw event.exception
             }
         }
-        return image ?: error("generation ended without an image")
+        check(images.isNotEmpty()) { "generation ended without an image" }
+        return images
     }
 
     /**
@@ -509,47 +559,75 @@ public class DiffusionEngine internal constructor(
         val bridge = bridges.get()
         try {
             val tracker = DiffusionProgressTracker()
+            val batch = mutableListOf<DiffusionImage>() // #422: only touched on this thread, during the native call
             // Runs inside the blocking native call: never suspends and never throws into native code. The flow's
             // channel is unbounded, so trySend only fails once the collector is gone.
+            var invalidImage: NativeFailureException? = null
             val listener = object : DiffusionProgressListener {
-                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int) {
                     try {
-                        tracker.onProgress(phase, step, totalSteps, secondsPerStep)?.let { out.trySend(it) }
+                        tracker.onProgress(phase, step, totalSteps, secondsPerStep, imageIndex)?.let { out.trySend(it) }
                     } catch (_: Throwable) {
                         // A progress event is never worth failing a generation for.
                     }
                 }
 
-                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {
+                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) {
                     try {
                         val image = DiffusionImage(width, height, RGB_CHANNELS, pixels)
                         val total = totalSteps.coerceAtLeast(0)
-                        val preview = DiffusionEvent.Preview(step.coerceAtLeast(0), total, image)
+                        val preview = DiffusionEvent.Preview(step.coerceAtLeast(0), total, image, imageIndex.coerceAtLeast(0))
                         if (previews.offer(preview)) out.trySend(null) // the marker of a newly filled slot
                     } catch (_: Throwable) {
                         // Neither is a preview (a malformed frame is dropped).
                     }
                 }
+
+                // A malformed image throws: the bridge then stops the generation, and it is reported below.
+                override fun onImage(index: Int, seed: Long, width: Int, height: Int, pixels: ByteArray) {
+                    val image = try {
+                        checkedImage(params, width, height, RGB_CHANNELS, pixels)
+                    } catch (e: NativeFailureException) {
+                        invalidImage = e
+                        throw e
+                    }
+                    batch += image
+                    out.trySend(DiffusionEvent.ImageReady(index, seed, image))
+                }
             }
             val ctx = context
             val result = abortable(bridge, ctx) { bridge.generate(ctx, raw, listener) }
+            invalidImage?.let { throw it }
             throwOnFailure(bridge, result.status, "kggml_diffusion_generate")
-            val image = try {
-                DiffusionImage(result.width, result.height, result.channels, result.pixels)
-            } catch (e: IllegalArgumentException) {
-                throw NativeFailureException(message = "kggml_diffusion_generate returned an invalid image: ${e.message}", cause = e)
+            val images = if (params.count == 1) {
+                listOf(checkedImage(params, result.width, result.height, result.channels, result.pixels))
+            } else {
+                batch.toList()
             }
-            if (image.width != params.width || image.height != params.height || image.channels != RGB_CHANNELS) {
-                throw NativeFailureException(
-                    message = "kggml_diffusion_generate returned ${image.width}x${image.height}x${image.channels}, " +
-                        "expected ${params.width}x${params.height}x$RGB_CHANNELS (sizes must be multiples of " +
-                        "DiffusionModelInfo.dimensionMultiple = ${loadedState().info.dimensionMultiple})",
-                )
+            if (images.size != params.count) {
+                throw NativeFailureException(message = "kggml_diffusion_generate returned ${images.size} of ${params.count} images")
             }
-            out.send(DiffusionEvent.Completed(image))
+            out.send(DiffusionEvent.Completed(images.first(), images))
         } catch (e: InferenceException) {
             out.send(DiffusionEvent.Error(e))
         }
+    }
+
+    /** The [DiffusionImage] of native output for [params]; throws [NativeFailureException] when it is not the requested one. */
+    private fun checkedImage(params: DiffusionGenerationParams, width: Int, height: Int, channels: Int, pixels: ByteArray): DiffusionImage {
+        val image = try {
+            DiffusionImage(width, height, channels, pixels)
+        } catch (e: IllegalArgumentException) {
+            throw NativeFailureException(message = "kggml_diffusion_generate returned an invalid image: ${e.message}", cause = e)
+        }
+        if (image.width != params.width || image.height != params.height || image.channels != RGB_CHANNELS) {
+            throw NativeFailureException(
+                message = "kggml_diffusion_generate returned ${image.width}x${image.height}x${image.channels}, " +
+                    "expected ${params.width}x${params.height}x$RGB_CHANNELS (sizes must be multiples of " +
+                    "DiffusionModelInfo.dimensionMultiple = ${loadedState().info.dimensionMultiple})",
+            )
+        }
+        return image
     }
 
     /**
@@ -669,4 +747,5 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     previewMode = preview?.mode?.nativeValue ?: RawGenerateParams.PREVIEW_NONE,
     previewInterval = preview?.everySteps ?: 1,
     previewNoisy = preview?.denoised == false,
+    count = count,
 )

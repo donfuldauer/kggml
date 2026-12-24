@@ -50,19 +50,29 @@ class AndroidDiffusionBindingTest {
     }
 
     @Test
-    fun progressCallbackSignatureMatchesTheNativeLookup() {
-        // GetMethodID(listener class, "onProgress", "(IIIF)V") in kggml_diffusion_jni.cpp; consumer-rules.pro keeps it.
+    fun callbackSignaturesMatchTheNativeLookup() {
+        // GetMethodID(listener class, "onProgress", "(IIIFI)V") in kggml_diffusion_jni.cpp; consumer-rules.pro keeps it.
         val cpp = java.io.File("native/jni/kggml_diffusion_jni.cpp").readText()
-        assertTrue(cpp.contains("\"onProgress\", \"(IIIF)V\""))
+        assertTrue(cpp.contains("\"onProgress\", \"(IIIFI)V\""))
+        assertTrue(cpp.contains("\"onPreview\", \"(IIII[BI)V\""))
+        assertTrue(cpp.contains("\"onImage\", \"(IJII[B)V\""))
         val method = DiffusionProgressListener::class.java.getMethod(
             "onProgress",
             Int::class.java,
             Int::class.java,
             Int::class.java,
             Float::class.java,
+            Int::class.java,
         )
         assertEquals(Void.TYPE, method.returnType)
+        val int = Int::class.java
+        val bytes = ByteArray::class.java
+        val listener = DiffusionProgressListener::class.java
+        assertEquals(Void.TYPE, listener.getMethod("onPreview", int, int, int, int, bytes, int).returnType)
+        assertEquals(Void.TYPE, listener.getMethod("onImage", int, Long::class.java, int, int, bytes).returnType)
         val rules = java.io.File("consumer-rules.pro").readText()
-        assertTrue(rules.contains("void onProgress(int, int, int, float);") && rules.contains("KggmlDiffusionJni"))
+        assertTrue(rules.contains("void onProgress(int, int, int, float, int);") && rules.contains("KggmlDiffusionJni"))
+        assertTrue(rules.contains("void onPreview(int, int, int, int, byte[], int);"))
+        assertTrue(rules.contains("void onImage(int, long, int, int, byte[]);"))
     }
 }
