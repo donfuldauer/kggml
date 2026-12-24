@@ -3,8 +3,8 @@
 Optional, experimental add-on of [`kggml-llama`](../kggml-llama/README.md) (#450): libmtmd, llama.cpp's projector
 runtime, which gives vision-language models their image input and audio-language models their audio input (#297), and
 text-to-speech with [`SpeechSynthesizer`](#text-to-speech) (#414, from 0.7.0 on).
-It lives in its own native library so that text-only apps do not ship it: per Android ABI it is 2.46 MB (`arm64-v8a`) / 2.75 MB (`x86_64`) stripped, and `kggml-llama`
-without it is 4.86 / 5.26 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
+It lives in its own native library so that text-only apps do not ship it: per Android ABI it is 2.50 MB (`arm64-v8a`) / 2.79 MB (`x86_64`) stripped, and `kggml-llama`
+without it is 4.97 / 5.38 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
 
 ## Usage
 

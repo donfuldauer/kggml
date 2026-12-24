@@ -1164,8 +1164,8 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-transcribe` (optional, Moonshine) | 0.34 | 0.35 |
-| `kggml-llama` | 4.86 | 5.26 |
-| `kggml-llama-multimodal` (optional, images, audio and speech) | 2.46 | 2.75 |
+| `kggml-llama` | 4.97 | 5.38 |
+| `kggml-llama-multimodal` (optional, images, audio and speech) | 2.50 | 2.79 |
 | `kggml-llama-agent` (optional, reasoning separation) | 2.34 | 2.50 |
 | `kggml-diffusion` | 3.70 | 4.08 |
 | `kggml-diffusion-tokenizer-t5` (optional, SD3 / FLUX.1) | 2.43 | 2.43 |
