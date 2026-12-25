@@ -51,6 +51,9 @@ internal enum class LlamaWorkload(val id: String) {
 
     /** The same prompts through `LlamaEngine.generate` one by one and through one `generateBatch` call (#421). */
     PARALLEL("parallel"),
+
+    /** The same prompts on engines that share one `LlamaModel`, all at the same time, against one engine alone (#415). */
+    SHARED("shared"),
 }
 
 /**
@@ -130,7 +133,8 @@ internal data class BenchmarkOptions(
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper, transcribe)
             |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
             |                             transcribe: transcribe | stream (default transcribe);
-            |                             llama: generate | speculative | embeddings | parallel (default generate)
+            |                             llama: generate | speculative | embeddings | parallel | shared
+            |                             (default generate)
             |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --projector <path>         projector file (speech only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)

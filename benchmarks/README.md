@@ -44,6 +44,7 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `speech-kokoro-82m-f32` | `Kokoro-82M-F32.gguf` + `mmproj-Kokoro-82M-F16.gguf` (ci, #414) | `SpeechSynthesizer.speak` of a fixed text, default voice (below) | `loadMs`, `firstAudioMs`, `synthesizeMs`, `realTimeFactor`, `peakRssMb` |
 | `llama-qwen05-q4km-embeddings` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 32 passages embedded one by one and in batches (below) | `loadMs`, `singleTextsPerSecond`, `batchedTextsPerSecond`, `batchedSpeedup`, `peakRssMb` |
 | `llama-qwen05-q4km-parallel` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 4 prompts generated one after the other and in one batch (below) | `loadMs`, `sequentialTokensPerSecond`, `batchedTokensPerSecond`, `batchedSpeedup`, `peakRssMb` |
+| `llama-qwen05-q4km-shared` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 4 engines of one `LlamaModel` generating at the same time (below) | `loadMs`, `concurrentTokensPerSecond`, `aloneTokensPerSecond`, `engineRssMb`, `peakRssMb` |
 | `diffusion-sdxs-512` | `sdxs.safetensors` (ci) | `generateImage`, prompt "a lighthouse on a cliff at sunset", 512×512, `sampleSteps = 1`, `cfgScale = 1.0`, seed 42 | `loadMs`, `generateMs`, `peakRssMb` |
 
 **Whisper streaming workloads.** Each Whisper model runs three scenarios: `transcribe` (the plain id), `stream` and
@@ -126,6 +127,14 @@ short prompts, greedy, 64 tokens each, as four `LlamaEngine.generate` calls one 
 prompts included; `batchedSpeedup` is their ratio per repetition (listed, not judged). `details.equalTexts` counts the
 prompts answered with the same text both ways: a near-tie may flip in a batch. Fewer than 32 generated tokens for a
 prompt make the scenario `invalid`.
+
+**Shared-model workload (#415).** A llama entry with `"shared": true` adds `<id>-shared` (`--workload shared`): four
+`LlamaEngine`s of one `LlamaModel` answer the parallel workload's prompts at the same time, each with a quarter of the
+CPU threads (`details.threadsPerEngine`; with all of them each, ggml's busy-waiting threads stall one another).
+`concurrentTokensPerSecond` counts the tokens of all four over the wall time; `aloneTokensPerSecond` is one engine with
+all the threads. `engineRssMb` is the resident memory the second, third and fourth engine each added once it had
+generated (listed, not judged; Linux and Android), and `peakRssMb` covers the weights once plus every context. An engine
+that adds half of `details.weightsMb` or more makes the scenario `invalid`: the weights were not shared.
 
 ### Metric definitions
 

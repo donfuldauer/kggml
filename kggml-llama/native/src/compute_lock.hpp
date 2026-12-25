@@ -1,0 +1,38 @@
+// compute_lock.hpp - INTERNAL serialization of the backends that cannot compute for several contexts at once (#415).
+#pragma once
+
+#include "internal.hpp"
+#include "turn_lock.hpp"
+
+namespace kggml::llama {
+
+/// Held around every use of a model's backend: weights, KV cache data and llama_process(). Contexts of one model (and of
+/// different ones) run concurrently on the CPU, Metal and Vulkan, whose per-context backends share only locked device
+/// state. ggml's OpenCL backend instead gives every context of a device the same backend object, with one set of
+/// cl_kernel arguments and scratch buffers, so its users take turns: the lock is one for the process, and a no-op for
+/// models on any other backend. Not recursive. It cannot cover other libraries that use OpenCL.
+class ComputeLock {
+public:
+    /// Waits as long as it takes.
+    explicit ComputeLock(const kggml_llama_model * model) noexcept;
+    /// Gives up, unlocked, once an abort is requested on `context`: see aborted().
+    explicit ComputeLock(const kggml_llama_context * context) noexcept;
+    ~ComputeLock() = default;
+
+    ComputeLock(const ComputeLock &) = delete;
+    ComputeLock & operator=(const ComputeLock &) = delete;
+    ComputeLock(ComputeLock &&) = delete;
+    ComputeLock & operator=(ComputeLock &&) = delete;
+
+    /// True when the wait ended because of an abort: the caller must not use the backend.
+    [[nodiscard]] bool aborted() const noexcept { return aborted_; }
+
+private:
+    TurnGuard guard_;
+    bool aborted_ = false;
+};
+
+/// llama_memory_clear() with the data buffers, under the ComputeLock of the context's model.
+void clear_memory_data(const kggml_llama_context * context);
+
+} // namespace kggml::llama

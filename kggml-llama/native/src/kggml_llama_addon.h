@@ -21,7 +21,7 @@ struct llama_model;
 struct llama_context;
 
 /** Version of this interface; an add-on built against another one refuses to install. Bump on every change. */
-#define KGGML_LLAMA_ADDON_INTERFACE 2
+#define KGGML_LLAMA_ADDON_INTERFACE 3
 
 /** KGGML_LLAMA_ADDON_INTERFACE of the loaded libkggml_llama. */
 KGGML_LLAMA_API int32_t kggml_llama_addon_interface(void);
@@ -54,6 +54,24 @@ KGGML_LLAMA_API void kggml_llama_addon_context_begin_decode(kggml_llama_context 
  */
 KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * context, int32_t logits_valid,
                                                           int32_t decoded);
+
+/**
+ * The lock around every use of a backend that cannot compute for several contexts at once (OpenCL, #415), held by an
+ * add-on while it computes on the backend of a model or decodes into a context with llama.cpp directly. Not recursive:
+ * call no kggml_llama_* function that decodes, loads or frees while holding it.
+ */
+typedef struct kggml_llama_addon_compute_lock kggml_llama_addon_compute_lock;
+
+/**
+ * Waits for the lock of `context`'s model, or CANCELLED once an abort is requested on `context`; with a NULL `context`
+ * waits for the lock of `model` as long as it takes. `*out_lock` is NULL with OK when the backend needs no lock.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_addon_compute_lock_acquire(const kggml_llama_model * model,
+                                                                    const kggml_llama_context * context,
+                                                                    kggml_llama_addon_compute_lock ** out_lock);
+
+/** Releases a lock on the thread that acquired it. NULL is a no-op. */
+KGGML_LLAMA_API void kggml_llama_addon_compute_lock_release(kggml_llama_addon_compute_lock * lock);
 
 /** The CPU thread count kggml_llama uses for `requested` (<= 0: kggml_runtime_performance_thread_count()). */
 KGGML_LLAMA_API int32_t kggml_llama_addon_resolve_threads(int32_t requested);

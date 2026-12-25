@@ -334,6 +334,7 @@ class BenchmarkOptionsTest {
         assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options("generate", null)))
         assertEquals(BenchmarkScenario.LlamaEmbeddings("s", "target.gguf"), BenchmarkScenario.from(options("embeddings", null)))
         assertEquals(BenchmarkScenario.LlamaParallel("s", "target.gguf"), BenchmarkScenario.from(options("parallel", null)))
+        assertEquals(BenchmarkScenario.LlamaShared("s", "target.gguf"), BenchmarkScenario.from(options("shared", null)))
         val speculative = options("speculative", "draft.gguf")
         assertEquals(LlamaWorkload.SPECULATIVE, speculative.llamaWorkload)
         assertEquals(WhisperWorkload.TRANSCRIBE, speculative.workload, "the whisper workload keeps its default")
@@ -484,6 +485,15 @@ class ParallelWorkloadTest {
         assertEquals(BenchmarkScenario.LlamaParallel.SEQUENCES, prompts.size)
         assertEquals(prompts.size, prompts.map { it.first() }.toSet().size)
         assertEquals(prompts, BenchmarkScenario.LlamaParallel.prompts())
+    }
+}
+
+class SharedWorkloadTest {
+    @Test
+    fun anEngineThatAddsTheWeightsAgainIsInvalid() {
+        assertTrue(BenchmarkScenario.LlamaShared.sharesWeights(listOf(60.0, 30.0, 40.0), weightsMb = 460.0))
+        assertFalse(BenchmarkScenario.LlamaShared.sharesWeights(listOf(500.0, 490.0, 495.0), weightsMb = 460.0))
+        assertTrue(BenchmarkScenario.LlamaShared.sharesWeights(emptyList(), weightsMb = 460.0), "not measured on this OS")
     }
 }
 

@@ -38,6 +38,23 @@ internal suspend fun openTestEngine(
     timeSource,
 )
 
+/** Opens a [LlamaModel] on [bridge], with [requested] as the configuration before the device profile. */
+internal suspend fun openTestModel(
+    bridge: NativeLlamaBridge,
+    config: BackendConfig = BackendConfig.CPU,
+    available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
+    options: LlamaModelOptions = LlamaModelOptions(),
+    dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
+    requested: BackendConfig = config,
+): LlamaModel = LlamaModel.open(
+    "/models/tiny.gguf",
+    requested,
+    config,
+    options,
+    LlamaEnvironment(LlamaBridgeHolder { bridge }, { available }, dispatcherFactory, LlamaAutoPolicy.BEST_AVAILABLE, diagnostics),
+)
+
 internal data class TokenizeCall(val prompt: String, val media: List<RawMedia>, val addSpecial: Boolean, val parseSpecial: Boolean)
 
 internal data class EvalCall(val context: Long, val chunks: Long, val nPast: Int, val logitsLast: Boolean)

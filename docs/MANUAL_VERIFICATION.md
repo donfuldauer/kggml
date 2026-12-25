@@ -490,3 +490,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#551] On a physical iPhone, a Whisper Studio transcription on Metal whose app goes to the background while the
   model is still loading completes on the CPU, and the engine is back on Metal in the foreground (step 5) —
   [`samples/kggml-showcase/README.md` ("iOS background stress")](../samples/kggml-showcase/README.md#ios-background-stress-cpu_only-vs-metal)
+- [ ] [#415] Two engines of one `LlamaModel` generate at the same time on Metal, Vulkan and OpenCL devices with the
+  output of each alone, taking turns on OpenCL —
+  [`kggml-llama/README.md` ("Manual verification", step 17)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

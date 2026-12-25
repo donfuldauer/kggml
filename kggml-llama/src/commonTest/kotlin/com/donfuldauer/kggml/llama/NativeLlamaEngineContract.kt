@@ -340,6 +340,16 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)
 
+    /** #415: several engines on one loaded model (bodies in NativeSharedModelChecks.kt). */
+    @Test
+    fun enginesShareOneModel() = nativeTest {
+        NativeSharedModelChecks.enginesGenerateConcurrentlyWithTheirOwnSessions(modelPath, CPU2)
+        NativeSharedModelChecks.enginesOutliveTheModel(modelPath, CPU2)
+        NativeSharedModelChecks.everyEngineHasItsOwnLoraScales(::writeTempFile, ::deleteFile, modelPath, CPU2)
+        LlamaMultimodal.install()
+        NativeSharedModelChecks.enginesShareTheProjector(modelPath, mmprojPath, CPU2)
+    }
+
     /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test
     fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }

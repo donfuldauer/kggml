@@ -76,6 +76,18 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         }
     }
 
+    /** #415: the shared-model checks on `GPU_VULKAN`, under the conditions of [vulkanQuantizedKvCacheGeneratesTheCpuTokens]. */
+    @Test
+    fun vulkanEnginesShareOneModel() = runBlocking {
+        assumeTrue(System.getProperty("kggml.test.expectVulkanAddon").toBoolean(), "no -Pkggml.test.vulkanAddonDir")
+        val vulkan = BackendConfig(ComputeBackend.GPU_VULKAN, useDeviceProfile = false)
+        LlamaModel(modelPath, vulkan, LlamaModelOptions(allowBackendFallback = false)).use {
+            assertEquals(ComputeBackend.GPU_VULKAN, it.activeBackend)
+        }
+        NativeSharedModelChecks.enginesGenerateConcurrentlyWithTheirOwnSessions(modelPath, vulkan)
+        NativeSharedModelChecks.enginesOutliveTheModel(modelPath, vulkan)
+    }
+
     @Test
     fun kotlinHead32FixtureIsByteIdenticalToTheNativeTestModel() {
         val sha = MessageDigest.getInstance("SHA-256").digest(TinyLlamaModel.bytes(heads = 1)).joinToString("") { "%02x".format(it) }

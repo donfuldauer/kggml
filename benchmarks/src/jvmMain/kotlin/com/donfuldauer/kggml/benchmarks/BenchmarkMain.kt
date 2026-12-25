@@ -7,6 +7,14 @@ import kotlinx.coroutines.runBlocking
 /** Exit code for invalid command-line arguments (nothing was run). */
 private const val EXIT_BAD_ARGUMENTS = 2
 
+/** This process's resident set size (`VmRSS`, kB) in MiB, `null` without `/proc` (macOS, Windows). */
+private fun residentMb(): Double? = File("/proc/self/status").takeIf(File::canRead)?.useLines { lines ->
+    lines.firstOrNull { it.startsWith("VmRSS:") }?.removePrefix("VmRSS:")?.trim()?.substringBefore(' ')?.toLongOrNull()
+        ?.let { kib -> kib / KIB_PER_MIB }
+}
+
+private const val KIB_PER_MIB = 1024.0
+
 /**
  * Runs one benchmark scenario and writes its JSON report to `--out` (class `BenchmarkMainKt`). Started by
  * `scripts/ci/benchmark.py`, one process per scenario, with the host native builds passed as `-Dkggml.native.path`
@@ -29,6 +37,7 @@ fun main(args: Array<String>) {
         options = options,
         readFile = { File(it).readBytes() },
         log = { System.err.println("[benchmark] $it") },
+        residentMb = ::residentMb,
     )
     val report = runBlocking { runner.run(BenchmarkScenario.from(options)) }
     val out = File(requireNotNull(options.out))

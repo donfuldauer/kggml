@@ -58,6 +58,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
 KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode);
 
 /**
+ * 1 makes every model take the compute lock that only OpenCL models need (#415), so its users run one at a time on the
+ * CPU too; 0 (default) restores the normal rule. Change it only while no kggml_llama_* call runs.
+ */
+KGGML_LLAMA_API void kggml_llama_test_force_compute_lock(int32_t force);
+
+/**
  * Marks `context` as unable to shift (#290): kggml_llama_context_can_shift() then reports 0 and
  * kggml_llama_memory_seq_shift() returns INVALID_ARGUMENT, as for an M-RoPE, recurrent or hybrid model.
  */

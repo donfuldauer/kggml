@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.toList
 
 /** The shared engine lifecycle suite ([EngineLifecycleContract]) on [LlamaEngine] and [FakeLlamaBridge]. */
-internal class LlamaEngineLifecycleTest : EngineLifecycleContract<LlamaEngine, FakeLlamaBridge>() {
+internal open class LlamaEngineLifecycleTest : EngineLifecycleContract<LlamaEngine, FakeLlamaBridge>() {
     private val twoTokens = GenerationOptions.GREEDY.copy(maxTokens = 2)
 
     /** 500 scripted tokens: a [stream] is still producing when its collector stops or closes the engine. */
@@ -41,4 +41,15 @@ internal class LlamaEngineLifecycleTest : EngineLifecycleContract<LlamaEngine, F
 
     override fun stream(engine: LlamaEngine): Flow<Any?> =
         engine.generate("hi", GenerationOptions.GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED))
+}
+
+/**
+ * The same suite on an engine of a [LlamaModel] that is closed right after it created the engine (#415): the engine
+ * alone keeps the model loaded and frees it.
+ */
+internal class LlamaSharedEngineLifecycleTest : LlamaEngineLifecycleTest() {
+    override suspend fun open(bridge: FakeLlamaBridge, dispatcherFactory: SerialDispatcherFactory): LlamaEngine =
+        openTestModel(bridge).use { model ->
+            model.newEngine(LlamaContextConfig(contextLength = 1024), KvCacheConfig.DEFAULT, null, null, dispatcherFactory)
+        }
 }

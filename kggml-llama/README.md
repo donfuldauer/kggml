@@ -39,6 +39,7 @@ engine.close()
 | Batched embeddings (experimental, #417) | `embed(texts, normalize = true): List<FloatArray>`, `LlamaContextConfig.embeddingMaxSequences` | Several texts per `llama_decode()` call for indexing. See [Batched embeddings](#batched-embeddings). |
 | Reranking (experimental, #416) | `rerank(query, documents, topN = null): List<RerankResult>`, `LlamaModelInfo.isReranker`, `classifierLabels` | Relevance scores from a cross-encoder reranker GGUF, best document first. See [Reranking](#reranking). |
 | Parallel sequences (experimental, #421) | `LlamaContextConfig.maxSequences`, `generateBatch(prompts, options): Flow<BatchTokenEvent>`, `generateContinuations(prompt, count, options)`, `generateTextBatch()`, `generateTextContinuations()` | Several prompts, or several continuations of one, generated at once in one context: one `llama_decode()` call per step for all. See [Parallel sequences](#parallel-sequences). |
+| Shared model (experimental, #415) | `LlamaModel(path, backendConfig, options)`, `newEngine(contextConfig, kvCache, draftModel, cpuThreads)` | Several independent engines on one copy of the weights, projector and LoRA adapters. See [Sharing a model](#sharing-a-model). |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
 | Speculative decoding (experimental, #299) | `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`, `speculativeStats`, `resetSpeculativeStats()` | A small draft model with the same tokenizer proposes tokens the model verifies in one batched decode with its own sampler: the same output (sampler settings, grammar, seed), faster when drafts are accepted. Text prompts only. See [Speculative decoding](#speculative-decoding). |
@@ -397,6 +398,39 @@ suspend fun titles(engine: LlamaEngine, article: String): List<String> =
   x86_64 cloud VM, median of 5). GPU backends have not been measured yet. The `:benchmarks` scenario
   `llama-qwen05-q4km-parallel` measures both ways on your hardware ([benchmarks/README.md](../benchmarks/README.md)).
 
+## Sharing a model
+
+A `LlamaModel` (#415, experimental) loads the weights once, for any number of engines: a chat next to a summarizer, or
+one engine per open conversation. Each engine is a full `LlamaEngine` with its own session, options and thread.
+
+```kotlin
+val model = LlamaModel(modelPath, BackendConfig.DEFAULT, LlamaModelOptions(projectorPath = projectorPath))
+val chat = model.newEngine(LlamaContextConfig(contextLength = 8192))
+val titles = model.newEngine(LlamaContextConfig(contextLength = 1024), cpuThreads = 2)
+```
+
+- **What is shared.** The weights, the projector and the LoRA adapters of `LlamaModelOptions`, and with them the
+  backend: it is chosen when the model loads, fallback included, and holds for every engine. A context the GPU cannot
+  create later fails `newEngine` with `BackendUnavailableException`.
+- **What is not.** The KV cache and its types, the session, the embedding and rerank contexts, the LoRA scales
+  (`setLoraScales` changes one engine) and a draft model, which each engine loads for itself.
+- **Closing.** The weights are freed once the model and all its engines are closed, in any order.
+  `LlamaModel.close()` only stops `newEngine`; `closeAndAwait()` waits for the memory, so for the engines too.
+- **CPU threads.** Engines that generate at the same time compete for the cores, and ggml's threads busy-wait for each
+  other: give each engine a share with `cpuThreads`, so that together they use no more than the performance cores. With
+  Qwen2.5-0.5B Q4_K_M on a 4-core x86_64 cloud VM, four engines with one thread each generated 50 tokens/s in total
+  (one engine with four threads: 41; medians of 2 runs). With four threads for each of the four engines, a benchmark of
+  this kind had not finished after five minutes. Expect the same of engines with models of their own.
+- **GPU.** Metal and Vulkan contexts compute independently. ggml's OpenCL backend cannot compute for two contexts at
+  once, so there all llama engines of the process take turns, one decode at a time. On every backend a projector
+  encodes one image or audio clip at a time. Engines get their turns in the order they ask; an abort ends the wait.
+- **Memory.** In the run above each engine added 31 MiB to a process that held 463 MiB of weights once (2048-token
+  contexts, most of them unused). `sharedModelPeakRam` of `:kggml-model-manager` adds up estimates for one model. The
+  `:benchmarks` scenario `llama-qwen05-q4km-shared` measures both on your hardware
+  ([benchmarks/README.md](../benchmarks/README.md)).
+- **Or one engine.** Prompts that are ready together run faster as [parallel sequences](#parallel-sequences) of one
+  engine; several engines are for work that starts, stops and is configured independently.
+
 ## LoRA adapters
 
 A LoRA adapter (#296, experimental) is a fine-tune (a persona, an output format, a domain) stored as a few MB of
@@ -644,7 +678,8 @@ available with the `:kggml-runtime-vulkan` / `:kggml-runtime-opencl` add-ons. ll
 
 Every engine owns one dedicated thread (`SerialExecutor`); model loading, every inference call and the native
 release in `close()` run on it, one at a time. Engines are ordinary objects: any number can coexist and run
-concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
+concurrently, with models of their own or [sharing one](#sharing-a-model). `abortActiveGeneration()` and `close()` are
+safe from any thread.
 
 ## Tests
 
@@ -764,3 +799,7 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     `activeBackend` is the requested GPU. `rerank("What is a panda?", listOf("hi", "it is a bear", "The
     giant panda is a bear species endemic to China."))` must put index 2 first, in the order and with about the scores of
     `llama-server --rerank` on the same GGUF (`POST /v1/rerank`).
+17. Shared model (#415): with one `LlamaModel` of Qwen2.5-1.5B-Instruct Q4_K_M and two engines generating different
+    prompts at the same time, on Metal (iPhone and Mac), Vulkan and OpenCL (Adreno) with the GPU named explicitly, each
+    reply must equal the one the same prompt gets alone (greedy; a near-tie may flip). Cancel one: the other must go
+    on. On OpenCL their tokens must arrive in turns, and cancelling the engine that waits must end it at once.

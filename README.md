@@ -675,6 +675,21 @@ suspend fun drafts(question: String): List<String> = LlamaEngine(
 }
 ```
 
+For engines that work independently of each other on the same model, load it once as a `LlamaModel`: each engine has its
+own session and settings and only adds its context to the memory
+([module README](kggml-llama/README.md#sharing-a-model)).
+
+<!-- snippet: llama-shared-model -->
+```kotlin
+// Sharing a model is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun answerAndTitle(question: String): Pair<String, String> = LlamaModel(modelPath).use { model ->
+    val answers = model.newEngine(LlamaContextConfig(contextLength = 4096))
+    val titles = model.newEngine(LlamaContextConfig(contextLength = 1024)) // its own session, the same weights
+    answers.use { titles.use { answers.generateText(question).text to titles.generateText("A title for: $question").text } }
+}
+```
+
 `generate` passes the prompt to the model as given. To talk to an instruct model, use `chat` instead: it formats the
 conversation with the chat template stored in the model's GGUF, stops at the end of the model's turn and reuses the KV
 cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
@@ -1451,7 +1466,8 @@ suspend fun longContextEngine(modelPath: String): LlamaEngine {
 
 - Engines are ordinary `AutoCloseable` objects, not singletons; any number can be open at once. Each engine owns one
   thread, and loading, inference and `close()` run on it one at a time because ggml contexts are not thread-safe.
-  Different engines run in parallel.
+  Different engines run in parallel. Engines computing on the CPU at the same time need a share of the cores each
+  (`BackendConfig.cpuThreads`): with more ggml threads than cores all of them become very slow.
 - Cancelling the coroutine that collects a flow (or calls `transcribe` / `generateText`) sets the native abort flag.
   Whisper and llama stop within one ggml graph step; diffusion stops after the denoising step in progress. The
   engine stays usable.
