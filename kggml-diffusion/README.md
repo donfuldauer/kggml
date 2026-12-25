@@ -314,11 +314,16 @@ The times include the text encoders and the VAE. PSNR compares the picture with 
 | | `DBCACHE` | 4 of 20 | 248 s | 1.2x | 24.0 dB |
 | | `SPECTRUM` | 9 of 20 | 160 s | 1.8x | 23.1 dB |
 
+In these pictures (one prompt and seed per model, compared by eye) `SPECTRUM`, `EASYCACHE` and `DBCACHE` kept the scene and
+changed details. `UCACHE` at its default threshold left blotches and a grid in the sky; at 0.5 and 0.3 (7 of 20 steps
+skipped) and at 0.2 (5 steps) faint bands remained, at about 25 dB.
+
 Speed on GPUs and phones has not been measured ([manual check](#manual-check-step-caches-423)).
 
-- **Recommended settings.** Start with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and 20 or more steps. When the picture
-  drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or use `UCACHE` / `EASYCACHE` with a lower
-  `threshold`. The right threshold depends on the model, sampler and step count, so check `cachedSteps`.
+- **Recommended settings.** Start with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and 20 or more steps. When the
+  picture drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or use `EASYCACHE` with a lower
+  `threshold`. For `UCACHE` set `threshold = 0.5f` or less: the default (stable-diffusion.cpp's) skips too much. The
+  right threshold depends on the model, sampler and step count, so check `cachedSteps`.
 - **Few-step models** (SD-Turbo, SDXS, LCM, Lightning) gain nothing: the first steps always run the model.
 - **Rejected requests.** A mode the model does not support, and `SPECTRUM` with the `EULER_CFG_PP` / `EULER_A_CFG_PP`
   samplers, throw `InvalidInputException` before any work; stable-diffusion.cpp would silently sample without a cache.
@@ -539,7 +544,8 @@ With an SD 1.5 checkpoint on a desktop GPU, an Android phone and an iPhone, 512x
 
 1. Generate without a cache, then with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and with `UCACHE`. Compare the time of
    the denoising steps and `Completed.cachedSteps`: the time falls about in proportion to the skipped steps.
-2. The pictures show the same scene with small differences: no noise, blotches or washed-out colours.
+2. The `SPECTRUM` picture shows the same scene with small differences: no noise, blotches or washed-out colours. `UCACHE`
+   may show some at its default threshold and at most faint bands with `threshold = 0.5f`.
 3. Cancel a cached generation halfway: it stops at the next step.
 4. Repeat 1 and 2 with a DiT model (SD 3.5 or Flux) and `EASYCACHE`, `DBCACHE` and `SPECTRUM` where memory allows.
 
