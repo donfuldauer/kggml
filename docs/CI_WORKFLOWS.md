@@ -86,7 +86,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
 | `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml`, `.clang-format`, `.gersemirc`, `.shellcheckrc`, `ruff.toml`, `mypy.ini` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
-| `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
+| `workflow-ci` | `^\.github/(?:workflows/ci\.yml\|actions/.*)$` | `linux`, `macos`, `windows` |
 | `workflow-ci-triggers` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but trigger settings that never change what a pull request's jobs do: the `on.pull_request.paths` list (e.g. excluding a new non-CI script), the `on.schedule` and `on.workflow_dispatch` blocks (e.g. moving the nightly cron), and comment lines inside `on:`; any other edit (jobs, `on.pull_request.types`, a new trigger, comments outside `on:`), or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-test-sample-sdk` | `^scripts/tests/test-sample-sdk\.sh$` (run only by the Ubuntu job's sample packaging steps, `ci_samples_packaging`) | `linux` |
@@ -435,7 +435,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | Job | Triggered By |
 | --- | --- |
 | `agent-parity` | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/**`, `.antigravity/**`, `.claude/**`, `.codex/**`, `.gemini/**`, `scripts/verify-agent-parity.sh`, `scripts/sync-agent-mirrors.sh`, `scripts/ci/python.sh`, `.github/workflows/repo-hygiene.yml` |
-| `workflow-audit` | `.github/workflows/*.y(a)ml`, `.github/{actionlint,zizmor,dependabot}.y(a)ml`, `.shellcheckrc`, `scripts/ci/{verify-hosted-runners,lint-workflows,lint-shell}.sh`, `scripts/ci/requirements-{workflow,shell}-lint.txt`, `scripts/ci/setup/{workflow-lint-venv,linux}.sh`, `scripts/tests/test-{verify-hosted-runners,lint-workflows}.sh`, `scripts/ci/{sast_coverage,pr_workflows}.py`, `scripts/tests/test_sast_coverage.py`. Runs [`scripts/ci/verify-hosted-runners.sh`](../scripts/ci/verify-hosted-runners.sh), [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh), `scripts/ci/sast_coverage.py audit` (see [Security scanning](#security-scanning-codeql-dependency-review-osv-scorecard)) and their tests |
+| `workflow-audit` | `.github/{workflows,actions}/**.y(a)ml`, `.github/{actionlint,zizmor,dependabot}.y(a)ml`, `.shellcheckrc`, `scripts/ci/{verify-hosted-runners,lint-workflows,lint-shell}.sh`, `scripts/ci/requirements-{workflow,shell}-lint.txt`, `scripts/ci/setup/{workflow-lint-venv,linux}.sh`, `scripts/tests/test-{verify-hosted-runners,lint-workflows}.sh`, `scripts/ci/{sast_coverage,pr_workflows}.py`, `scripts/tests/test_sast_coverage.py`. Runs [`scripts/ci/verify-hosted-runners.sh`](../scripts/ci/verify-hosted-runners.sh), [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh), `scripts/ci/sast_coverage.py audit` (see [Security scanning](#security-scanning-codeql-dependency-review-osv-scorecard)) and their tests |
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `benchmarks/models.json` (every benchmark model needs a commit-pinned URL, an allowed license and a `NOTICE` row), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml` (README Kotlin / API versions), library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`; first-party CMake files (`CMakeLists.txt`, `*.cmake`, `*.cmake.in` outside `third_party/`), `.gersemirc`, `scripts/ci/check-cmake-format.sh`, `scripts/ci/requirements-cmake-format.txt`, `scripts/ci/setup/cmake-format-venv.sh`, `scripts/tests/test-check-cmake-format.sh`; `scripts/ci/setup/{linux,macos}.sh` (install the pinned tools), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
@@ -465,7 +465,8 @@ the pinned tools); reformat with `./scripts/ci/lint-shell.sh --fix`. The one-tim
 ### Workflow lint (actionlint + zizmor)
 
 The `workflow-audit` job of `repo-hygiene.yml` also runs [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh):
-actionlint on every tracked workflow under `.github/workflows/`, zizmor on those workflows and `.github/dependabot.yml`.
+actionlint on every tracked workflow under `.github/workflows/`, zizmor on those workflows, the composite
+actions under `.github/actions/` and `.github/dependabot.yml`.
 
 - **actionlint** checks workflow syntax, `${{ }}` expressions, `needs` / `steps` references, runner labels and the
   inputs of known actions, and runs the pinned ShellCheck of the shell lint on every `bash` / `sh` `run:` block (not
@@ -561,6 +562,16 @@ The usual cause is a task action (`doFirst` / `doLast` / `onlyIf`) that reads a 
 ### Dependency resolution retries
 
 Gradle retries a dependency or plugin download that fails with a transient error (HTTP 429, 408 or 5xx, a socket error) only three times, about three seconds in all, so a short Maven Central or Gradle Plugin Portal outage failed whole jobs: the nightly of issue #381 failed in its first Gradle step because `org.jetbrains.dokka` could not be resolved, while macOS and Windows resolved the same version. The root build and both sample builds therefore set `systemProp.org.gradle.internal.repository.max.tentatives=6` in their `gradle.properties`: six tries with doubling backoff (1 s, 2 s, 4 s, 8 s, 16 s), about half a minute before a failure is reported. A permanent failure (401, 403, 404, a missing version) is not retried and fails as before. The property is internal to Gradle: after a Gradle update, check that it is still read (`org.gradle.internal.repository.max.tentatives` in the distribution's `lib/plugins/gradle-dependency-management-*.jar`) and that a repository answering 503 is asked six times.
+
+### JDK setup
+
+Every job that runs Gradle sets up JDK 17 with the composite action
+[`.github/actions/setup-jdk`](../.github/actions/setup-jdk/action.yml), never with `actions/setup-java` directly. It
+takes the Temurin JDK bundled with the Ubuntu and Windows runner images, which downloads nothing. On macOS, or when
+that fails, it downloads Azul Zulu, then Amazon Corretto, then the Microsoft Build of OpenJDK, each only if the one
+before failed. A vendor that failed and was replaced leaves an error annotation in the run without failing the job.
+Temurin is not downloaded: Adoptium took its API offline on 2026-12-24 during a security investigation. The action
+is part of the checkout, so the job checks out the repository first.
 
 ### Maven Central mirrors
 
