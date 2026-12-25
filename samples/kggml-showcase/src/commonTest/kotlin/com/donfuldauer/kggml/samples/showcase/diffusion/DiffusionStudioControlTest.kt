@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,7 +108,20 @@ class DiffusionStudioControlTest {
         assertTrue(white(image, 255, 127), "a one-point stroke is a dot, clipped at the border")
         assertFalse(white(image, 250, 127))
         assertTrue(image.pixels.all { it == 0.toByte() || it == (-1).toByte() })
+        // The centre of a small image is a pixel corner: the dot still shows.
+        val dot = rasterizeSketch(listOf(listOf(SketchPoint(0.5f, 0.5f))), 128, 128)
+        assertTrue(white(dot, 64, 64))
         assertTrue(rasterizeSketch(emptyList(), 8, 8).pixels.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun largeResultsAreShrunkBeforeFindingEdges() {
+        // 4x4 blocks of one colour each, as after a 4x upscale of 2x1 pixels.
+        val upscaled = DiffusionImage(8, 4, 3, ByteArray(8 * 4 * 3) { i -> if (i / 3 % 8 < 4) (200 + i % 3).toByte() else 7 })
+        val small = upscaled.shrunkTowards(2, 1)
+        assertEquals(listOf(2, 1, 3), listOf(small.width, small.height, small.channels))
+        assertEquals(listOf(200, 201, 202, 7, 7, 7), small.pixels.map { it.toUByte().toInt() })
+        assertSame(upscaled, upscaled.shrunkTowards(5, 4), "less than twice as large")
     }
 
     @Test

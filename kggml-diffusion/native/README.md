@@ -306,8 +306,9 @@ and the context is left in a state that broke the next generation. Two guards:
   that and samples on without it), and does not VAE-encode the control image for models that do not take it as latent.
 - `kggml_patch_sd_preprocessing()` corrects upstream's Canny (`src/preprocessing.hpp`): non-maxima were suppressed along
   the edge instead of across it, vertical edges from bright to dark were dropped, the faintest gradients stayed in the
-  result, rounding errors made edges in a flat image, a black image was all edges, and a line was left 3 px from the
-  right and bottom borders.
+  result, rounding errors made edges in a flat image, a black image was all edges, a line was left 3 px from the
+  right and bottom borders, and weak edges were dropped unless a strong pixel was next to them (they now stay when a run
+  of weak pixels links them to one).
 
 ## Error handling, threading and cancellation
 

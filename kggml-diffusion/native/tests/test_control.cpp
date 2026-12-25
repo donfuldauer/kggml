@@ -285,7 +285,8 @@ TEST(DiffusionControl, AMissingControlNetFileFailsTheLoadNamingIt) {
 TEST(DiffusionControl, KeepingTheControlNetOnTheCpuOnlyChangesGpuBackends) {
     for (const int32_t backend : {KGGML_BACKEND_CPU, KGGML_BACKEND_METAL, KGGML_BACKEND_VULKAN, KGGML_BACKEND_OPENCL}) {
         SCOPED_TRACE(backend);
-        auto params = cpu_params("unused");
+        const std::string model = "unused"; // outlives params, which keep its pointer
+        auto params = cpu_params(model);
         params.backend = backend;
         char plain[128] = {};
         char kept[128] = {};
@@ -344,6 +345,26 @@ TEST(DiffusionCanny, GoldenSquare) {
         kggml_diffusion_canny_edges(&view, 0.08f, 0.08f, 0.8f, 1.0f, 0, in_place.pixels.data(), in_place.pixels.size()),
         KGGML_STATUS_OK);
     EXPECT_EQ(in_place.pixels, out.pixels);
+}
+
+TEST(DiffusionCanny, WeakEdgesStayOnlyWhenLinkedToAStrongOne) {
+    // Two vertical bars: one brightens from a weak edge at the top to a strong one, the other is weak all the way.
+    Rgb in(48, 48, 0);
+    for (uint32_t y = 0; y < 48; ++y) {
+        for (uint32_t i = 0; i < 8 * 3; ++i) {
+            in.pixels[(y * 48 + 8) * 3 + i] = static_cast<uint8_t>(90 + y * 3);
+            in.pixels[(y * 48 + 32) * 3 + i] = 90;
+        }
+    }
+    std::vector<uint8_t> out(in.pixels.size(), 77);
+    const auto view = in.view();
+    ASSERT_EQ(kggml_diffusion_canny_edges(&view, 0.5f, 0.5f, 0.8f, 1.0f, 0, out.data(), out.size()), KGGML_STATUS_OK);
+    for (uint32_t y = 3; y < 45; ++y) {
+        SCOPED_TRACE(y);
+        const auto row = out.begin() + static_cast<std::ptrdiff_t>(y) * 48 * 3;
+        EXPECT_NE(std::count(row, row + 12 * 3, uint8_t{255}), 0) << "the linked weak edge";
+        EXPECT_EQ(std::count(row + 24 * 3, row + 48 * 3, uint8_t{0}), 24 * 3) << "the weak bar on its own";
+    }
 }
 
 TEST(DiffusionCanny, UniformAndTinyImagesHaveNoEdges) {

@@ -278,6 +278,7 @@ foreach(
     "    normalize_tensor(&G)"
     "if (img_v >= ht) {"
     "ix <= img->shape()[0] - 3"
+    "bool has_strong_neighbor ="
 )
     math(EXPR _index "${_index} + 1")
     set(_src "${KGGML_SD_WORK_DIR}/src-419-${_index}")

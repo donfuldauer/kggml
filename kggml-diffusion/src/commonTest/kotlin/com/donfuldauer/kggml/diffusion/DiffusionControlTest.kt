@@ -38,6 +38,8 @@ class DiffusionControlTest {
         assertEquals("DiffusionControl(image=DiffusionImage(4x2x3), strength=0.5)", DiffusionControl(sketch, 0.5f).toString())
         assertEquals(0f, DiffusionControl(sketch, 0f).strength)
         assertEquals(2f, DiffusionControl(sketch, 2f).strength)
+        assertEquals(DiffusionControl(sketch, 0f), DiffusionControl(sketch, -0f))
+        assertEquals(DiffusionControl(sketch, 0f).hashCode(), DiffusionControl(sketch, -0f).hashCode())
         for (strength in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY)) {
             assertFailsWith<IllegalArgumentException> { DiffusionControl(sketch, strength) }
         }

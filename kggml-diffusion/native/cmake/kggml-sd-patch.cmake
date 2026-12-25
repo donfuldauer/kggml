@@ -638,6 +638,53 @@ function(_kggml_sd_patch_canny content_var)
         "if (!(ix >= 3 && ix < img->shape()[0] - 3 && iy >= 3 && iy < img->shape()[1] - 3)) {  // kggml #419"
         "#419 Canny border"
     )
+    _kggml_sd_replace_once(_content
+[=[    for (int64_t iy = 1; iy < img->shape()[1] - 1; ++iy) {
+        for (int64_t ix = 1; ix < img->shape()[0] - 1; ++ix) {
+            float imd_v = preprocessing_get_4d(*img, ix, iy, 0, 0);
+            if (imd_v == weak) {
+                bool has_strong_neighbor =
+                    preprocessing_get_4d(*img, ix + 1, iy - 1, 0, 0) == strong ||
+                    preprocessing_get_4d(*img, ix + 1, iy, 0, 0) == strong ||
+                    preprocessing_get_4d(*img, ix, iy - 1, 0, 0) == strong ||
+                    preprocessing_get_4d(*img, ix, iy + 1, 0, 0) == strong ||
+                    preprocessing_get_4d(*img, ix - 1, iy - 1, 0, 0) == strong ||
+                    preprocessing_get_4d(*img, ix - 1, iy, 0, 0) == strong;
+                preprocessing_set_4d(*img, has_strong_neighbor ? strong : 0.0f, ix, iy, 0, 0);
+            }
+        }
+    }
+]=]
+[=[    // kggml #419: a weak pixel stays when a run of weak pixels links it to a strong one. Upstream's single pass dropped
+    // the runs it met before their strong pixel. Strong pixels are never on the (cleared) border, so neighbours exist.
+    std::vector<std::pair<int64_t, int64_t>> kggml_strong;
+    for (int64_t iy = 0; iy < img->shape()[1]; ++iy) {
+        for (int64_t ix = 0; ix < img->shape()[0]; ++ix) {
+            if (preprocessing_get_4d(*img, ix, iy, 0, 0) == strong) {
+                kggml_strong.emplace_back(ix, iy);
+            }
+        }
+    }
+    while (!kggml_strong.empty()) {
+        const auto [sx, sy] = kggml_strong.back();
+        kggml_strong.pop_back();
+        for (int64_t iy = sy - 1; iy <= sy + 1; ++iy) {
+            for (int64_t ix = sx - 1; ix <= sx + 1; ++ix) {
+                if (preprocessing_get_4d(*img, ix, iy, 0, 0) == weak) {
+                    preprocessing_set_4d(*img, strong, ix, iy, 0, 0);
+                    kggml_strong.emplace_back(ix, iy);
+                }
+            }
+        }
+    }
+    for (int64_t i = 0; i < img->numel(); ++i) {
+        if ((*img)[i] == weak) {
+            (*img)[i] = 0.0f;
+        }
+    }
+]=]
+        "#419 Canny hysteresis"
+    )
     set(${content_var}
         "// kggml #419: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)\n${_content}"
         PARENT_SCOPE

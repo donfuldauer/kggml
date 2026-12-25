@@ -518,7 +518,8 @@ public class DiffusionControl @ExperimentalKggmlApi constructor(
         other is DiffusionControl && strength == other.strength && image == other.image
 
     /** Hash of the image and the strength, consistent with [equals]. */
-    override fun hashCode(): Int = image.hashCode() * 31 + strength.hashCode()
+    // Adding 0 turns -0 into 0: they are equal, but their hashes differ.
+    override fun hashCode(): Int = image.hashCode() * 31 + (strength + 0f).hashCode()
 
     /** The image's dimensions and the strength, never the pixel bytes. */
     override fun toString(): String = "DiffusionControl(image=$image, strength=$strength)"

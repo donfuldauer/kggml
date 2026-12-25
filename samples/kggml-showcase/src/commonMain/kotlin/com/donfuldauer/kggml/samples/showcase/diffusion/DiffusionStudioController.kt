@@ -285,7 +285,7 @@ class DiffusionStudioController(
         mutableState.update { it.copy(activity = DiffusionActivity.FINDING_EDGES, error = null) }
         scope.launch {
             try {
-                val edges = withContext(ioDispatcher) { factory.edgesOf(source) }
+                val edges = withContext(ioDispatcher) { factory.edgesOf(source.shrunkTowards(current.width, current.height)) }
                 mutableState.update { it.copy(edges = edges, sketch = emptyList(), status = "The result's edges steer the next image") }
             } catch (e: CancellationException) {
                 throw e
@@ -394,7 +394,7 @@ class DiffusionStudioController(
         )
         val path = current.modelPath.trim()
         val controlNet = current.controlNetPath.trim().ifEmpty { null }
-        val key = "sd:$path|${config.backend}" + (if (config.useDeviceProfile) "" else "|no-profile") +
+        val key = "sd:${path.length}:$path|${config.backend}" + (if (config.useDeviceProfile) "" else "|no-profile") +
             controlNet?.let { "|control:$it" }.orEmpty()
         // A different model or configuration: free the old engine's native memory before the new one loads.
         loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
