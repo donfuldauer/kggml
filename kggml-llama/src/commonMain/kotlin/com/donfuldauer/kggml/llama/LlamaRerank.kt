@@ -52,6 +52,20 @@ internal class LlamaPooledContext(val pooling: Int) {
 }
 
 /**
+ * The most tokens a (query, document) pair of [LlamaEngine.rerank] may have. Beyond its training context a BERT-style
+ * model has no position embeddings, and ggml aborts the process.
+ *
+ * @throws InvalidInputException if the model is not a reranker or [topN] is less than 1.
+ */
+internal fun LlamaModelInfo.rerankLimit(config: LlamaContextConfig, topN: Int?): Int {
+    if (!isReranker) {
+        throw InvalidInputException("rerank needs a reranker model (LlamaModelInfo.isReranker); this one has no classification head")
+    }
+    if (topN != null && topN < 1) throw InvalidInputException("topN must be >= 1, was $topN")
+    return if (trainContextLength > 0) minOf(config.embeddingContextLength, trainContextLength) else config.embeddingContextLength
+}
+
+/**
  * The tokens [LlamaEngine.rerank] evaluates for `documents[index]`: [query] and [document] in the model's pair format.
  *
  * @throws InvalidInputException if they are more than [limit] tokens.

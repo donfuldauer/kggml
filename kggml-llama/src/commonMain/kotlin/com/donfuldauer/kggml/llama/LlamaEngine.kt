@@ -967,16 +967,9 @@ public class LlamaEngine internal constructor(
      */
     @ExperimentalKggmlApi
     public suspend fun embed(texts: List<String>, normalize: Boolean = true): List<FloatArray> = serial {
-        val bridge = bridges.get()
-        val inputs = texts.mapIndexed { index, text ->
-            currentCoroutineContext().ensureActive()
-            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while embedding")
+        evaluate(embeddingContext, texts, normalize, "embedding") { bridge, index, text ->
             bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
         }
-        val batches = embeddingBatches(inputs, contextConfig.embeddingContextLength, contextConfig.embeddingMaxSequences)
-        if (batches.isEmpty()) return@serial emptyList()
-        val sequences = if (batches.all { it.size == 1 }) 1 else contextConfig.embeddingMaxSequences
-        evaluate(bridge, ensureContext(bridge, embeddingContext, sequences), batches, normalize, "embedding")
     }
 
     /**
@@ -1006,56 +999,45 @@ public class LlamaEngine internal constructor(
      */
     @ExperimentalKggmlApi
     public suspend fun rerank(query: String, documents: List<String>, topN: Int? = null): List<RerankResult> = serial {
-        if (!modelInfo.isReranker) {
-            throw InvalidInputException("rerank needs a reranker model (LlamaModelInfo.isReranker); this one has no classification head")
-        }
-        if (topN != null && topN < 1) throw InvalidInputException("topN must be >= 1, was $topN")
-        val bridge = bridges.get()
-        val length = contextConfig.embeddingContextLength
-        // Beyond its training context a BERT-style model has no position embeddings, and ggml aborts the process.
-        val limit = modelInfo.trainContextLength.let { if (it > 0) minOf(length, it) else length }
+        val limit = modelInfo.rerankLimit(contextConfig, topN)
         val utf8Query = query.encodeToByteArray()
-        val inputs = documents.mapIndexed { index, document ->
-            currentCoroutineContext().ensureActive()
-            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while reranking")
+        val values = evaluate(rankContext, documents, normalize = false, "reranking") { bridge, index, document ->
             bridge.rerankTokens(model, utf8Query, document, index, limit)
         }
-        val batches = embeddingBatches(inputs, length, contextConfig.embeddingMaxSequences)
-        if (batches.isEmpty()) return@serial emptyList()
-        val sequences = if (batches.all { it.size == 1 }) 1 else contextConfig.embeddingMaxSequences
-        val ctx = ensureContext(bridge, rankContext, sequences)
-        rankedResults(evaluate(bridge, ctx, batches, normalize = false, "reranking").map { it.first() }, topN)
+        rankedResults(values.map { it.first() }, topN)
     }
 
     /**
-     * Evaluates [batches] on the [embed] or [rerank] context [ctx] and returns the values of every sequence, in order;
-     * [what] names the call when it is aborted.
+     * Tokenizes all [texts] with [tokens], evaluates them in batches on [pooled] and returns the values of each, in
+     * order; [what] names the call when it is aborted.
      */
-    private suspend fun evaluate(
-        bridge: NativeLlamaBridge,
-        ctx: Long,
-        batches: List<List<IntArray>>,
+    private suspend inline fun evaluate(
+        pooled: LlamaPooledContext,
+        texts: List<String>,
         normalize: Boolean,
         what: String,
-    ): List<FloatArray> =
+        tokens: (NativeLlamaBridge, Int, String) -> IntArray,
+    ): List<FloatArray> {
+        val bridge = bridges.get()
+        val inputs = texts.mapIndexed { index, text ->
+            currentCoroutineContext().ensureActive()
+            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while $what")
+            tokens(bridge, index, text)
+        }
+        val batches = embeddingBatches(inputs, contextConfig.embeddingContextLength, contextConfig.embeddingMaxSequences)
+        if (batches.isEmpty()) return emptyList()
+        val ctx = ensureContext(bridge, pooled, if (batches.all { it.size == 1 }) 1 else contextConfig.embeddingMaxSequences)
         // Armed over all batches: an abort that lands between two native decodes stops the next one.
-        abortable(bridge, ctx) {
-            batches.flatMap { batch ->
+        return abortable(bridge, ctx) {
+            val values = batches.flatMap { batch ->
                 val status = bridge.embedBatch(ctx, batch.concatenate(), IntArray(batch.size) { batch[it].size })
                 throwOnFailure(bridge, status, "kggml_llama_embed_batch")
-                batch.indices.map { sequence ->
-                    val result = bridge.embeddings(ctx, sequence, normalize)
-                    bridge.check(result.status, "kggml_llama_get_embeddings")
-                    result.values
-                }
-            }.also {
-                // No decode follows the last batch: an abort signalled while its values were read is seen here.
-                if (bridge.abortRequested(ctx)) {
-                    currentCoroutineContext().ensureActive() // a cancelled caller gets its own CancellationException
-                    throw InferenceCancelledException("$what aborted")
-                }
+                bridge.sequenceValues(ctx, batch.size, normalize)
             }
+            bridge.throwIfAborted(ctx, what)
+            values
         }
+    }
 
     /**
      * Teacher-forced scoring (#347): evaluates [tokens] on the generation context in one pass and returns the model's
