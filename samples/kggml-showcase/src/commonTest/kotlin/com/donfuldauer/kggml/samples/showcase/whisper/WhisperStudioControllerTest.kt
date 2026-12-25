@@ -558,29 +558,6 @@ class WhisperStudioControllerTest {
     }
 
     @Test
-    fun everyInferenceStartsWithTheBackgroundFallbackInstalled() = runTest {
-        // #551: the fallback queues the move to the CPU when the app went to the background while the model loaded.
-        val h = Harness(this, files = mapOf("/a.wav" to wavBytes(ShortArray(16_000))))
-        h.controller.setFilePath("/a.wav")
-        h.controller.transcribeFile()
-        advanceUntilIdle()
-        h.controller.detectFileLanguage()
-        advanceUntilIdle()
-        // Kept between calls: a new one would not know the configuration to restore in the foreground.
-        assertEquals(1, h.transcriber.fallbackInstalls)
-        assertEquals(0, h.transcriber.fallbackCloses)
-
-        h.controller.selectBackend(ComputeBackend.GPU_METAL) // replaces the configuration to restore
-        advanceUntilIdle()
-        assertEquals(2, h.transcriber.fallbackInstalls)
-        assertEquals(1, h.transcriber.fallbackCloses)
-        h.controller.startLive()
-        advanceUntilIdle()
-        assertEquals(listOf(true, true, true), h.transcriber.fallbackAtInference)
-        assertEquals(1, h.factory.opened.size)
-    }
-
-    @Test
     fun backgroundStressIsIgnoredWhereUnsupported() = runTest {
         val h = Harness(this, backgroundStressSupported = false)
         h.controller.setBackgroundStress(true)

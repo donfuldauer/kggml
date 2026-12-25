@@ -612,11 +612,12 @@ class WhisperStudioController(
      * it holds the configuration to restore when the app returns to the foreground.
      */
     private fun updateBackgroundFallback() {
-        if (mutableState.value.backgroundStress) return closeBackgroundFallback()
-        val loaded = transcriber ?: return
-        if (backgroundFallback != null) return
-        backgroundFallback = loaded.installBackgroundFallback(scope) { failure ->
-            mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+        if (mutableState.value.backgroundStress) {
+            closeBackgroundFallback()
+        } else if (backgroundFallback == null) {
+            backgroundFallback = transcriber?.installBackgroundFallback(scope) { failure ->
+                mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+            }
         }
     }
 
