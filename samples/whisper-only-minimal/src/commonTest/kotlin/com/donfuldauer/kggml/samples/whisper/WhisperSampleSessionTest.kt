@@ -17,6 +17,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 
 /** Deterministic [SpeechEngine]: CPU_ONLY never uses the GPU; GPU backends are "available" except [unavailable]. */
@@ -175,6 +176,43 @@ class WhisperSampleSessionTest {
         )
     }
 
+    /** #554: an engine whose hook did not finish has no lifecycle handling, so it must not be reused. */
+    private suspend fun assertAnUnfinishedHookLeavesNoEngine(failure: Throwable) {
+        val opened = mutableListOf<FakeSpeechEngine>()
+        val events = mutableListOf<String>()
+        var hookFailure: Throwable? = failure
+        val session = WhisperSampleSession(
+            factory = { path, config -> FakeSpeechEngine(path, config).also { opened += it } },
+            onEngineOpened = {
+                events += "opened"
+                hookFailure?.let { throw it }
+            },
+            onEngineClosing = { events += "closing" },
+        )
+        val thrown = assertFailsWith<Throwable> { session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY) }
+        assertEquals(failure.message, thrown.message)
+        assertNull(session.currentEngine)
+        assertTrue(opened.single().closed)
+        assertEquals(emptyList(), opened.single().log)
+
+        hookFailure = null
+        session.transcribe("a.bin", audio, ComputeBackend.CPU_ONLY)
+        assertEquals(2, opened.size)
+        assertSame(opened.last(), session.currentEngine)
+        assertEquals(listOf("opened", "closing", "opened"), events)
+        session.close()
+    }
+
+    @Test
+    fun aFailedOpenHookLeavesNoEngine() = runTest {
+        assertAnUnfinishedHookLeavesNoEngine(IllegalStateException("no lifecycle"))
+    }
+
+    @Test
+    fun aCancelledOpenHookLeavesNoEngine() = runTest {
+        assertAnUnfinishedHookLeavesNoEngine(CancellationException("cancelled"))
+    }
+
     @Test
     fun factoryFailureLeavesNoEngine() = runTest {
         val session = WhisperSampleSession(factory = { _, _ -> throw IllegalArgumentException("missing model") })
@@ -211,5 +249,27 @@ class WhisperSampleSessionTest {
         assertEquals("GPU (Vulkan)", BackendChoice.GPU.label(ComputeBackend.GPU_VULKAN))
         assertEquals(listOf("CPU only", "Auto"), listOf(BackendChoice.CPU_ONLY.label(), BackendChoice.AUTO.label()))
         assertTrue(platformGpuBackend == ComputeBackend.GPU_METAL || platformGpuBackend == ComputeBackend.GPU_VULKAN)
+    }
+
+    @Test
+    fun nothingIsTranscribedWhileTheEngineIsStuckOnTheGpu() = runTest {
+        var engine: FakeSpeechEngine? = null
+        var failure: Throwable? = ModelLoadException("out of memory")
+        val session = WhisperSampleSession(
+            factory = { path, config -> FakeSpeechEngine(path, config).also { engine = it } },
+            awaitReady = { failure?.let { throw it } },
+        )
+        val thrown = assertFailsWith<BackgroundSwitchException> { session.transcribe("a.bin", audio, ComputeBackend.AUTO) }
+        assertTrue("ModelLoadException: out of memory" in thrown.message.orEmpty(), thrown.message)
+        failure = CancellationException("cancelled")
+        assertFailsWith<CancellationException> { session.transcribe("a.bin", audio, ComputeBackend.AUTO) }
+        val activeEngine = checkNotNull(engine)
+        assertEquals(emptyList(), activeEngine.log)
+
+        failure = null
+        session.transcribe("a.bin", audio, ComputeBackend.AUTO)
+        assertSame(activeEngine, session.currentEngine)
+        assertEquals(listOf("transcribe 16000"), activeEngine.log)
+        session.close()
     }
 }

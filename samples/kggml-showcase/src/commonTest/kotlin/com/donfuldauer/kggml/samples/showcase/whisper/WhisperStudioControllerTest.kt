@@ -622,15 +622,6 @@ class WhisperStudioControllerTest {
     }
 
     @Test
-    fun backgroundFallbackFailureIsShownWhileDictationContinues() = runTest {
-        val h = Harness(this, FakeTranscriberFactory { it.fallbackFailure = IllegalStateException("no lifecycle owner") })
-        h.controller.startLive()
-        advanceUntilIdle()
-        assertEquals("Background fallback failed: IllegalStateException: no lifecycle owner", h.state.error)
-        assertEquals(StudioActivity.LISTENING, h.state.activity)
-    }
-
-    @Test
     fun cancelWhileTheModelIsOpeningClosesTheOpenedModel() = runTest {
         lateinit var h: Harness
         // Only the first open is cancelled (opened is recorded after configure runs).

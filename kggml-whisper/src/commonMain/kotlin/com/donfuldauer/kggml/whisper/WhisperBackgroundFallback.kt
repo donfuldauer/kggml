@@ -2,11 +2,14 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlin.concurrent.atomics.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -30,6 +33,9 @@ import kotlinx.coroutines.launch
  * The controller assumes that the app is in the foreground when it is created. If it may already be in the background
  * (it went there while the model was loading), call [onEnterBackground] right away; `observeAppLifecycle` checks this
  * itself.
+ *
+ * A failed CPU reload leaves the engine on the GPU. Call [awaitReady] before a transcription that may start in the
+ * background: it waits for the reload and throws its failure.
  */
 public class WhisperBackgroundFallback internal constructor(
     private val engine: WhisperEngine,
@@ -50,7 +56,19 @@ public class WhisperBackgroundFallback internal constructor(
         onError: (Throwable) -> Unit = {},
     ) : this(engine, scope, abortInFlightOnBackground, onError, startInBackground = false)
 
-    private val transitions = Channel<Boolean>(Channel.CONFLATED)
+    /** The [id]th state reported to this controller; 0 is the state before the first transition, never applied. */
+    private data class Transition(val id: Long, val background: Boolean)
+
+    /** Transition [id] was applied; [failure] is why its CPU reload failed. */
+    private data class Applied(val id: Long, val failure: Throwable?)
+
+    /** The latest reported state: a newer transition replaces one that was not applied yet. */
+    private val latest = MutableStateFlow(
+        if (startInBackground) Transition(1, background = true) else Transition(0, background = false),
+    )
+
+    /** The last applied transition, or `null` once this controller stopped. */
+    private val applied = MutableStateFlow<Applied?>(Applied(0, null))
 
     /** Foreground configuration to restore while the CPU fallback is installed; written only by its transitions. */
     private val foregroundConfig = AtomicReference<BackendConfig?>(null)
@@ -58,11 +76,14 @@ public class WhisperBackgroundFallback internal constructor(
     // Undispatched: with startInBackground the CPU reload is queued on the engine's thread before the constructor
     // returns, so a transcription started afterwards runs behind it (#551).
     private val worker = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        if (startInBackground) {
-            abortGpuCall()
-            apply(background = true)
+        try {
+            if (startInBackground) abortGpuCall()
+            latest.collect { transition ->
+                if (transition.id > 0) applied.value = Applied(transition.id, apply(transition.background))
+            }
+        } finally {
+            applied.value = null
         }
-        for (background in transitions) apply(background)
     }
 
     /** `true` while the engine runs on the CPU fallback installed by this controller. */
@@ -74,48 +95,74 @@ public class WhisperBackgroundFallback internal constructor(
     /** Call when the app enters the background (e.g. `UIApplicationDidEnterBackgroundNotification`). */
     public fun onEnterBackground() {
         abortGpuCall()
-        transitions.trySend(true)
+        report(background = true)
     }
 
     /** Call when the app returns to the foreground (e.g. `UIApplicationWillEnterForegroundNotification`). */
     public fun onEnterForeground() {
-        transitions.trySend(false)
+        report(background = false)
+    }
+
+    /**
+     * Waits until the transitions reported so far are applied. Call it before a transcription that may start in the
+     * background: once it returns, the engine has left the GPU if the app is in the background.
+     *
+     * Returns at once when nothing is pending. Once this controller was closed or its scope was cancelled it no longer
+     * manages the engine, so this waits only for a reload that is already running and throws nothing. A failed
+     * return to the foreground configuration is not thrown, since the engine keeps running on the CPU; it is reported to
+     * `onError` only.
+     *
+     * @throws Throwable the failure of the CPU reload, as reported to `onError`, while the app is in the background: the
+     *   engine is still on the GPU or has no model, so do not transcribe. Thrown again until the next transition.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun awaitReady() {
+        applied.first { it == null || it.id == latest.value.id }?.failure?.let { throw it }
     }
 
     /** Stops observing transitions. Does not change the engine's current configuration. */
     override fun close() {
-        transitions.close()
         worker.cancel()
     }
+
+    private fun report(background: Boolean) = latest.update { Transition(it.id + 1, background) }
 
     private fun abortGpuCall() {
         if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveModelCall()
     }
 
-    private suspend fun apply(background: Boolean) {
-        if (engine.isClosed) return
-        try {
-            if (background) {
-                enterBackground()
-            } else {
-                if (foregroundConfig.load() == null && engine.isModelLoaded) return
-                // Decided after the calls already queued: a reload among them may be loading its model right now.
-                // No model at all (a reload and its rollback both failed): the foreground configuration is reloaded
-                // too, so the engine recovers once memory is available again (#387).
-                // Cleared only once restored: after a failed restore reinitialize put the CPU fallback back, so the
-                // fallback stays active and the next foreground transition tries again (#387).
-                engine.reinitializeWith {
-                    foregroundConfig.load() ?: engine.backendConfig.takeUnless { engine.isModelLoaded }
-                }
-                foregroundConfig.store(null)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: IllegalStateException) {
-            if (!engine.isClosed) onError(failure) // else closed while the transition was queued: nothing to report
-        } catch (failure: Throwable) {
-            onError(failure)
+    /** Applies a transition and reports a failure to [onError]; returns the failure of a CPU reload. */
+    private suspend fun apply(background: Boolean): Throwable? = try {
+        if (!engine.isClosed) {
+            if (background) enterBackground() else enterForeground()
         }
+        null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: IllegalStateException) {
+        // Else closed while the transition was queued: nothing to report.
+        if (engine.isClosed) null else reportFailure(failure, background)
+    } catch (failure: Throwable) {
+        reportFailure(failure, background)
+    }
+
+    private fun reportFailure(failure: Throwable, background: Boolean): Throwable? {
+        onError(failure)
+        return failure.takeIf { background }
+    }
+
+    /** Restores the foreground configuration, or reloads it when the engine has no model. */
+    private suspend fun enterForeground() {
+        if (foregroundConfig.load() == null && engine.isModelLoaded) return
+        // Decided after the calls already queued: a reload among them may be loading its model right now.
+        // No model at all (a reload and its rollback both failed): the foreground configuration is reloaded
+        // too, so the engine recovers once memory is available again (#387).
+        // Cleared only once restored: after a failed restore reinitialize put the CPU fallback back, so the
+        // fallback stays active and the next foreground transition tries again (#387).
+        engine.reinitializeWith {
+            foregroundConfig.load() ?: engine.backendConfig.takeUnless { engine.isModelLoaded }
+        }
+        foregroundConfig.store(null)
     }
 
     /** Moves the engine to the CPU fallback and records the foreground configuration to restore. */

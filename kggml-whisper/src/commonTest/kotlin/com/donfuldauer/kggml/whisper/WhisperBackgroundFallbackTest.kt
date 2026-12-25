@@ -403,4 +403,97 @@ class WhisperBackgroundFallbackTest {
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         engine.close()
     }
+
+    @Test
+    fun awaitReadyWaitsForTheCpuReloadThatWasReported() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        fallback.awaitReady() // nothing reported
+        assertTrue(engine.usesGpu)
+
+        val hold = NativeHold()
+        bridge.initStatus = { kind ->
+            if (kind == WhisperBackendKind.CPU) hold.hold()
+            WhisperStatus.OK
+        }
+        fallback.onEnterBackground()
+        val ready = async(Dispatchers.Default) { fallback.awaitReady() }
+        awaitCondition { hold.isHeld }
+        assertFalse(engine.usesGpu, "the GPU model is freed first, so usesGpu does not tell that the reload finished")
+        withContext(Dispatchers.Default) { delay(50) }
+        assertFalse(ready.isCompleted)
+        hold.release()
+        ready.await()
+        assertTrue(engine.runsLoadedCpuModel)
+        fallback.onEnterForeground()
+        fallback.awaitReady()
+        assertTrue(engine.usesGpu)
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun awaitReadyThrowsWhileAFailedCpuReloadLeavesTheEngineOnTheGpu() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val errors = ConcurrentLog<Throwable>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope, onError = { errors.add(it) })
+        bridge.initStatus = { if (it == WhisperBackendKind.CPU) WhisperStatus.OUT_OF_MEMORY else WhisperStatus.OK }
+        fallback.onEnterBackground()
+        repeat(2) { assertFailsWith<OutOfMemoryException> { fallback.awaitReady() } }
+        assertEquals(1, errors.items.size)
+        assertTrue(engine.usesGpu)
+
+        fallback.onEnterForeground()
+        fallback.awaitReady() // the GPU may be used again
+
+        // The next background transition tries again.
+        bridge.initStatus = { WhisperStatus.OK }
+        fallback.onEnterBackground()
+        fallback.awaitReady()
+        assertTrue(engine.runsLoadedCpuModel)
+
+        // A failed restore keeps the CPU model, which may transcribe.
+        bridge.initStatus = { if (it == WhisperBackendKind.CPU) WhisperStatus.OK else WhisperStatus.OUT_OF_MEMORY }
+        fallback.onEnterForeground()
+        fallback.awaitReady()
+        assertEquals(2, errors.items.size)
+        assertTrue(engine.runsLoadedCpuModel)
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun awaitReadyReturnsOnceTheControllerStopped() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val hold = NativeHold()
+        bridge.initStatus = { kind ->
+            if (kind == WhisperBackendKind.CPU) hold.hold()
+            WhisperStatus.OK
+        }
+        val closed = WhisperBackgroundFallback(engine, scope)
+        closed.onEnterBackground()
+        val waiting = async(Dispatchers.Default) { closed.awaitReady() }
+        awaitCondition { hold.isHeld }
+        closed.close()
+        hold.release() // the running reload is not abandoned
+        waiting.await()
+        closed.onEnterBackground()
+        closed.awaitReady()
+
+        scope.cancel()
+        val neverStarted = WhisperBackgroundFallback(engine, scope)
+        neverStarted.onEnterBackground()
+        neverStarted.awaitReady()
+        engine.close()
+    }
 }

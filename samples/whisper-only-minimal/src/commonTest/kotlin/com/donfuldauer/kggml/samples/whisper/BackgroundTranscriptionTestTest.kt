@@ -135,4 +135,15 @@ class BackgroundTranscriptionTestTest {
         assertEquals(1, summary.runs.size)
         assertTrue(summary.passed)
     }
+
+    @Test
+    fun anEngineStuckOnTheGpuEndsTheTest() = runTest {
+        val session = WhisperSampleSession(
+            factory = { p, c -> FakeSpeechEngine(p, c) },
+            awaitReady = { throw IllegalStateException("no memory") },
+        )
+        val summary = runBackgroundTranscriptionTest(session, "a.bin", audio, ComputeBackend.GPU_METAL, isInBackground = { true })
+        assertTrue("no memory" in summary.runs.single().describe(), summary.runs.single().describe())
+        assertFalse(summary.passed)
+    }
 }

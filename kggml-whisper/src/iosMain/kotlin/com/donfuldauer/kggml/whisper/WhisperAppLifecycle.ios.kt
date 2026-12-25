@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.whisper
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlinx.coroutines.CoroutineScope
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -25,8 +26,10 @@ import platform.darwin.dispatch_get_main_queue
  * **Call this on the main thread, before the first transcription:** the current `UIApplication.applicationState` is
  * then checked at once, and in the background the reload on the CPU is queued before this function returns, so every
  * transcription started afterwards runs behind it, on the CPU if the reload succeeds. A failed reload is reported to
- * [onError] and leaves the engine on its previous backend: do not transcribe in the background after one. While the app
- * is active nothing is reloaded.
+ * [onError] and leaves the engine on its previous backend: do not transcribe in the background after one. To wait for the
+ * reload and learn whether it failed before transcribing, create a [WhisperBackgroundFallback], observe the lifecycle
+ * with its `observeAppLifecycle()` and call [WhisperBackgroundFallback.awaitReady]. While the app is active nothing is
+ * reloaded.
  * `applicationState` can be read on the main thread only: called on another thread, this function posts the check to the
  * main thread and returns without waiting for it, so a transcription started right away may still begin on the GPU.
  *
@@ -45,6 +48,28 @@ public fun WhisperEngine.observeAppLifecycle(
     abortInFlightOnBackground: Boolean = true,
     onError: (Throwable) -> Unit = {},
 ): AutoCloseable = observeLifecycle(UIKitLifecycle, scope, abortInFlightOnBackground, onError)
+
+/**
+ * Reports the `UIApplication` lifecycle to this controller: like [WhisperEngine.observeAppLifecycle], for apps that also
+ * call [WhisperBackgroundFallback.awaitReady] to transcribe only once the engine has left the GPU.
+ *
+ * **Call this on the main thread:** the current `UIApplication.applicationState` is then reported before this function
+ * returns, so [WhisperBackgroundFallback.awaitReady] covers an app that is already in the background. On another thread
+ * the check is posted to the main thread, and an [WhisperBackgroundFallback.awaitReady] called before it runs misses it.
+ *
+ * Closing the returned handle stops observing; close the controller too.
+ *
+ * ```kotlin
+ * val fallback = WhisperBackgroundFallback(engine, appScope)
+ * val observer = withContext(Dispatchers.Main) { fallback.observeAppLifecycle() }
+ * fallback.awaitReady() // throws if the app is in the background and the model could not be moved to the CPU
+ * val result = engine.transcribe(samples)
+ * // ...
+ * observer.close(); fallback.close(); engine.close()
+ * ```
+ */
+@ExperimentalKggmlApi
+public fun WhisperBackgroundFallback.observeAppLifecycle(): AutoCloseable = observeLifecycle(UIKitLifecycle)
 
 /** [AppLifecycle] of the running `UIApplication`. */
 private object UIKitLifecycle : AppLifecycle {

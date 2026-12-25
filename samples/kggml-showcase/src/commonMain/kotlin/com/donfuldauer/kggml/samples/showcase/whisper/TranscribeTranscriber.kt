@@ -144,7 +144,7 @@ class TranscribeTranscriber(
     }
 
     // No background fallback: kggml-transcribe has no app-lifecycle hook (docs/KNOWN_LIMITATIONS.md).
-    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable? = null
+    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): BackgroundFallback? = null
 
     override suspend fun closeAndAwait() = engine.closeAndAwait()
 

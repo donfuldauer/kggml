@@ -1292,6 +1292,10 @@ fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeB
 fallback.onEnterForeground() // restores the previous BackendConfig
 ```
 
+If the reload on the CPU fails, `onError` is called and the engine stays on the GPU. `fallback.awaitReady()`
+(experimental) waits for the reload and throws that failure: call it before a transcription that may start in the
+background. On iOS, `fallback.observeAppLifecycle()` connects a controller you created yourself.
+
 With `ComputeBackend.CPU_ONLY`, `whisper_context_params.use_gpu` is `false` before the model loads, so whisper.cpp
 runs on Apple Accelerate and ARM NEON only. Smaller models (`tiny`, `base`) keep CPU transcription fast. Also enable
 the `audio` background mode in your app's `Info.plist` and keep an `AVAudioSession` active, or iOS suspends the app
