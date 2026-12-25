@@ -463,3 +463,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#508] CI re-run on macOS for the Apple build scripts. GitHub could not allocate a hosted arm64 runner for
   [the macOS job](https://github.com/donfuldauer/kggml/actions/runs/50843007457/job/156920019437) on
   [PR #508](https://github.com/donfuldauer/kggml/pull/508).
+- [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
+  `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
+  [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")

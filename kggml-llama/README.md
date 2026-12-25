@@ -36,6 +36,7 @@ engine.close()
 | KV-cache sessions | `saveSession(): ByteArray`, `restoreSession(bytes)`, `clearSession()` | Token history + `llama_state_seq_*` data in a versioned, CRC-32-checked container with a model fingerprint and the KV cache types. Restore on any engine with the same model and the same `kvCacheConfig`. Only restore sessions from trusted storage. |
 | KV cache types (experimental, #295) | `LlamaEngine(modelPath, KvCacheConfig(keyType, valueType), …)`, `kvCacheConfig` | Store keys and values as F16 (default), `Q8_0` or `Q4_0` (llama.cpp `type_k` / `type_v`): about 1/2 or 1/4 of the F16 cache memory, so a longer context fits. See [KV cache types](#kv-cache-types). |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
+| Batched embeddings (experimental, #417) | `embed(texts, normalize = true): List<FloatArray>`, `LlamaContextConfig.embeddingMaxSequences` | Several texts per `llama_decode()` call for indexing. See [Batched embeddings](#batched-embeddings). |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
 | Speculative decoding (experimental, #299) | `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`, `speculativeStats`, `resetSpeculativeStats()` | A small draft model with the same tokenizer proposes tokens the model verifies in one batched decode with its own sampler: the same output (sampler settings, grammar, seed), faster when drafts are accepted. Text prompts only. See [Speculative decoding](#speculative-decoding). |
@@ -306,6 +307,27 @@ chooses how the generation context stores its KV cache; the factory without it, 
   cache with the same block arithmetic (`GgmlType.entries.first { it.id == type.ggmlTypeId }`).
 - **Shifting.** With a quantized K cache each [context shift](#context-shifting) dequantizes, rotates and
   re-quantizes the keys.
+
+## Batched embeddings
+
+`embed(texts)` (experimental, #417) returns one vector per text, in order, and evaluates several texts in one batch, each
+as a sequence of its own. The vectors equal those of `embed(text)` up to floating-point differences.
+
+- **Batch size.** Consecutive texts share a batch while they hold at most `LlamaContextConfig.embeddingContextLength`
+  tokens together (default 512) and are at most `embeddingMaxSequences` (default 64, up to 256). With passages of a few
+  hundred tokens the default holds only one or two: raise `embeddingContextLength` (e.g. 2048 or 4096), which costs
+  KV-cache and compute memory, to batch more. Texts of similar length pack best.
+- **Limits.** A text longer than `embeddingContextLength`, or without tokens, fails the whole call with
+  `InvalidInputException` naming its index, before anything is evaluated.
+- **Cancellation.** Cancelling the caller, `abortActiveGeneration()` and `close()` stop the running batch; finished
+  vectors of the call are discarded. The engine serves other calls only after the whole list, so split a very large one.
+- **Memory.** The sequences share one KV cache. The state of recurrent and hybrid models (Mamba, RWKV, LFM2) is
+  allocated per sequence instead, and their batches run one sequence after the other: set `embeddingMaxSequences = 1` for them.
+  The embedding context is created again when the first list needs more sequences than `embed(text)` did.
+- **Speed.** On a CPU the gain is modest, because one text already keeps the cores busy: 32 passages of 16 words with
+  Qwen2.5-0.5B Q4_K_M took 1.13x less time in batches than one by one (6.5 instead of 5.8 texts/s, 4-core x86_64 cloud
+  VM, median of 5). GPU backends have not been measured yet. The `:benchmarks` scenario `llama-qwen05-q4km-embeddings`
+  measures both ways on your hardware ([benchmarks/README.md](../benchmarks/README.md)).
 
 ## LoRA adapters
 

@@ -80,6 +80,9 @@ struct kggml_llama_context {
     bool shift_pending = false; // a shift's K rotation waits for the next successful decode (state save refuses)
     int32_t outputs_first = 0;  // batch index of output 0 of the last decode (kggml_llama_sampler_sample idx >= 0)
     int32_t outputs_count = 0;  // outputs of the last decode addressable with idx >= 0 (0: only idx = -1)
+    /// Batch index of the last token of each sequence of the last kggml_llama_embed_batch() (#417); empty after any
+    /// other decode.
+    std::vector<int32_t> seq_outputs;
 
     std::atomic<bool> abort{false};
     /// The abort flag of another context this one also stops on: a speculative draft context follows its target's

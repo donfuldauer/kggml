@@ -222,13 +222,14 @@ internal fun NativeLlamaBridge.loadSessionState(context: Long, session: SessionC
 }
 
 /**
- * The tokens [LlamaEngine.embed] evaluates for [text] (BOS / EOS as the vocabulary asks, no special-token parsing).
+ * The tokens [LlamaEngine.embed] evaluates for [text] (BOS / EOS as the vocabulary asks, no special-token parsing);
+ * [name] stands for the text in errors.
  *
  * @throws InvalidInputException if [text] has no tokens or more than [limit] (`embeddingContextLength`).
  */
-internal fun NativeLlamaBridge.embeddingTokens(model: Long, text: String, limit: Int): IntArray {
+internal fun NativeLlamaBridge.embeddingTokens(model: Long, text: String, limit: Int, name: String = "text"): IntArray {
     val tokens = tokenizeText(model, text, addSpecial = true, parseSpecial = false)
-    if (tokens.isEmpty()) throw InvalidInputException("text produced no tokens")
-    if (tokens.size > limit) throw InvalidInputException("text is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
+    if (tokens.isEmpty()) throw InvalidInputException("$name produced no tokens")
+    if (tokens.size > limit) throw InvalidInputException("$name is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
     return tokens
 }
