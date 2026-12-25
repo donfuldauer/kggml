@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lints the GitHub Actions workflows with actionlint and audits them (and .github/dependabot.yml) with zizmor (#204).
+# Lints the GitHub Actions workflows with actionlint and audits them (and the composite
+# actions of .github/actions/ and .github/dependabot.yml) with zizmor (#204).
 #
 # actionlint checks workflow syntax, `${{ }}` expressions, job/step references and action inputs, and runs ShellCheck
 # on every `run:` block (with the pinned ShellCheck of scripts/ci/lint-shell.sh). Its settings live in
@@ -32,7 +33,7 @@ case "${1:-}" in
   --find) mode="find" ;;
   --list) mode=list ;;
   -h | --help)
-    sed -n '2,26p' "$0"
+    sed -n '2,27p' "$0"
     exit 0
     ;;
   *)
@@ -99,9 +100,11 @@ find_tool() {
   return 3
 }
 
-# Prints the checked files NUL-delimited: tracked workflows and the Dependabot configuration.
+# Prints the checked files NUL-delimited: tracked workflows, composite actions (zizmor only: actionlint does not check
+# them) and the Dependabot configuration.
 list_files() {
   git -C "${ROOT}" ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml' \
+    '.github/actions/*/action.yml' '.github/actions/*/action.yaml' \
     '.github/dependabot.yml' '.github/dependabot.yaml'
 }
 

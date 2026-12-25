@@ -866,6 +866,22 @@ expect_exact(
     },
 )
 expect_exact(
+    "composite action (.github/actions/) -> all 3 platforms + all CI step flags + workflow_audit",
+    [".github/actions/setup-jdk/action.yml"],
+    {
+        "ci_apple_device",
+        "ci_linux",
+        "ci_macos",
+        "ci_macos_jvm",
+        "ci_native",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "ci_vulkan_desktop",
+        "ci_windows",
+        "workflow_audit",
+    },
+)
+expect_exact(
     "audit-apple-single-ggml.sh -> macOS + native + its script test (#285)",
     ["scripts/ci/audit-apple-single-ggml.sh"],
     {"ci_macos", "ci_macos_jvm", "ci_native", "shell_lint", "test_audit_apple_single_ggml"},

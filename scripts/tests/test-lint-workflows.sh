@@ -84,6 +84,23 @@ else
   ko "--list names the workflows and the Dependabot configuration (got: ${listed})"
 fi
 
+mkdir -p "${repo}/.github/actions/demo"
+cat >"${repo}/.github/actions/demo/action.yml" <<'YML'
+name: Demo
+description: Demo
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+YML
+git -C "${repo}" add -A
+if fails_with 'unpinned-uses'; then
+  ok "zizmor audits composite actions"
+else
+  ko "zizmor audits composite actions"
+fi
+git -C "${repo}" rm -qrf .github/actions
+
 workflow '        run: echo ${{ github.event.pull_request.title }}' >"${repo}/.github/workflows/untracked.yml"
 if run >/dev/null 2>&1; then ok "an untracked workflow is ignored"; else ko "untracked workflow ignored"; fi
 rm "${repo}/.github/workflows/untracked.yml"

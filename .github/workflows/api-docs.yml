@@ -113,10 +113,7 @@ jobs:
         run: ./src/scripts/ci/setup/linux.sh
 
       - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./tools/.github/actions/setup-jdk
 
       # No Gradle cache: the published site is built only from what this run downloads (zizmor cache-poisoning).
       - name: Set up Gradle

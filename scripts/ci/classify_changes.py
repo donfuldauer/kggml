@@ -215,9 +215,9 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="workflow-ci",
-        pattern=re.compile(r"^\.github/workflows/ci\.yml$"),
+        pattern=re.compile(r"^\.github/(?:workflows/ci\.yml|actions/.*)$"),
         platforms=frozenset(PLATFORMS),
-        description="Main cross-platform CI workflow itself",
+        description="Main cross-platform CI workflow itself and the composite actions it uses",
     ),
     CiRule(
         category="workflow-non-ci",
@@ -700,7 +700,7 @@ RE_AGENT_PARITY = re.compile(
 # (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks, and the
 # SAST coverage audit (scripts/ci/sast_coverage.py, #265; it reads the workflows with pr_workflows.py's parser).
 RE_WORKFLOW_AUDIT = re.compile(
-    r"^(?:\.github/workflows/.*\.ya?ml|"
+    r"^(?:\.github/(?:workflows|actions)/.*\.ya?ml|"
     r"\.github/(?:actionlint|zizmor|dependabot)\.ya?ml|"
     r"\.shellcheckrc|"
     r"scripts/ci/(?:verify-hosted-runners|lint-workflows|lint-shell)\.sh|"
