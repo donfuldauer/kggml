@@ -60,5 +60,12 @@ class WhisperStudioBackgroundFallbackTest {
         assertEquals("IllegalStateException: no memory", controller.state.value.error)
         assertEquals(2, transcriber.fallbackInstalls)
         assertEquals(1, transcriber.fallbackCloses)
+
+        // The kept model may be the CPU fallback: going back to the first backend opens the model on it again.
+        controller.selectBackend(ComputeBackend.AUTO)
+        advanceUntilIdle()
+        assertEquals(2, factory.opened.size)
+        assertEquals(ComputeBackend.AUTO, factory.opened.last().config.backend)
+        assertEquals(1, factory.opened.last().fallbackInstalls)
     }
 }

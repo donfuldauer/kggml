@@ -549,7 +549,6 @@ class WhisperStudioController(
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
                 reload(current, config)
-                loadedConfig = config
             }
             current
         } else {
@@ -608,12 +607,15 @@ class WhisperStudioController(
     /**
      * Reloads [current] with [config] and a new background fallback: the old one would restore the configuration
      * replaced here. It is installed even when the reload fails, because the engine then keeps its previous model,
-     * which must still leave the GPU in the background.
+     * which must still leave the GPU in the background. That model may be the CPU fallback, so the next use after a
+     * failure opens the model again with the selected backend.
      */
     private suspend fun reload(current: Transcriber, config: BackendConfig) {
         closeBackgroundFallback()
+        loadedConfig = null // unknown until the reload succeeds
         try {
             current.reinitialize(config)
+            loadedConfig = config
         } finally {
             updateBackgroundFallback()
         }
