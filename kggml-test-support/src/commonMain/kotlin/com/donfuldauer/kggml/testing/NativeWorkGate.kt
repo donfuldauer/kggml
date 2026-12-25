@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.testing
 
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.Duration.Companion.seconds
@@ -15,6 +16,7 @@ import kotlin.time.TimeSource
  */
 public class NativeWorkGate {
     private val blockingFlag = AtomicBoolean(false)
+    private val holdRef = AtomicReference<NativeHold?>(null)
     private val enteredCount = AtomicInt(0)
     private val runningCount = AtomicInt(0)
     private val maxRunningCount = AtomicInt(0)
@@ -23,6 +25,11 @@ public class NativeWorkGate {
     public var blocking: Boolean
         get() = blockingFlag.load()
         set(value) = blockingFlag.store(value)
+
+    /** When set, every call [run] receives first waits there, deaf to aborts, like a long uninterruptible native step. */
+    public var hold: NativeHold?
+        get() = holdRef.load()
+        set(value) = holdRef.store(value)
 
     /** Calls that entered "native code" so far. */
     public val entered: Int get() = enteredCount.load()
@@ -42,6 +49,7 @@ public class NativeWorkGate {
         }
         enteredCount += 1
         try {
+            hold?.hold()
             if (blocking) {
                 val deadline = TimeSource.Monotonic.markNow() + BLOCK_DEADLINE
                 while (!isAborted()) check(deadline.hasNotPassedNow()) { "blocked fake native call was never aborted" }

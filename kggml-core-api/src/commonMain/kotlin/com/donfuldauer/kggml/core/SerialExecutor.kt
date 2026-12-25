@@ -25,7 +25,8 @@ import kotlinx.coroutines.withContext
 public fun interface SerialDispatcherFactory {
     /**
      * Creates a new dispatcher named [name] that executes tasks one at a time, in submission order.
-     * The [SerialExecutor] owns it: if it implements [AutoCloseable], it is closed by [SerialExecutor.close].
+     * The [SerialExecutor] owns it: if it implements [AutoCloseable], it is closed by [SerialExecutor.close], from
+     * any thread including its own, so its `close()` must run what is queued without waiting for it.
      */
     public fun create(name: String): CoroutineDispatcher
 
@@ -37,7 +38,11 @@ public fun interface SerialDispatcherFactory {
     }
 }
 
-/** Platform implementation of [SerialDispatcherFactory.Default]: a dispatcher backed by one dedicated thread. */
+/**
+ * Platform implementation of [SerialDispatcherFactory.Default]: a dispatcher backed by one dedicated thread. It is
+ * [AutoCloseable]; closing it returns at once, from any thread including its own, and the thread ends after the tasks
+ * already queued.
+ */
 internal expect fun newDedicatedThreadDispatcher(name: String): CoroutineDispatcher
 
 /**
@@ -130,11 +135,12 @@ public class SerialExecutor(
      * already queued on it, then shutting the dispatcher down. Only the first call has any effect; later
      * calls (with any [release]) are no-ops. New [execute] calls fail immediately afterwards.
      *
-     * Returns without waiting for [release]; [awaitReleased] waits for it.
+     * Returns without waiting for running work or [release]; [awaitReleased] waits for both. Safe from any thread,
+     * including [dispatcher]'s own (inside an [execute] block, or resumed there by `Dispatchers.Unconfined`): the
+     * release then runs once the current task has left the thread.
      *
      * [release] must not throw: an exception it throws is caught and discarded so the dispatcher can still
-     * shut down. Do not call this from inside an [execute] block if the platform dispatcher cannot be closed
-     * from its own thread.
+     * shut down.
      */
     public fun close(release: () -> Unit) {
         if (!closed.compareAndSet(expectedValue = false, newValue = true)) return

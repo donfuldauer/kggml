@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.core
 
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
@@ -11,15 +12,19 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,6 +33,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
 /** Deterministic stand-in for a dedicated thread: forwards to the test scheduler and records lifecycle. */
@@ -254,6 +260,68 @@ class SerialExecutorTest {
             executor.awaitReleased()
         }
         assertTrue(released)
+    }
+
+    /** Real threads: on Kotlin/Native a dedicated thread's own `close()` would wait for the running block (#534). */
+    @Test
+    fun closeFromAnotherThreadReturnsWhileABlockIsRunning() = runTest(timeout = 15.seconds) {
+        val executor = SerialExecutor("kggml-close-busy")
+        val running = AtomicBoolean(false)
+        val finish = AtomicBoolean(false)
+        val released = AtomicBoolean(false)
+        withContext(Dispatchers.Default) {
+            val block = async {
+                executor.execute {
+                    running.store(true)
+                    val start = TimeSource.Monotonic.markNow()
+                    // Gives up by itself, so a close() that waits for it fails the test instead of hanging it.
+                    while (!finish.load() && start.elapsedNow() < 5.seconds) continue
+                    finish.load()
+                }
+            }
+            withTimeout(5.seconds) { while (!running.load()) delay(1) }
+            executor.close { released.store(true) }
+            assertFalse(released.load(), "released under a running block")
+            finish.store(true)
+            assertTrue(block.await(), "close() waited for the running block")
+            executor.awaitReleased()
+        }
+        assertTrue(released.load())
+    }
+
+    /** Outside the test's own scope, so a deadlocked engine thread fails the wait below instead of hanging the test. */
+    @Test
+    fun closeOnTheExecutorsOwnThreadReturnsAndReleasesAfterTheBlock() = runTest(timeout = 15.seconds) {
+        val executor = SerialExecutor("kggml-close-self")
+        val releasedInside = CompletableDeferred<Boolean>()
+        val released = AtomicBoolean(false)
+        val _ = CoroutineScope(Dispatchers.Default).launch {
+            executor.execute {
+                executor.close { released.store(true) }
+                val _ = releasedInside.complete(released.load())
+            }
+        }
+        withContext(Dispatchers.Default) {
+            assertFalse(withTimeout(5.seconds) { releasedInside.await() }, "released under the block that closed it")
+            withTimeout(5.seconds) { executor.awaitReleased() }
+        }
+        assertTrue(released.load())
+    }
+
+    /** How an app gets there: an unconfined coroutine goes on in the engine's thread after an engine call. */
+    @Test
+    fun closeFromAnUnconfinedCoroutineAfterExecuteReturns() = runTest(timeout = 15.seconds) {
+        val executor = SerialExecutor("kggml-close-unconfined")
+        val closed = CompletableDeferred<Unit>()
+        val _ = CoroutineScope(Dispatchers.Unconfined).launch {
+            executor.execute { }
+            executor.close()
+            val _ = closed.complete(Unit)
+        }
+        withContext(Dispatchers.Default) {
+            withTimeout(5.seconds) { closed.await() }
+            withTimeout(5.seconds) { executor.awaitReleased() }
+        }
     }
 
     @Test
