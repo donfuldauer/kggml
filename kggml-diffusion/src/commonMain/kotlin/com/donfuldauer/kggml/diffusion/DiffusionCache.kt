@@ -16,7 +16,7 @@ public enum class DiffusionCacheMode(internal val nativeValue: Int, internal val
 
     /**
      * For UNet models (SD 1.x / 2.x / XL): like [EASYCACHE], with a threshold (1.0 by default) that adapts to the noise
-     * schedule. Experimental: new in 0.7.0.
+     * schedule. The default can leave visible blotches: use 0.5 or less, or [SPECTRUM]. Experimental: new in 0.7.0.
      */
     @ExperimentalKggmlApi
     UCACHE(nativeValue = 2, defaultEndFraction = 0.95f),
