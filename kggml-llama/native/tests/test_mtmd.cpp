@@ -534,12 +534,14 @@ TEST(LlamaMtmd, AFullCacheIsBufferTooSmallAndDropsThePartialChunk) {
     ASSERT_TRUE(model);
     auto mt = load_tiny_mmproj(model.get());
     ASSERT_TRUE(mt);
-    // Two sequences of 256 cells each: 300 text positions pass the n_ctx check and fill the sequence mid-chunk.
+    // Sequence 1 holds half of the 512 cells: 300 text positions pass the n_ctx check and fill the cache mid-chunk.
     auto p = small_context_params();
     p.n_ctx = 512;
     p.n_seq_max = 2;
     auto ctx = make_context(model.get(), p);
     ASSERT_TRUE(ctx);
+    const auto other = letter_prompt(256);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), other.data(), 256, 0, 1, 0), KGGML_STATUS_OK) << kggml_llama_last_error();
     const auto pos_max = [&] {
         int32_t pos = -2;
         EXPECT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos), KGGML_STATUS_OK);

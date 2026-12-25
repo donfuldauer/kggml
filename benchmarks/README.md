@@ -43,6 +43,7 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `llama-qwen15-q40-speculative` | `qwen2.5-1.5b-instruct-q4_0.gguf` + draft `qwen2.5-0.5b-instruct-q4_k_m.gguf` (extended; **report-only**) | the llama workload without and with the draft model, greedy and at temperature 0.8 (below) | `loadMs`, `speculativeLoadMs`, `{greedy,sampled}DecodeTokensPerSecond`, `{greedy,sampled}SpeculativeDecodeTokensPerSecond`, `{greedy,sampled}Speedup`, `{greedy,sampled}AcceptanceRate`, `peakRssMb` |
 | `speech-kokoro-82m-f32` | `Kokoro-82M-F32.gguf` + `mmproj-Kokoro-82M-F16.gguf` (ci, #414) | `SpeechSynthesizer.speak` of a fixed text, default voice (below) | `loadMs`, `firstAudioMs`, `synthesizeMs`, `realTimeFactor`, `peakRssMb` |
 | `llama-qwen05-q4km-embeddings` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 32 passages embedded one by one and in batches (below) | `loadMs`, `singleTextsPerSecond`, `batchedTextsPerSecond`, `batchedSpeedup`, `peakRssMb` |
+| `llama-qwen05-q4km-parallel` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 4 prompts generated one after the other and in one batch (below) | `loadMs`, `sequentialTokensPerSecond`, `batchedTokensPerSecond`, `batchedSpeedup`, `peakRssMb` |
 | `diffusion-sdxs-512` | `sdxs.safetensors` (ci) | `generateImage`, prompt "a lighthouse on a cliff at sunset", 512×512, `sampleSteps = 1`, `cfgScale = 1.0`, seed 42 | `loadMs`, `generateMs`, `peakRssMb` |
 
 **Whisper streaming workloads.** Each Whisper model runs three scenarios: `transcribe` (the plain id), `stream` and
@@ -119,6 +120,13 @@ fixed 16-word passages of the prompt paragraph with one `LlamaEngine.embed(text)
 `details.minCosineSimilarity` is the lowest similarity of a batched vector to its single one; below 0.99 the scenario is
 `invalid`.
 
+**Parallel workload (#421).** A llama entry with `"parallel": true` adds `<id>-parallel` (`--workload parallel`): four
+short prompts, greedy, 64 tokens each, as four `LlamaEngine.generate` calls one after the other and then as one
+`generateBatch` call on the same engine (`maxSequences = 4`). Both rates count every generated token over the wall time,
+prompts included; `batchedSpeedup` is their ratio per repetition (listed, not judged). `details.equalTexts` counts the
+prompts answered with the same text both ways: a near-tie may flip in a batch. Fewer than 32 generated tokens for a
+prompt make the scenario `invalid`.
+
 ### Metric definitions
 
 | Metric | Definition |
@@ -131,6 +139,7 @@ fixed 16-word passages of the prompt paragraph with one `LlamaEngine.embed(text)
 | `prefillTokensPerSecond` | `details.promptTokens / timeToFirstToken`. `promptTokens` counts the whole final prompt as `generate` tokenizes it (`LlamaEngine.tokenize(prompt, addSpecial = true, parseSpecial = true)`): the 512-token body, the separator and the instruction, plus any special tokens the model adds, e.g. 527 for Qwen2.5-0.5B. |
 | `decodeTokensPerSecond` | `(n − 1) / (t_last − t_first)` over the n generated tokens' arrival times. |
 | `singleTextsPerSecond`, `batchedTextsPerSecond` | Texts embedded per second of wall time, one `embed(text)` call per text or one `embed(texts)` call for all. |
+| `sequentialTokensPerSecond`, `batchedTokensPerSecond` | Tokens generated per second of wall time for four prompts, one `generate` call each or one `generateBatch` call for all. |
 | `generateMs` | Wall time of one `generateImage` call (diffusion). |
 | `peakRssMb` | Peak resident set size of the scenario's process minus that of `noop`, in MiB (2^20 bytes). JVM: measured by the driver with `/usr/bin/time -v` (Linux, "Maximum resident set size", KiB) or `/usr/bin/time -l` (macOS, bytes) around the whole JVM; Android: `VmHWM` of `/proc/self/status`, read by the test. The raw values are kept in `details.peakRssRawMb` / `details.noopPeakRssRawMb`. |
 

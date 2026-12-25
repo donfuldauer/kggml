@@ -75,6 +75,26 @@ internal suspend fun llamaEmbedBatch(modelPath: String, documents: List<String>)
     println(index(documents).size)
 }
 
+internal suspend fun llamaGenerateBatch(modelPath: String, prompt: String) {
+    // snippet:start llama-generate-batch
+    // Parallel sequences are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun drafts(question: String): List<String> = LlamaEngine(
+        modelPath = modelPath,
+        // Up to 4 sequences, which share the 8192 tokens of context.
+        contextConfig = LlamaContextConfig(contextLength = 8192, maxSequences = 4),
+    ).use { engine ->
+        // Different prompts, streamed: each event names the prompt it belongs to.
+        engine.generateBatch(listOf("Summarize: $question", "Translate to French: $question")).collect { (sequence, event) ->
+            if (event is TokenEvent.Token) println("$sequence: ${event.text}")
+        }
+        // Several answers to one prompt, which is evaluated only once.
+        engine.generateTextContinuations(question, count = 4).map { it.text }
+    }
+    // snippet:end llama-generate-batch
+    println(drafts(prompt).size)
+}
+
 internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg: ByteArray) {
     // snippet:start llama-vision
     // Vision input is experimental API (README, "Versioning and API stability").

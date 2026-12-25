@@ -117,6 +117,10 @@ internal object KggmlLlamaJni {
         logitsLast: Int,
     ): Int
 
+    @JvmStatic external fun nativeDecodeBatch(handle: Long, tokens: IntArray, seqIds: IntArray, outputs: IntArray): Int
+
+    @JvmStatic external fun nativeMemorySeqCp(handle: Long, seqSrc: Int, seqDst: Int): Int
+
     @JvmStatic external fun nativeMemorySeqRm(handle: Long, seqId: Int, p0: Int, p1: Int): Int
 
     @JvmStatic external fun nativeMemoryClear(handle: Long): Int

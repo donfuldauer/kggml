@@ -7,13 +7,11 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
-import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
-import com.donfuldauer.kggml.core.TokenLogprobs
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.BackendOutcome
@@ -21,7 +19,6 @@ import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.jvm.JvmName
@@ -34,6 +31,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 
 /**
@@ -276,6 +274,9 @@ internal class PromptInput(
  * [saveSession] / [restoreSession] serialize that KV cache to a `ByteArray` and back, on this or another engine
  * with the same model.
  *
+ * **Several sequences.** [generateBatch] and [generateContinuations] (experimental) generate up to
+ * [LlamaContextConfig.maxSequences] texts at once in the same context, apart from the session.
+ *
  * **Images and audio.** With a projector ([LlamaEngineOptions.projectorPath]) prompts may carry in-memory [LlamaImage]s
  * (vision-language models such as LLaVA, Gemma 3, Qwen-VL or SmolVLM, [supportsVision]) and [LlamaAudio] clips
  * (audio-language models such as Qwen2-Audio, Ultravox or Voxtral, [supportsAudio]): see [generate] with images or
@@ -339,11 +340,8 @@ public class LlamaEngine internal constructor(
     /** Parsed chat templates of [model]: created lazily, freed in [freeAll] before the model. */
     private val chatTemplates = ChatTemplateCache()
 
-    /**
-     * Sampler of the generation in progress, freed exactly once (via `exchange`) by the generation itself or by
-     * [freeAll] if the engine closes first: after close the generation may resume off the engine thread.
-     */
-    private val activeSampler = AtomicLong(0L)
+    /** The samplers of the generation in progress, freed by the generation itself or by [freeAll] if the engine closes first. */
+    private val samplers = ActiveSamplers()
 
     /** Log-probabilities of the sampled tokens (#298), with a cache of the alternatives' pieces; cleared in [freeAll]. */
     private val logprobReader = LogprobReader()
@@ -756,18 +754,113 @@ public class LlamaEngine internal constructor(
     ): Flow<E> {
         check(!isClosed) { "LlamaEngine is closed" }
         val snapshot = options.snapshot()
-        return channelFlow {
-            // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
-            // that thread down underneath it: on Kotlin/Native the terminated worker would never resume the producer
-            // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
-            activeGenerations += 1
-            try {
-                serial(reconcile = false) { runGeneration(input, snapshot, contextShift, sink(this@channelFlow)) }
-            } finally {
-                if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
-            }
+        return streaming { channel -> runGeneration(input, snapshot, contextShift, sink(channel)) }
+    }
+
+    /** A flow whose every collection runs [block] on the engine thread, sending its events into the channel. */
+    private fun <E> streaming(block: suspend (ProducerScope<E>) -> Unit): Flow<E> = channelFlow {
+        // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
+        // that thread down underneath it: on Kotlin/Native the terminated worker would never resume the producer
+        // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
+        activeGenerations += 1
+        try {
+            serial(reconcile = false) { block(this@channelFlow) }
+        } finally {
+            if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
         }
     }
+
+    /**
+     * Streams the continuations of several independent [prompts] at once (#421): every step decodes one token of each in
+     * a single `llama_decode()` call, which a GPU runs in roughly the time of one sequence; a CPU gains less (the module
+     * README has a measurement). Needs [LlamaContextConfig.maxSequences] of at least the number of prompts.
+     *
+     * Each event names its sequence, the index of its prompt; the events of one sequence are those [generate] would send,
+     * ending with its own [TokenEvent.Completed] or [TokenEvent.Error]. The sequences are interleaved, and one that ends
+     * early leaves the others running. The flow completes when all have ended.
+     *
+     * - [options] apply to every sequence on its own: its sampler state, grammar, [GenerationOptions.stopSequences] and
+     *   [GenerationOptions.maxTokens]. Sequence `i` samples with [GenerationOptions.seed] `+ i` (wrapping after
+     *   [GenerationOptions.MAX_SEED]), or with a random seed of its own.
+     * - Greedy output equals that of [generate] with the same prompt, up to floating-point differences of batched
+     *   decoding, which can turn a near-tie between two tokens.
+     * - The sequences share [contextLength]: the prompts plus everything generated. A prefix of 16 tokens or more that all
+     *   prompts have in common is evaluated and stored once. When the context is full, the sequences with the highest index
+     *   stop with [StopReason.CONTEXT_FULL], and their space goes to the others.
+     * - The engine's session is not used ([GenerationOptions.reusePromptCache] has no effect) and is empty afterwards, so
+     *   save it first ([saveSession]) to continue it later. Only an empty list, or a batch rejected before anything is
+     *   evaluated (e.g. prompts that do not fit), leaves it as it was. Batches never shift the context.
+     * - A failure of one sequence (e.g. a grammar without an admissible token) ends that sequence. Anything else, a prompt
+     *   that does not fit, a failed decode, [abortActiveGeneration] or [close], ends every unfinished one with the same
+     *   [TokenEvent.Error].
+     *
+     * Experimental: new in 0.7 (#421).
+     *
+     * @param prompts at most [LlamaContextConfig.maxSequences] texts; the flow of an empty list is empty.
+     * @throws IllegalArgumentException immediately if there are more prompts than [LlamaContextConfig.maxSequences].
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public fun generateBatch(prompts: List<String>, options: GenerationOptions = GenerationOptions.DEFAULT): Flow<BatchTokenEvent> {
+        check(!isClosed) { "LlamaEngine is closed" }
+        val texts = prompts.toList()
+        require(texts.size <= contextConfig.maxSequences) {
+            "${texts.size} sequences exceed LlamaContextConfig.maxSequences (${contextConfig.maxSequences})"
+        }
+        val snapshot = options.snapshot()
+        return if (texts.isEmpty()) emptyFlow() else streaming { runBatch(texts, snapshot, it) }
+    }
+
+    /**
+     * Streams [count] continuations of the same [prompt] at once (#421), e.g. to offer several answers or to vote among
+     * them: [generateBatch] of [count] equal prompts, so the prompt is evaluated once and its KV cache shared by all.
+     * With greedy [options] all continuations are the same.
+     *
+     * Experimental: new in 0.7 (#421).
+     *
+     * @param count the number of continuations, `1..`[LlamaContextConfig.maxSequences].
+     * @throws IllegalArgumentException immediately if [count] is out of range.
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public fun generateContinuations(
+        prompt: String,
+        count: Int,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+    ): Flow<BatchTokenEvent> {
+        require(count in 1..contextConfig.maxSequences) {
+            "count must be in 1..${contextConfig.maxSequences} (LlamaContextConfig.maxSequences), was $count"
+        }
+        return generateBatch(List(count) { prompt }, options)
+    }
+
+    /**
+     * Runs [generateBatch] to completion and returns one result per prompt, in order. Experimental (#421).
+     *
+     * @throws InferenceException for the first [TokenEvent.Error] of any sequence, which stops the others: collect
+     *   [generateBatch] to keep their output.
+     * @throws IllegalArgumentException if there are more prompts than [LlamaContextConfig.maxSequences].
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateTextBatch(
+        prompts: List<String>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+    ): List<GenerationResult> {
+        val texts = prompts.toList()
+        return generateBatch(texts, options).collectResults(texts.size, options)
+    }
+
+    /**
+     * Runs [generateContinuations] to completion and returns the [count] results; throws as [generateTextBatch], and
+     * [IllegalArgumentException] if [count] is out of range. Experimental (#421).
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateTextContinuations(
+        prompt: String,
+        count: Int,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+    ): List<GenerationResult> = generateContinuations(prompt, count, options).collectResults(count, options)
 
     /**
      * Runs [generate] to completion and returns the generated text.
@@ -1222,7 +1315,7 @@ public class LlamaEngine internal constructor(
         // No abort may reach a context once it is freed (a generation suspended in `send` keeps the gate armed).
         abortGate.disarm()
         val bridge = runCatching { bridges.get() }.getOrNull() ?: return
-        activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
+        samplers.free(bridge)
         draft.freeLinks(bridge) // the speculative object and the draft context, before every other context (#299)
         logprobReader.clear()
         // Chat templates are created from the model: freed before it, like every other child object.
@@ -1288,10 +1381,7 @@ public class LlamaEngine internal constructor(
                 } else {
                     chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, contextLength)
                 }
-                val created = bridge.samplerCreate(model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
-                bridge.check(created.status, "kggml_llama_sampler_create")
-                activeSampler.store(created.handle)
-                val sampler = created.handle
+                val sampler = samplers.create(bridge, model, options.toRaw().let { prompt.constraints?.applyTo(it) ?: it })
 
                 if (chunks != 0L) {
                     // The chunks hold the preprocessed media: release them as soon as they are in the KV cache.
@@ -1306,16 +1396,44 @@ public class LlamaEngine internal constructor(
                     clock.promptEvaluated(evaluated)
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
-                TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.media.isEmpty()).run(out, clock)
+                val emitter = TokenEmitter(loopHost, bridge, sampler, options, out, clock)
+                TokenLoop(loopHost, bridge, emitter, options, shift, speculate = draft.active && prompt.media.isEmpty()).run()
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e), clock)
         } finally {
             if (chunks != 0L) bridge.mtmdChunksFree(chunks)
-            activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
+            samplers.free(bridge)
             out.release()
             // Renderings during the generation (context-shift alignment) leave a parser session nobody takes.
             if (!isClosed) chatTemplates.discardSession(bridge)
+        }
+    }
+
+    /** One collection of [generateBatch]: like [runGeneration], with every failure reported in-band. */
+    private suspend fun runBatch(prompts: List<String>, options: GenerationOptions, out: ProducerScope<BatchTokenEvent>) {
+        val bridge = bridges.get()
+        val work = WorkClock(timeSource)
+        val sequences = prompts.indices.map { BatchSequence(it, out, work) }
+        val loop = BatchLoop(loopHost, bridge, sequences, minOf(contextConfig.batchSize, contextLength))
+        var started = false // a batch rejected before its first decode leaves the session alone
+        try {
+            loras.reconcile(bridges)
+            abortable(bridge, context) {
+                loop.prepare(prompts, options, samplers)
+                started = true
+                shifting.reset()
+                clearSessionOnThread(bridge)
+                loop.run()
+            }
+        } catch (e: InferenceException) {
+            loop.fail(e)
+        } finally {
+            samplers.free(bridge)
+            // The sequences are nobody's session. Best effort: every later call that needs an empty cache clears it too.
+            if (started && !isClosed) {
+                val _ = runCatching { clearSessionOnThread(bridge) }
+            }
         }
     }
 
@@ -1411,6 +1529,9 @@ public class LlamaEngine internal constructor(
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
+            require(options.draftModel == null || contextConfig.maxSequences == 1) {
+                "speculative decoding (LlamaEngineOptions.draftModel) needs LlamaContextConfig.maxSequences = 1"
+            }
             val engine = LlamaEngine(
                 modelPath,
                 backendConfig,
@@ -1448,7 +1569,7 @@ private fun llamaContextParams(
         contextLength = length,
         batchSize = batch,
         microBatchSize = if (embeddings) batch else contextConfig.microBatchSize,
-        maxSequences = 1,
+        maxSequences = if (embeddings) 1 else contextConfig.maxSequences,
         threads = threads,
         batchThreads = threads,
         flashAttention = flashAttentionMode(backendConfig),
@@ -1495,39 +1616,6 @@ private fun List<ByteArray>.concatenate(): ByteArray {
         p += b.size
     }
     return out
-}
-
-/**
- * Collects a generation flow into its [GenerationResult], with the tokens' log-probabilities when [options] asked for
- * them; a [TokenEvent.Error] is thrown.
- */
-private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): GenerationResult {
-    val text = StringBuilder()
-    val tokens = ArrayList<Int>()
-    val logprobs = if (options.sampler.topLogprobs > 0) ArrayList<TokenLogprobs>() else null
-    var reason: StopReason? = null
-    var timings: InferenceTimings? = null
-    collect { event ->
-        when (event) {
-            is TokenEvent.Token -> {
-                text.append(event.text)
-                tokens += event.tokenId
-                if (logprobs != null) logprobs += event.logprobs ?: error("token ${event.index} has no log-probabilities")
-            }
-            is TokenEvent.Completed -> {
-                reason = event.stopReason
-                timings = event.timings
-            }
-            is TokenEvent.Error -> throw event.exception
-        }
-    }
-    return GenerationResult(
-        text.toString(),
-        tokens.toIntArray(),
-        reason ?: error("generation ended without completion"),
-        logprobs,
-        timings,
-    )
 }
 
 /**

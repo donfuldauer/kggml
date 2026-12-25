@@ -1,6 +1,5 @@
 package com.donfuldauer.kggml.llama
 
-import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
@@ -63,27 +62,13 @@ internal interface TokenLoopHost {
 internal class TokenLoop(
     private val host: TokenLoopHost,
     private val bridge: NativeLlamaBridge,
-    private val sampler: Long,
+    private val emitter: TokenEmitter,
     private val options: GenerationOptions,
     private val shift: GenerationShift?,
     speculate: Boolean,
 ) {
-    /** The timing of the generation (#413), from [run]. */
-    private lateinit var clock: GenerationClock
-
-    private val decoder = Utf8StreamDecoder()
-    private val text = StringBuilder()
-    private val maxStop = options.stopSequences.maxOfOrNull { it.length } ?: 0
     private val one = IntArray(1)
-    private var produced = 0
     private var speculating = speculate
-
-    /**
-     * The last token, when its piece left bytes in [decoder]: sent before the next token or, when the generation ends
-     * first, with those bytes flushed into its text (U+FFFD), so no bytes are dropped and the [TokenEvent.Token] texts
-     * still concatenate to the generated text.
-     */
-    private var held: TokenEvent.Token? = null
 
     /** The last emitted token, not decoded yet (speculating only). */
     private var pending = NO_TOKEN
@@ -103,73 +88,36 @@ internal class TokenLoop(
 
     /**
      * Runs the loop; the last event it sends is [TokenEvent.Completed]. Throws [InferenceException]s, after sending the
-     * [held] token (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every token emitted
-     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed. [clock] has the
-     * prompt's timing and records the tokens' (#413).
+     * token the [emitter] holds (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every
+     * token emitted before the error, as before tokens were held. Not on cancellation, nor once the engine is closed.
      */
-    suspend fun run(out: TokenSink, clock: GenerationClock) {
-        this.clock = clock
+    suspend fun run() {
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val reason = if (limitReached) StopReason.MAX_TOKENS else produce(out)
+                val reason = if (emitter.limitReached) StopReason.MAX_TOKENS else produce()
                 if (reason != null) {
-                    sendHeld(out)
-                    return out.send(TokenEvent.Completed(produced, reason), clock)
+                    emitter.flush()
+                    return emitter.end(TokenEvent.Completed(emitter.produced, reason))
                 }
             }
         } catch (e: InferenceException) {
-            if (currentCoroutineContext().isActive && !host.engine.isClosed) sendHeld(out)
+            if (currentCoroutineContext().isActive && !host.engine.isClosed) emitter.flush()
             throw e
         }
     }
 
-    /** `true` once [GenerationOptions.maxTokens] tokens were produced. */
-    private val limitReached: Boolean get() = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
-
-    /** Sends the [held] token, if any, with the decoder's incomplete bytes flushed into its text (U+FFFD). */
-    private suspend fun sendHeld(out: TokenSink) {
-        held?.let { send(out, it.copy(text = it.text + decoder.flush())) }
-    }
-
     /** Takes, emits and commits one token; returns the reason to stop, if any. */
-    private suspend fun produce(out: TokenSink): StopReason? {
+    private suspend fun produce(): StopReason? {
         val token = takeToken() ?: return StopReason.CONTEXT_FULL
         val inCache = stepIndex in 0 until queued - 1
-        val stop = if (bridge.tokenIsEog(host.model, token)) StopReason.END_OF_GENERATION else emit(out, token)
+        val stop = if (bridge.tokenIsEog(host.model, token)) StopReason.END_OF_GENERATION else emitter.emit(token, record)
         return when {
             stop != null -> stopAt(inCache, stop)
             inCache -> null // decoded by its step
             speculating -> null.also { pending = token }
             else -> decodeOrStop(token)
         }
-    }
-
-    /**
-     * Sends [token] (after the [held] one; holds it instead while its piece leaves bytes in the decoder); returns
-     * [StopReason.STOP_SEQUENCE] when it completes a stop sequence.
-     */
-    private suspend fun emit(out: TokenSink, token: Int): StopReason? {
-        val pieceText = decoder.decode(bridge.piece(host.model, token, options.renderSpecialTokens))
-        val event = TokenEvent.Token(
-            produced,
-            token,
-            pieceText,
-            host.logprobs.readIfRequested(bridge, host.model, sampler, options, record),
-        )
-        clock.tokenEmitted()
-        produced++
-        held?.let { send(out, it) }
-        if (decoder.pendingBytes > 0) held = event else send(out, event)
-        return if (completesStopSequence(pieceText)) StopReason.STOP_SEQUENCE else null
-    }
-
-    /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
-    private suspend fun send(out: TokenSink, event: TokenEvent.Token) {
-        held = null
-        out.send(event, clock)
-        // While `send` was suspended the engine thread was free: close() may have released every native handle.
-        if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
     }
 
     /** [reason], after dropping the current token and the later ones of its step from the session when it holds them. */
@@ -196,8 +144,8 @@ internal class TokenLoop(
     /** One speculative step from [pending]: appends what it decoded to the session and returns its first output. */
     private suspend fun step(): Int {
         val session = host.session
-        val maxOut = if (options.maxTokens == GenerationOptions.UNLIMITED) host.draft.out.size else options.maxTokens - produced
-        val result = host.draft.step(bridge, sampler, RawStepRequest(pending, session.length, maxOut))
+        val maxOut = if (options.maxTokens == GenerationOptions.UNLIMITED) host.draft.out.size else options.maxTokens - emitter.produced
+        val result = host.draft.step(bridge, emitter.sampler, RawStepRequest(pending, session.length, maxOut))
         host.engine.throwOnFailure(bridge, result.status, "kggml_llama_speculative_step") // the caches are as before
         stepBase = session.length
         one[0] = pending
@@ -221,19 +169,9 @@ internal class TokenLoop(
             pending = NO_TOKEN
             if (decodeOrStop(token) != null) return null
         }
-        val sampled = bridge.samplerSample(sampler, host.context)
+        val sampled = bridge.samplerSample(emitter.sampler, host.context)
         bridge.check(sampled.status, "kggml_llama_sampler_sample")
         return sampled.value
-    }
-
-    /** `true` once the generated text ends with one of the stop sequences ([pieceText] is the newest piece). */
-    private fun completesStopSequence(pieceText: String): Boolean {
-        if (maxStop == 0) return false
-        val searchFrom = maxOf(0, text.length - maxStop + 1)
-        text.append(pieceText)
-        val stopped = options.stopSequences.any { text.indexOf(it, searchFrom) >= 0 }
-        if (text.length > STOP_WINDOW + maxStop) text.deleteRange(0, text.length - maxStop)
-        return stopped
     }
 
     /**
@@ -245,7 +183,7 @@ internal class TokenLoop(
     private suspend fun decodeOrStop(token: Int): StopReason? {
         one[0] = token
         val engine = host.engine
-        val last = limitReached
+        val last = emitter.limitReached
         var failure: InferenceException? = null
         // The diagnostic is read before decodeNext's cleanup replaces it (#387).
         val status = host.shifting.decodeNext(one, shift.takeUnless { last }, host.contextLength) {
@@ -260,8 +198,6 @@ internal class TokenLoop(
     }
 
     private companion object {
-        const val STOP_WINDOW = 4096
-
         /** No pending token; token ids are never negative. */
         const val NO_TOKEN = -1
 

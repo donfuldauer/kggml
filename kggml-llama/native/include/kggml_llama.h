@@ -193,9 +193,8 @@ typedef struct kggml_llama_context_params {
     uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
     uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch (non-causal models: n_batch) */
     uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1. They     */
-                             /* share n_ctx with embeddings = 1 (n_batch and n_ubatch are then rounded */
-                             /* up to a multiple of n_seq_max, n_ctx to at least n_batch) and split it */
-                             /* evenly otherwise                                                       */
+                             /* share n_ctx; with embeddings = 1, n_batch and n_ubatch are rounded up  */
+                             /* to a multiple of n_seq_max and n_ctx to at least n_batch               */
     int32_t n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
     int32_t n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
     int32_t flash_attn;      /* -1 = auto (default), 0 = off, 1 = on                                  */
@@ -237,9 +236,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * n_outputs_max (#395) caps the output rows llama.cpp reserves per llama_decode() call (llama_context_params
  * .n_outputs_max; ignored by models with an encoder, which keep n_batch). kggml never asks for more rows than the cap
  * in one call: kggml_llama_decode() and multimodal evaluation output one row (the last token), the load-time warm-up
- * one per decode, and kggml_llama_score() splits its llama_decode() calls to at most n_outputs_max scored rows each
- * (llama.cpp would abort the process on a call over the cap). A value below n_seq_max, or below n_batch with
- * embeddings = 1, returns KGGML_STATUS_INVALID_ARGUMENT.
+ * one per decode, kggml_llama_decode_batch() rejects more outputs, and kggml_llama_score() splits its llama_decode()
+ * calls to at most n_outputs_max scored rows each (llama.cpp would abort the process on a call over the cap). A value
+ * below n_seq_max, or below n_batch with embeddings = 1, returns KGGML_STATUS_INVALID_ARGUMENT.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
                                                         const kggml_llama_context_params * params,
@@ -292,6 +291,22 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                                                 int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last);
 
 /**
+ * Evaluates `n_tokens` tokens of any number of sequences in one llama_decode() call (#421): token i goes to sequence
+ * seq_ids[i], at the position after the last one that sequence holds (0 when it is empty). With outputs[i] != 0 the
+ * logits after token i are computed: they are outputs 0, 1, ... of this decode in the order of their tokens, which
+ * kggml_llama_sampler_sample() addresses with `idx`. The sequences share the context's n_ctx cells
+ * (kggml_llama_context_params.n_seq_max).
+ * Returns KGGML_STATUS_INVALID_ARGUMENT for more than n_batch tokens, more than n_outputs_max outputs, a sequence id
+ * outside [0, n_seq_max), out-of-vocabulary tokens or an embeddings = 1 context, KGGML_STATUS_BUFFER_TOO_SMALL when
+ * the KV cache has no room for the batch, and KGGML_STATUS_CANCELLED if an abort was requested before or during the
+ * call. After any failure the sequences hold what they held before the call (in memories without partial removal, such
+ * as recurrent models, they may keep part of the batch: remove the sequences there).
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_decode_batch(kggml_llama_context * context, const kggml_llama_token * tokens,
+                                                      const int32_t * seq_ids, const int32_t * outputs,
+                                                      int32_t n_tokens);
+
+/**
  * Logits of the last token evaluated with logits_last = 1: `*out_logits` points to n_vocab floats owned by the
  * context, valid until the next decode / free.
  */
@@ -330,6 +345,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, co
 /** Removes positions [p0, p1) of `seq_id` from the KV cache (p1 < 0 = to the end, seq_id < 0 = all sequences). */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * context, int32_t seq_id, int32_t p0,
                                                        int32_t p1);
+
+/**
+ * Makes sequence `seq_dst` hold what `seq_src` holds (#421), dropping what it held before. Nothing is evaluated and no
+ * KV cache cell is duplicated: both sequences share the copied cells until each is removed, so a common prompt prefix
+ * is evaluated and stored once. The logits of the last decode stay readable. KGGML_STATUS_INVALID_ARGUMENT for a
+ * sequence id outside [0, n_seq_max) or seq_src == seq_dst.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_cp(kggml_llama_context * context, int32_t seq_src, int32_t seq_dst);
 
 /** Clears the whole KV cache (all sequences). */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * context);
@@ -602,7 +625,8 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
 /**
  * Samples a token from the logits of output `idx` of the last decode and accepts it into the chain (grammar state,
  * repetition history). `idx` = -1 is the last output; `idx` >= 0 numbers the outputs of the last
- * kggml_llama_decode() (only its last token, idx 0, with logits_last = 1) or speculative verification (#299);
+ * kggml_llama_decode() (only its last token, idx 0, with logits_last = 1), kggml_llama_decode_batch() (the tokens with
+ * outputs != 0, #421) or speculative verification (#299);
  * KGGML_STATUS_INVALID_ARGUMENT for any other index, and after kggml_llama_score() or a multimodal evaluation (whose
  * last output is idx = -1). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar, or logit biases
  * of -INFINITY, leave no admissible token. With n_top_logprobs > 0 it also records the log-probabilities of this sample (one record,
