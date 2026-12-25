@@ -27,13 +27,13 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 
 /** "Speak" under an assistant message, "Stop" while that message is spoken. */
 @Composable
-internal fun SpeakButton(index: Int, text: String, controller: SpeechController, recording: Boolean) {
+internal fun SpeakButton(message: SpokenMessage, text: String, controller: SpeechController, recording: Boolean) {
     val state by controller.state.collectAsState()
-    val speaking = state.speakingMessage == SpokenMessage(index, text)
+    val speaking = state.speakingMessage == message
     TextButton(
-        onClick = { if (speaking) controller.stop() else controller.speak(index, text) },
+        onClick = { if (speaking) controller.stop() else controller.speak(message.index, text) },
         enabled = speaking || (state.canSpeak && !recording),
-        modifier = Modifier.testTag(SpeechTags.speak(index)),
+        modifier = Modifier.testTag(SpeechTags.speak(message.index)),
     ) { Text(if (speaking) "Stop" else "Speak") }
 }
 

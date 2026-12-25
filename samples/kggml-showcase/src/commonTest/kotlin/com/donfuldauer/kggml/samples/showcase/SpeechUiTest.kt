@@ -79,7 +79,7 @@ class SpeechUiTest : UiTestBase() {
         waitForText(SpeechTags.STAGE, "Speaking")
         click(LlmChatTags.CLEAR)
         onNodeWithTag(SpeechTags.speak(1)).assertDoesNotExist()
-        ask("Good morning")
+        ask("Hello there") // the same answer at the same place
         onNodeWithTag(SpeechTags.speak(1)).assertTextEquals("Speak")
         onNodeWithTag(SpeechTags.speak(1)).assertIsNotEnabled() // the old answer is still being spoken
     }

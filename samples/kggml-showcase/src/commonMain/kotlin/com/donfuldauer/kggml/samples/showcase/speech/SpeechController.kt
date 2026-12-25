@@ -30,8 +30,8 @@ enum class SpeechStage(val label: String) {
     SPEAKING("Speaking…"),
 }
 
-/** A chat message being spoken: its number alone would also match a message of the next conversation. */
-data class SpokenMessage(val index: Int, val text: String)
+/** A chat message being spoken: number [index] of [conversation] (`LlmChatState.conversation`). */
+data class SpokenMessage(val conversation: Int, val index: Int)
 
 /** View state of the chat's voice features ("Speak" and the voice conversation). */
 data class SpeechState(
@@ -117,7 +117,8 @@ class SpeechController(
     /** Speaks [text], chat message number [message]. */
     fun speak(message: Int, text: String) {
         if (!mutableState.value.canSpeak || text.isBlank() || chat.state.value.isRecordingAudio) return
-        launchWork(SpeechStage.LOADING_VOICE) { turn.speak(message, text) }
+        val spoken = SpokenMessage(chat.state.value.conversation, message)
+        launchWork(SpeechStage.LOADING_VOICE) { turn.speak(spoken, text) }
     }
 
     /** Starts a voice turn; while it listens, ends the question. */

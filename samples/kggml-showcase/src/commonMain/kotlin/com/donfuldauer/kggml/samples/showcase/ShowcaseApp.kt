@@ -65,6 +65,7 @@ import com.donfuldauer.kggml.samples.showcase.speech.SpeakButton
 import com.donfuldauer.kggml.samples.showcase.speech.SpeechController
 import com.donfuldauer.kggml.samples.showcase.speech.SpeechPanel
 import com.donfuldauer.kggml.samples.showcase.speech.SpeechVoiceFactory
+import com.donfuldauer.kggml.samples.showcase.speech.SpokenMessage
 import com.donfuldauer.kggml.samples.showcase.speech.SynthesizerVoiceFactory
 import com.donfuldauer.kggml.samples.showcase.speech.platformAudioPlayback
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
@@ -328,7 +329,9 @@ private fun SpeakingChatScreen(chat: LlmChatController, speech: SpeechController
         resident,
         modelChoices = models.choicesFor(ModelSlot.LLM),
         projectorChoices = models.choicesFor(ModelSlot.VISION_PROJECTOR),
-        messageActions = { index, text -> SpeakButton(index, text, speech, chatState.isRecordingAudio) },
+        messageActions = { index, text ->
+            SpeakButton(SpokenMessage(chatState.conversation, index), text, speech, chatState.isRecordingAudio)
+        },
         chatFooter = {
             SpeechPanel(speech, !chatState.isIdle, models.choicesFor(ModelSlot.TEXT_TO_SPEECH), models.choicesFor(ModelSlot.WHISPER))
         },

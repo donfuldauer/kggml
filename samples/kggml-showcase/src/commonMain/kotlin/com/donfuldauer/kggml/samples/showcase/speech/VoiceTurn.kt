@@ -74,7 +74,7 @@ internal class VoiceTurn(
 
     /** Sends [question] as a chat turn and returns the answer with its message number; `null` when there is none. */
     @OptIn(ExperimentalKggmlApi::class) // The chat's messages are experimental API.
-    private suspend fun answer(question: String): Pair<Int, String>? {
+    private suspend fun answer(question: String): Pair<SpokenMessage, String>? {
         setStage(SpeechStage.ANSWERING)
         if (!chat.ask(question)) {
             val reason = if (chat.state.value.hasModel) "it is busy or its template is invalid" else "choose a chat model first"
@@ -94,15 +94,15 @@ internal class VoiceTurn(
             result.error == null && it.role == ChatRole.ASSISTANT && it.content.isNotBlank()
         }
         if (reply == null) state.update { it.copy(status = "No answer to speak") }
-        return reply?.let { result.messages.lastIndex to it.content }
+        return reply?.let { SpokenMessage(result.conversation, result.messages.lastIndex) to it.content }
     }
 
-    /** Speaks [text], chat message number [message]. */
-    suspend fun speak(message: Int, text: String) = withVoice { voice ->
+    /** Speaks [text], the chat's [message]. */
+    suspend fun speak(message: SpokenMessage, text: String) = withVoice { voice ->
         val start = timeSource.markNow()
         var firstAudioSeconds = 0.0
         var samples = 0L
-        state.update { it.copy(stage = SpeechStage.SPEAKING, speakingMessage = SpokenMessage(message, text)) }
+        state.update { it.copy(stage = SpeechStage.SPEAKING, speakingMessage = message) }
         val audio = voice.speak(text, state.value.voice).onEach { chunk ->
             if (samples == 0L) firstAudioSeconds = start.elapsedNow().toDouble(DurationUnit.SECONDS)
             samples += chunk.size

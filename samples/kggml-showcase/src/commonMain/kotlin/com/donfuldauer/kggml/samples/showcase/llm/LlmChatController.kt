@@ -140,6 +140,8 @@ data class LlmChatState(
     val loaded: LoadedChatModel? = null,
     /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
+    /** Changes whenever [messages] are replaced (cleared or restored): the same index is another message then. */
+    val conversation: Int = 0,
     /** Assistant text streaming in, `null` when no reply is being generated. */
     val streaming: String? = null,
     /** A reasoning model's thinking streaming in before its answer (#407), `null` when there is none. */
@@ -552,7 +554,15 @@ class LlmChatController(
     /** Clears the conversation and the engine's KV cache. */
     fun clearConversation() {
         if (mutableState.value.isBusy) return
-        mutableState.update { it.copy(messages = emptyList(), streaming = null, status = "Conversation cleared", error = null) }
+        mutableState.update {
+            it.copy(
+                messages = emptyList(),
+                conversation = it.conversation + 1,
+                streaming = null,
+                status = "Conversation cleared",
+                error = null,
+            )
+        }
         if (mutableState.value.loaded == null) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel {
@@ -583,7 +593,13 @@ class LlmChatController(
                 model.restoreSession(snapshot.bytes)
                 // Only once it succeeded: a rejected session (another model or KV cache type) leaves the cache as it was.
                 promptCacheEmpty = false
-                mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
+                mutableState.update {
+                    it.copy(
+                        messages = snapshot.messages,
+                        conversation = it.conversation + 1,
+                        status = "Restored snapshot ${snapshot.label}",
+                    )
+                }
             }
         }
     }
