@@ -16,6 +16,7 @@
 #include <jni.h>
 
 #include "kggml_llama_mtmd.h"
+#include "kggml_llama_mtmd_tts.h"
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 #    include "kggml_llama_mtmd_testing.h"
@@ -36,6 +37,9 @@ constexpr jsize kMtmdParamCount = 6;  // backend, n_threads, flash_attn, image_m
 constexpr jsize kMtmdCapsCount = 3;   // vision, audio, audio_sample_rate
 constexpr jsize kMediaMetaStride = 5; // per media item: kind, width, height, sample_rate, channels
 constexpr jsize kChunksInfoCount = 3; // n_tokens, n_pos, n_media
+constexpr jsize kTtsParamCount = 5;   // backend, gpu_layers, n_threads, flash_attn, use_mmap
+constexpr jsize kTtsInfoCount = 3;    // sample_rate, n_voices, speaker_reference
+constexpr jsize kTtsNextCount = 2;    // status, done
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
 template <typename Fn>
@@ -341,6 +345,131 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlo
         set_int(env, out, next);
         return s;
     });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Speech synthesis (#414)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `ints`: backend, gpu_layers, n_threads, flash_attn, use_mmap.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTtsLoad)(JNIEnv * env, jclass, jbyteArray model_utf8, jbyteArray mmproj_utf8,
+                                                jintArray ints, jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        if (model_utf8 == nullptr || mmproj_utf8 == nullptr || !has_length(env, ints, kTtsParamCount) ||
+            !has_length(env, out_handle, 1)) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const Utf8Bytes model(env, model_utf8);
+        const Utf8Bytes mmproj(env, mmproj_utf8);
+        jint v[kTtsParamCount] = {};
+        env->GetIntArrayRegion(ints, 0, kTtsParamCount, v);
+        kggml_llama_mtmd_tts_params params{};
+        if (const auto s = kggml_llama_mtmd_tts_default_params(&params); s != KGGML_STATUS_OK) return s;
+        params.backend = v[0];
+        params.gpu_layers = v[1];
+        params.n_threads = v[2];
+        params.flash_attn = v[3];
+        params.use_mmap = v[4];
+        kggml_llama_mtmd_tts * tts = nullptr;
+        const kggml_status s = kggml_llama_mtmd_tts_load(model.c_str(), mmproj.c_str(), &params, &tts);
+        set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(tts) : 0);
+        return s;
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeTtsFree)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_mtmd_tts_free(from_handle<kggml_llama_mtmd_tts>(handle));
+}
+
+/// `out`: sample_rate, n_voices, speaker_reference.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTtsInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out, kTtsInfoCount)) return KGGML_STATUS_INVALID_ARGUMENT;
+        kggml_llama_mtmd_tts_info info{};
+        const kggml_status s = kggml_llama_mtmd_tts_get_info(from_handle<const kggml_llama_mtmd_tts>(handle), &info);
+        if (s != KGGML_STATUS_OK) return s;
+        const jint values[kTtsInfoCount] = {info.sample_rate, info.n_voices, info.speaker_reference};
+        env->SetIntArrayRegion(out, 0, kTtsInfoCount, values);
+        return KGGML_STATUS_OK;
+    });
+}
+
+/// UTF-8 name of a predefined voice, or null when out of range.
+JNIEXPORT jbyteArray JNICALL KGGML_JNI(nativeTtsVoiceName)(JNIEnv * env, jclass, jlong handle, jint index) {
+    return static_cast<jbyteArray>(jni_guard_object([&]() -> jobject {
+        const char * name = kggml_llama_mtmd_tts_voice_name(from_handle<const kggml_llama_mtmd_tts>(handle), index);
+        if (name == nullptr) return nullptr;
+        const auto n = static_cast<jsize>(std::char_traits<char>::length(name));
+        jbyteArray out = env->NewByteArray(n);
+        if (out != nullptr && n > 0) env->SetByteArrayRegion(out, 0, n, reinterpret_cast<const jbyte *>(name));
+        return out;
+    }));
+}
+
+/// `voice_utf8`, `speaker` (mono F32, copied: #218) and `language_utf8` may be null.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTtsBegin)(JNIEnv * env, jclass, jlong handle, jbyteArray text_utf8,
+                                                 jbyteArray voice_utf8, jfloatArray speaker, jint speaker_rate,
+                                                 jbyteArray language_utf8, jint seed) {
+    return jni_guard([&]() -> jint {
+        const Utf8Bytes text(env, text_utf8);
+        const Utf8Bytes voice(env, voice_utf8);
+        const Utf8Bytes language(env, language_utf8);
+        kggml_llama_mtmd_tts_options options{};
+        options.voice = voice.c_str();
+        options.language = language.c_str();
+        options.seed = static_cast<uint32_t>(seed);
+        std::vector<float> clip;
+        kggml_llama_media media{};
+        if (speaker != nullptr) {
+            const jsize n = env->GetArrayLength(speaker);
+            clip.resize(static_cast<size_t>(n));
+            if (n > 0) env->GetFloatArrayRegion(speaker, 0, n, clip.data());
+            media.kind = KGGML_LLAMA_MEDIA_AUDIO_PCM_F32;
+            media.data = clip.data();
+            media.size = clip.size() * sizeof(float);
+            media.sample_rate = speaker_rate;
+            media.channels = 1;
+            options.speaker = &media;
+        }
+        return kggml_llama_mtmd_tts_begin(from_handle<kggml_llama_mtmd_tts>(handle), text.c_str(), text.value.size(),
+                                          &options);
+    });
+}
+
+/// The new samples, or null when there are none; `out`: status, done. A Java heap that cannot hold them is
+/// OUT_OF_MEMORY (the pending OutOfMemoryError is cleared).
+JNIEXPORT jfloatArray JNICALL KGGML_JNI(nativeTtsNext)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    jfloatArray result = nullptr;
+    jint values[kTtsNextCount] = {KGGML_STATUS_INVALID_ARGUMENT, 1};
+    if (!has_length(env, out, kTtsNextCount)) return nullptr;
+    values[0] = jni_guard([&]() -> jint {
+        const float * samples = nullptr;
+        size_t n = 0;
+        int32_t done = 1;
+        const kggml_status s =
+            kggml_llama_mtmd_tts_next(from_handle<kggml_llama_mtmd_tts>(handle), &samples, &n, &done);
+        if (s != KGGML_STATUS_OK) return s;
+        if (n > 0) {
+            result = env->NewFloatArray(static_cast<jsize>(n));
+            if (result == nullptr) {
+                env->ExceptionClear();
+                return KGGML_STATUS_OUT_OF_MEMORY;
+            }
+            env->SetFloatArrayRegion(result, 0, static_cast<jsize>(n), samples);
+        }
+        values[1] = done;
+        return KGGML_STATUS_OK;
+    });
+    env->SetIntArrayRegion(out, 0, kTtsNextCount, values);
+    return result;
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeTtsRequestAbort)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_mtmd_tts_request_abort(from_handle<kggml_llama_mtmd_tts>(handle));
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeTtsClearAbort)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_mtmd_tts_clear_abort(from_handle<kggml_llama_mtmd_tts>(handle));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

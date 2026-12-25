@@ -62,6 +62,7 @@ kotlin {
             implementation(project(":kggml-runtime"))
             implementation(project(":kggml-whisper"))
             implementation(project(":kggml-llama"))
+            implementation(project(":kggml-llama-multimodal")) // SpeechSynthesizer (text-to-speech, #414)
             implementation(project(":kggml-diffusion"))
             implementation(project(":kggml-transcribe"))
             // NVIDIA's FastConformer models (Nemotron 3.5 ASR, Parakeet TDT v3) next to Moonshine (#403).

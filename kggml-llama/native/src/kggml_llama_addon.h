@@ -21,7 +21,7 @@ struct llama_model;
 struct llama_context;
 
 /** Version of this interface; an add-on built against another one refuses to install. Bump on every change. */
-#define KGGML_LLAMA_ADDON_INTERFACE 1
+#define KGGML_LLAMA_ADDON_INTERFACE 2
 
 /** KGGML_LLAMA_ADDON_INTERFACE of the loaded libkggml_llama. */
 KGGML_LLAMA_API int32_t kggml_llama_addon_interface(void);
@@ -57,6 +57,33 @@ KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * 
 
 /** The CPU thread count kggml_llama uses for `requested` (<= 0: kggml_runtime_performance_thread_count()). */
 KGGML_LLAMA_API int32_t kggml_llama_addon_resolve_threads(int32_t requested);
+
+/**
+ * The "tts" prompt template of a speech model (GGUF key tokenizer.chat_template.tts, e.g. Kokoro's English text to
+ * phonemes) with its dictionaries (tokenizer.tts_dict*), parsed once (#414). It lives in the engine library because the
+ * Jinja engine and its execution budget (#335) do.
+ */
+typedef struct kggml_llama_addon_tts_prompt kggml_llama_addon_tts_prompt;
+
+/**
+ * Parses the "tts" template of `model`. OK with `*out_prompt` = NULL when the model has none (its prompt is the text
+ * itself); INVALID_ARGUMENT for a template or dictionary that cannot be read. Errors: kggml_llama_last_error().
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_addon_tts_prompt_init(const kggml_llama_model * model,
+                                                               kggml_llama_addon_tts_prompt ** out_prompt);
+
+/** Frees a template. NULL is a no-op. */
+KGGML_LLAMA_API void kggml_llama_addon_tts_prompt_free(kggml_llama_addon_tts_prompt * prompt);
+
+/**
+ * Renders the prompt that speaks `text` (UTF-8, `text_len` bytes) with `voice` in `language` ("" = unspecified) under
+ * the execution budget of #335. `*out_text` (`*out_len` bytes) is valid until the next call on `prompt`.
+ * INVALID_ARGUMENT, with the template engine's message, when the template fails or exceeds its budget.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_addon_tts_prompt_render(kggml_llama_addon_tts_prompt * prompt,
+                                                                 const char * text, size_t text_len,
+                                                                 const char * language, const char * voice,
+                                                                 const char ** out_text, size_t * out_len);
 
 #ifdef __cplusplus
 }
