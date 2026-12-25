@@ -3,8 +3,8 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 
 /**
- * One media item of a multimodal prompt: an image ([LlamaImage]) or an audio clip ([LlamaAudio]), passed to
- * [LlamaEngine.generate] with media or in [ChatMessage.media].
+ * One media item of a multimodal prompt: an image ([LlamaImage]), an audio clip ([LlamaAudio]) or a video
+ * ([LlamaVideo]), passed to [LlamaEngine.generate] with media or in [ChatMessage.media].
  *
  * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
  */
@@ -126,7 +126,8 @@ public sealed class LlamaAudio : LlamaMedia {
 /**
  * `kggml_llama_media`: one media item as the bridges pass it. [data] is the caller's array, read in place (pinned or
  * copied natively only for the tokenize call, never copied by Kotlin): a `ByteArray` for images and encoded audio, a
- * `FloatArray` for [KIND_AUDIO_PCM_F32], a `ShortArray` for [KIND_AUDIO_PCM_S16].
+ * `FloatArray` for [KIND_AUDIO_PCM_F32], a `ShortArray` for [KIND_AUDIO_PCM_S16], a [LlamaMultimodalVideo] of the
+ * frames' arrays for [KIND_VIDEO_RGB].
  */
 internal class RawMedia(val kind: Int, val width: Int, val height: Int, val sampleRate: Int, val channels: Int, val data: Any) {
     companion object {
@@ -135,6 +136,7 @@ internal class RawMedia(val kind: Int, val width: Int, val height: Int, val samp
         const val KIND_AUDIO_PCM_F32: Int = 2
         const val KIND_AUDIO_PCM_S16: Int = 3
         const val KIND_AUDIO_ENCODED: Int = 4
+        const val KIND_VIDEO_RGB: Int = 5
     }
 }
 
@@ -142,4 +144,5 @@ internal class RawMedia(val kind: Int, val width: Int, val height: Int, val samp
 internal fun LlamaMedia.toRaw(): RawMedia = when (this) {
     is LlamaImage -> toRawImage()
     is LlamaAudio -> toRawAudio()
+    is LlamaVideo -> toRawVideo()
 }

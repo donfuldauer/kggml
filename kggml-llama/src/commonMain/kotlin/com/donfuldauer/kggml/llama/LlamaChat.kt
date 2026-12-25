@@ -15,7 +15,7 @@ public enum class ChatRole {
     /** Instructions for the model; only allowed at the start of a conversation. */
     SYSTEM,
 
-    /** A turn of the person talking to the model; the only role that can carry media (images, audio). */
+    /** A turn of the person talking to the model; the only role that can carry media (images, audio, video). */
     USER,
 
     /**
@@ -42,9 +42,9 @@ public enum class ChatRole {
  *
  * @property role who wrote the message.
  * @property content the message text.
- * @property media in-memory images ([LlamaImage], for a vision model) and audio clips ([LlamaAudio], for an
- *   audio-language model), USER messages only; see [LlamaEngine.MEDIA_MARKER] for placing them inside [content].
- *   Without a marker in [content], one marker per item is prepended, in this order.
+ * @property media in-memory images ([LlamaImage]) and videos ([LlamaVideo]) for a vision model, and audio clips
+ *   ([LlamaAudio]) for an audio-language model, USER messages only; see [LlamaEngine.MEDIA_MARKER] for placing them
+ *   inside [content]. Without a marker in [content], one marker per item is prepended, in this order.
  * @property reasoning the reasoning (chain of thought) of an ASSISTANT message, apart from its answer in [content], as
  *   [LlamaEngine.chatEvents] returns it (#407); `null` for none. Passed back in the history, it reaches the chat
  *   template as the message's `reasoning_content`, which reasoning models' templates render or drop as they were

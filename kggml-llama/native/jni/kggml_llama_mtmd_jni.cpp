@@ -4,10 +4,10 @@
 // Rules (AGENTS.md §2.4), as in kggml_llama_jni.cpp:
 //  * Every JNI entry point is extern "C" and runs its body behind jni_guard(), so no C++ exception ever crosses
 //    into the JVM. Failures are reported as kggml_status codes (details: nativeLastError, the add-on's own last error).
-//  * Media (image bytes, audio PCM or encoded audio) is copied into native memory (Get{Byte,Float,Short}ArrayRegion)
-//    before libmtmd converts / decodes it, never pinned: a JNI critical region blocks the GC of the whole process on
-//    ART, so it is never held across an image decode, an audio resample or an encode (#218, #297).
-//    scripts/ci/check-jni-critical.sh enforces it.
+//  * Media (image bytes, audio PCM or encoded audio, video frames) is copied into native memory
+//    (Get{Byte,Float,Short}ArrayRegion) before libmtmd converts / decodes it, never pinned: a JNI critical region
+//    blocks the GC of the whole process on ART, so it is never held across an image decode, an audio resample or an
+//    encode (#218, #297). scripts/ci/check-jni-critical.sh enforces it.
 //  * Text (prompts, paths) crosses as raw UTF-8 byte[] rather than jstring.
 //  * Models and contexts are the engine's (kggml_llama_jni) jlong handles; projectors and chunks are this library's.
 //    Kotlin serializes every call on one engine.
@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <new>
 #include <string>
@@ -35,7 +36,7 @@ namespace {
 // Array layouts; mirrored by KggmlLlamaMtmdJni.*_COUNT in Kotlin.
 constexpr jsize kMtmdParamCount = 6;  // backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup
 constexpr jsize kMtmdCapsCount = 3;   // vision, audio, audio_sample_rate
-constexpr jsize kMediaMetaStride = 5; // per media item: kind, width, height, sample_rate, channels
+constexpr jsize kMediaMetaStride = 6; // per media item: kind, width, height, sample_rate, channels, fps (float bits)
 constexpr jsize kChunksInfoCount = 3; // n_tokens, n_pos, n_media
 constexpr jsize kTtsParamCount = 5;   // backend, gpu_layers, n_threads, flash_attn, use_mmap
 constexpr jsize kTtsInfoCount = 3;    // sample_rate, n_voices, speaker_reference
@@ -121,6 +122,40 @@ public:
 private:
     JNIEnv * env_;
     jobject ref_;
+};
+
+/// Native copy of a video's frames (byte[][]) and the kggml_llama_video that points at them.
+struct VideoFrames {
+    std::vector<uint8_t> pixels; // every frame, one after the other
+    std::vector<const uint8_t *> frames;
+    kggml_llama_video desc{};
+
+    /// False when a frame is null or the frames differ in size.
+    bool copy(JNIEnv * env, jobjectArray source, jint fps_bits) {
+        const jsize n = env->GetArrayLength(source);
+        size_t size = 0;
+        for (jsize i = 0; i < n; ++i) {
+            const LocalRef frame(env, env->GetObjectArrayElement(source, i));
+            if (frame.get() == nullptr) return false;
+            auto * const bytes = static_cast<jbyteArray>(frame.get());
+            const jsize len = env->GetArrayLength(bytes);
+            if (i == 0) {
+                size = static_cast<size_t>(len);
+                pixels.resize(size * static_cast<size_t>(n));
+            } else if (static_cast<size_t>(len) != size) {
+                return false;
+            }
+            uint8_t * const to = pixels.data() + static_cast<size_t>(i) * size;
+            if (len > 0) env->GetByteArrayRegion(bytes, 0, len, reinterpret_cast<jbyte *>(to));
+            frames.push_back(to);
+        }
+        desc.frames = frames.data();
+        desc.frame_size = size;
+        desc.n_frames = static_cast<int32_t>(n);
+        static_assert(sizeof desc.fps == sizeof fps_bits, "Float.toRawBits()");
+        std::memcpy(&desc.fps, &fps_bits, sizeof desc.fps);
+        return true;
+    }
 };
 
 bool has_length(JNIEnv * env, jarray array, jsize n) {
@@ -213,10 +248,11 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeMtmdDefaultMarker)(JNIEnv * env, jclas
 
 /**
  * Tokenizes a multimodal prompt. `media` is an Object[] whose elements are byte[] (images, encoded audio), float[]
- * (F32 PCM) or short[] (S16 PCM), and `meta` holds (kind, width, height, sample_rate, channels) per item, kind a
- * KGGML_LLAMA_MEDIA_* value. Each array is copied into native memory once (no temporary files, no JNI critical region:
- * #218) and only lives for the duration of kggml_llama_mtmd_tokenize_media(), which converts / decodes and preprocesses
- * it into the chunks. An element whose array type does not match its kind is INVALID_ARGUMENT.
+ * (F32 PCM), short[] (S16 PCM) or byte[][] (video frames of one size), and `meta` holds (kind, width, height,
+ * sample_rate, channels, fps as float bits) per item, kind a KGGML_LLAMA_MEDIA_* value. Each array is copied into
+ * native memory once (no temporary files, no JNI critical region: #218) and only lives for the duration of
+ * kggml_llama_mtmd_tokenize_media(), which converts / decodes and preprocesses it into the chunks. An element whose
+ * array type does not match its kind is INVALID_ARGUMENT.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8,
                                                      jobjectArray media, jintArray meta, jint add_special,
@@ -239,13 +275,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
         const LocalRef byte_class(env, env->FindClass("[B"));
         const LocalRef float_class(env, env->FindClass("[F"));
         const LocalRef short_class(env, env->FindClass("[S"));
-        // A binding bug, not a user error: Kotlin builds byte[] / float[] / short[] from the media kind. No stale message
+        const LocalRef frames_class(env, env->FindClass("[[B"));
+        // A binding bug, not a user error: Kotlin builds the array from the media kind. No stale message
         // of an earlier call is left behind.
         const auto wrong_array_type = []() -> jint {
             kggml_llama_mtmd_clear_last_error();
             return KGGML_STATUS_INVALID_ARGUMENT;
         };
-        if (byte_class.get() == nullptr || float_class.get() == nullptr || short_class.get() == nullptr) {
+        if (byte_class.get() == nullptr || float_class.get() == nullptr || short_class.get() == nullptr ||
+            frames_class.get() == nullptr) {
             env->ExceptionClear();
             return KGGML_STATUS_NATIVE_FAILURE;
         }
@@ -256,6 +294,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
         std::vector<std::vector<uint8_t>> bytes(static_cast<size_t>(n));
         std::vector<std::vector<float>> floats(static_cast<size_t>(n));
         std::vector<std::vector<int16_t>> shorts(static_cast<size_t>(n));
+        std::vector<VideoFrames> videos(static_cast<size_t>(n));
         std::vector<kggml_llama_media> descs(static_cast<size_t>(n));
         for (jsize i = 0; i < n; ++i) {
             const auto k = static_cast<size_t>(i);
@@ -270,6 +309,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
             d.size = 0;
             const LocalRef element(env, env->GetObjectArrayElement(media, i));
             if (element.get() == nullptr) continue; // NULL data: reported by kggml_llama_mtmd_tokenize_media
+            if (d.kind == KGGML_LLAMA_MEDIA_VIDEO_RGB) {
+                if (env->IsInstanceOf(element.get(), static_cast<jclass>(frames_class.get())) != JNI_TRUE ||
+                    !videos[k].copy(env, static_cast<jobjectArray>(element.get()), item[5])) {
+                    return wrong_array_type();
+                }
+                d.data = &videos[k].desc;
+                d.size = sizeof videos[k].desc;
+                continue;
+            }
             auto * const array = static_cast<jarray>(element.get());
             const jsize len = env->GetArrayLength(array);
             switch (d.kind) {

@@ -364,7 +364,13 @@ endif()
 
 # It links kggml_llama (llama.cpp's API, the add-on interface of src/kggml_llama_addon.h) and the runtime's ggml, so it
 # holds no copy of either (scripts/ci/audit-llama-linkage.sh checks both libraries).
-set(_kggml_mtmd_own_sources src/mtmd/mtmd_bridge.cpp src/mtmd/projector_alloc.cpp src/mtmd/tts.cpp src/mtmd/errors.cpp)
+set(_kggml_mtmd_own_sources
+    src/mtmd/mtmd_bridge.cpp
+    src/mtmd/projector_alloc.cpp
+    src/mtmd/tts.cpp
+    src/mtmd/video.cpp
+    src/mtmd/errors.cpp
+)
 add_library(kggml_llama_mtmd ${_kggml_llama_library_type} ${_kggml_mtmd_own_sources} ${_kggml_mtmd_src})
 add_library(kggml::llama_mtmd ALIAS kggml_llama_mtmd)
 target_include_directories(

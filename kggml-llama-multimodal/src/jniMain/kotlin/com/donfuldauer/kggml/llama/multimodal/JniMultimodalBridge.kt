@@ -8,11 +8,12 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
 import com.donfuldauer.kggml.llama.LlamaMultimodalMedia
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
 import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
+import com.donfuldauer.kggml.llama.LlamaMultimodalVideo
 
 /**
- * [LlamaMultimodalBridge] over JNI (Android, JVM desktop). Media arrays (image bytes, audio samples) are passed by
- * reference and copied natively for [tokenize] only: no JNI critical region is held while libmtmd decodes, converts or
- * preprocesses them (#218).
+ * [LlamaMultimodalBridge] over JNI (Android, JVM desktop). Media arrays (image bytes, audio samples, video
+ * frames) are passed by reference and copied natively for [tokenize] only: no JNI critical region is held while libmtmd
+ * decodes, converts or preprocesses them (#218).
  */
 internal object JniMultimodalBridge : LlamaMultimodalBridge {
     override fun version(): String = KggmlLlamaMtmdJni.nativeVersion().orEmpty()
@@ -46,9 +47,14 @@ internal object JniMultimodalBridge : LlamaMultimodalBridge {
         val meta = IntArray(media.size * stride)
         media.forEachIndexed { i, item ->
             // KggmlLlamaMtmdJni.MEDIA_META_STRIDE values per item, in this order (copyInto returns meta itself).
-            val _ = intArrayOf(item.kind, item.width, item.height, item.sampleRate, item.channels).copyInto(meta, i * stride)
+            val fps = (item.data as? LlamaMultimodalVideo)?.fps ?: 0f
+            val _ = intArrayOf(item.kind, item.width, item.height, item.sampleRate, item.channels, fps.toRawBits())
+                .copyInto(meta, i * stride)
         }
-        val arrays = Array(media.size) { media[it].data }
+        val arrays = Array(media.size) { i ->
+            val data = media[i].data
+            if (data is LlamaMultimodalVideo) data.frames.toTypedArray() else data
+        }
         return handle {
             KggmlLlamaMtmdJni.nativeMtmdTokenize(
                 mtmd,

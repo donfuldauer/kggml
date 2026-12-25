@@ -513,6 +513,12 @@ abstract class NativeLlamaEngineContract {
     fun projectorsLoadNextToTheModelAndAudioPromptsWork() =
         nativeTest { NativeAudioChecks.run(modelPath, ::writeTempFile, ::deleteFile, { visionEngine() }, { cpuEngine() }) }
 
+    /** Video prompts (#420, bodies in NativeVideoChecks.kt). */
+    @Test
+    fun videoPromptsRunOnTheRealLibrary() = nativeTest {
+        NativeVideoChecks({ visionEngine() }, { cpuEngine() }).all.forEach { it() }
+    }
+
     /** Text to speech with the multimodal add-on (#414, bodies in NativeSpeechChecks.kt). */
     @Test
     fun speechSynthesizersSpeak() = nativeTest { NativeSpeechChecks.run(modelPath, ::writeTempFile, ::deleteFile) }

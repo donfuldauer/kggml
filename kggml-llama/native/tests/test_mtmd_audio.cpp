@@ -575,7 +575,7 @@ TEST(LlamaMtmdAudio, InvalidMediaIsRejectedWithItsIndex) {
         {vision.get(), encoded_audio(wav), "takes no audio"},
         {vision.get(), encoded_image(wav), "audio bytes passed as an image; use LlamaAudio.Encoded"},
         {omni.get(), encoded_image(wav), "audio bytes passed as an image"},
-        {audio.get(), {clip.data(), 16, 5, 0, 0, 16000, 1}, "media 0: unknown kind 5"},
+        {audio.get(), {clip.data(), 16, 6, 0, 0, 16000, 1}, "media 0: unknown kind 6"},
         {audio.get(), {clip.data(), 16, -1, 0, 0, 16000, 1}, "unknown kind -1"},
     };
     for (const auto & c : cases) expect_rejected(c.mt, c.item, c.expect);

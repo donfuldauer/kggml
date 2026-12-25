@@ -1,8 +1,8 @@
 // mtmd_bridge.cpp - extern "C" libmtmd wrapper of the multimodal add-on (kggml_llama_mtmd.h, #450): projector
-// lifecycle and in-memory image and audio evaluation (#297). Images are wrapped (raw RGB) or decoded from memory (PNG /
-// JPEG / ...); audio clips are converted from PCM (any rate, channel count, F32 or S16) or decoded from WAV / MP3 / FLAC
-// bytes in memory. Nothing is ever written to disk. The engine's model and context objects are reached through
-// libkggml_llama's add-on interface (kggml_llama_addon.h), never through their layout.
+// lifecycle and in-memory image, audio (#297) and video (#420, video.cpp) evaluation. Images are wrapped (raw RGB) or
+// decoded from memory (PNG / JPEG / ...); audio clips are converted from PCM (any rate, channel count, F32 or S16) or
+// decoded from WAV / MP3 / FLAC bytes in memory. Nothing is ever written to disk. The engine's model and context
+// objects are reached through libkggml_llama's add-on interface (kggml_llama_addon.h), never through their layout.
 #include "kggml_llama_mtmd.h"
 
 #include "guard.hpp"
@@ -283,8 +283,8 @@ kggml_status make_encoded_audio_bitmap(const kggml_llama_mtmd & mtmd, const kggm
 /// happens here, before mtmd_tokenize() sees the bitmap: libmtmd GGML_ASSERTs (aborts) on audio for a projector
 /// without an audio preprocessor and on a 1-sample clip.
 kggml_status make_media_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_media & m, const std::string & where,
-                               BitmapPtr & out) {
-    if (m.kind < KGGML_LLAMA_MEDIA_IMAGE_RGB || m.kind > KGGML_LLAMA_MEDIA_AUDIO_ENCODED) {
+                               MediaBitmap & item) {
+    if (m.kind < KGGML_LLAMA_MEDIA_IMAGE_RGB || m.kind > KGGML_LLAMA_MEDIA_VIDEO_RGB) {
         return reject(where, "unknown kind " + std::to_string(m.kind));
     }
     if (m.data == nullptr || m.size == 0) return reject(where, "data is NULL or empty");
@@ -293,12 +293,15 @@ kggml_status make_media_bitmap(const kggml_llama_mtmd & mtmd, const kggml_llama_
         return reject(where, "the projector takes no audio in prompts (no audio encoder, or a realtime-only / speech "
                              "generation one)");
     }
-    if (!audio && !mtmd.vision) return reject(where, "the projector has no vision encoder; it takes no images");
+    if (!audio && !mtmd.vision)
+        return reject(where, "the projector has no vision encoder; it takes no images or videos");
+    BitmapPtr & out = item.bitmap;
     kggml_status s = KGGML_STATUS_OK;
     switch (m.kind) {
         case KGGML_LLAMA_MEDIA_IMAGE_RGB: s = make_rgb_bitmap(m, where, out); break;
         case KGGML_LLAMA_MEDIA_IMAGE_ENCODED: s = make_encoded_image_bitmap(mtmd.ctx, m, where, out); break;
         case KGGML_LLAMA_MEDIA_AUDIO_ENCODED: s = make_encoded_audio_bitmap(mtmd, m, where, out); break;
+        case KGGML_LLAMA_MEDIA_VIDEO_RGB: s = make_video_bitmap(mtmd.ctx, m, where, item); break;
         default: s = make_pcm_bitmap(mtmd.audio_rate, m, where, out); break;
     }
     if (s != KGGML_STATUS_OK) return s;
@@ -370,12 +373,12 @@ kggml_status tokenize(kggml_llama_mtmd * mtmd, const char * prompt, const kggml_
 
     // The bitmaps only live for this call: mtmd_tokenize() preprocesses them into the chunks.
     const auto n = static_cast<size_t>(n_media);
-    std::vector<BitmapPtr> owned(n);
+    std::vector<MediaBitmap> owned(n);
     std::vector<const mtmd_bitmap *> bitmaps(n);
     for (size_t i = 0; i < n; ++i) {
         const std::string where = std::string(names.item) + " " + std::to_string(i) + ": ";
         if (const auto s = make_media_bitmap(*mtmd, media[i], where, owned[i]); s != KGGML_STATUS_OK) return s;
-        bitmaps[i] = owned[i].get();
+        bitmaps[i] = owned[i].bitmap.get();
     }
 
     auto result = std::make_unique<kggml_llama_mtmd_chunks>();
@@ -782,11 +785,12 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_test_audio_samples(kggml_llam
         if (!kggml::llama_mtmd::is_audio_kind(media->kind)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "media 0: not an audio kind");
         }
-        kggml::llama_mtmd::BitmapPtr bitmap;
-        if (const auto s = kggml::llama_mtmd::make_media_bitmap(*mtmd, *media, "media 0: ", bitmap);
+        kggml::llama_mtmd::MediaBitmap item;
+        if (const auto s = kggml::llama_mtmd::make_media_bitmap(*mtmd, *media, "media 0: ", item);
             s != KGGML_STATUS_OK) {
             return s;
         }
+        const kggml::llama_mtmd::BitmapPtr & bitmap = item.bitmap;
         const size_t n = mtmd_bitmap_get_n_bytes(bitmap.get()) / sizeof(float);
         *out_n = n;
         if (out != nullptr && capacity > 0) {

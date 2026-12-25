@@ -651,6 +651,8 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
         final fun <get-supportsAudio>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.supportsAudio.<get-supportsAudio>|<get-supportsAudio>(){}[0]
     final val supportsContextShift // com.donfuldauer.kggml.llama/LlamaEngine.supportsContextShift|{}supportsContextShift[0]
         final fun <get-supportsContextShift>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.supportsContextShift.<get-supportsContextShift>|<get-supportsContextShift>(){}[0]
+    final val supportsVideo // com.donfuldauer.kggml.llama/LlamaEngine.supportsVideo|{}supportsVideo[0]
+        final fun <get-supportsVideo>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.supportsVideo.<get-supportsVideo>|<get-supportsVideo>(){}[0]
     final val supportsVision // com.donfuldauer.kggml.llama/LlamaEngine.supportsVision|{}supportsVision[0]
         final fun <get-supportsVision>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.supportsVision.<get-supportsVision>|<get-supportsVision>(){}[0]
     final val usesGpu // com.donfuldauer.kggml.llama/LlamaEngine.usesGpu|{}usesGpu[0]
@@ -1026,6 +1028,21 @@ sealed class com.donfuldauer.kggml.llama/LlamaImage : com.donfuldauer.kggml.llam
         final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaImage.Rgb.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaImage.Rgb.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaImage.Rgb.toString|toString(){}[0]
+    }
+}
+
+sealed class com.donfuldauer.kggml.llama/LlamaVideo : com.donfuldauer.kggml.llama/LlamaMedia { // com.donfuldauer.kggml.llama/LlamaVideo|null[0]
+    final class Frames : com.donfuldauer.kggml.llama/LlamaVideo { // com.donfuldauer.kggml.llama/LlamaVideo.Frames|null[0]
+        constructor <init>(kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage.Rgb>, kotlin/Float) // com.donfuldauer.kggml.llama/LlamaVideo.Frames.<init>|<init>(kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage.Rgb>;kotlin.Float){}[0]
+
+        final val fps // com.donfuldauer.kggml.llama/LlamaVideo.Frames.fps|{}fps[0]
+            final fun <get-fps>(): kotlin/Float // com.donfuldauer.kggml.llama/LlamaVideo.Frames.fps.<get-fps>|<get-fps>(){}[0]
+        final val frames // com.donfuldauer.kggml.llama/LlamaVideo.Frames.frames|{}frames[0]
+            final fun <get-frames>(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage.Rgb> // com.donfuldauer.kggml.llama/LlamaVideo.Frames.frames.<get-frames>|<get-frames>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaVideo.Frames.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaVideo.Frames.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaVideo.Frames.toString|toString(){}[0]
     }
 }
 
