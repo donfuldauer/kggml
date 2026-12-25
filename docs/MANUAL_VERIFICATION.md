@@ -446,6 +446,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#422] Several images per call with a real model (SD 1.5) on desktop, Android and iPhone: three different pictures,
   image 1 equal to a single generation with `seed + 1`, cancellation between the decodes —
   [`kggml-diffusion/README.md` ("Manual check: several images per call")](../kggml-diffusion/README.md#manual-check-several-images-per-call-422)
+- [ ] [#419] ControlNet with a real model (SD 1.5 and `control_v11p_sd15_canny`) on desktop, Android and iPhone: the
+  picture follows the edges of a photo, `keepControlNetOnCpu` on a GPU, and the showcase's sketch pad and edges —
+  [`kggml-diffusion/README.md` ("Manual check: ControlNet")](../kggml-diffusion/README.md#manual-check-controlnet-419)
 - [ ] [#409] Showcase file transcription of a 5 to 10 minute recording on Android and iPhone: progress advances per
   30 s window, segments appear live, Cancel stops promptly and keeps them —
   [`samples/kggml-showcase/README.md` ("File transcription progress on a long recording")](../samples/kggml-showcase/README.md#file-transcription-progress-on-a-long-recording)

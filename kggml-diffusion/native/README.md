@@ -292,6 +292,24 @@ and the context is left in a state that broke the next generation. Two guards:
 - JNI: `DiffusionProgressListener.onImage(index, seed, width, height, pixels)` (`(IJII[B)V`), the pixels copied once
   into a new `byte[]`; a failed allocation ends the generation with `KGGML_STATUS_OUT_OF_MEMORY`.
 
+## ControlNet and Canny edges (#419)
+
+- `kggml_diffusion_context_params.control_net_path` / `keep_control_net_on_cpu` and
+  `kggml_diffusion_generate_params.control_image` / `control_strength` (all appended: initialise the structs with their
+  `*_default_params()`), and `kggml_diffusion_canny_edges()`, which needs no context. A control image without a loaded
+  ControlNet is `KGGML_STATUS_INVALID_ARGUMENT`, a ControlNet that does not fit the model `KGGML_STATUS_MODEL_LOAD_FAILED`.
+  Strength 0 is passed to stable-diffusion.cpp as "no control image".
+- The patch ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake), [`src/sd_control.inl`](src/sd_control.inl))
+  creates the ControlNet from its own file's tensors. Upstream describes it with the main model's, which hold none of the
+  ControlNet's, so SD 2.x ControlNets (linear projections) could never load. It also refuses models without the full
+  UNet and the diffusers layout with a message, fails the generation when the ControlNet's graph fails (upstream logs
+  that and samples on without it), and does not VAE-encode the control image for models that do not take it as latent.
+- `kggml_patch_sd_preprocessing()` corrects upstream's Canny (`src/preprocessing.hpp`): non-maxima were suppressed along
+  the edge instead of across it, vertical edges from bright to dark were dropped, the faintest gradients stayed in the
+  result, rounding errors made edges in a flat image, a black image was all edges, a line was left 3 px from the
+  right and bottom borders, and weak edges were dropped unless a strong pixel was next to them (they now stay when a run
+  of weak pixels links them to one).
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):
@@ -377,6 +395,11 @@ real inference with a synthetic diffusion model is not part of #16. It covers:
   encode tiles, then steps, then decode tiles; `NONE` outside a callback; an abort during the encode). The
   `DiffusionSdPatch` test checks that the patched copy contains both phase scopes and that patching fails without the
   functions they go into.
+- **ControlNet and Canny** (`test_control.cpp`, #419): a generated ControlNet with upstream's real network at a tenth of
+  its width (`kggml_diffusion_test_write_control_net()`), run by the real sampler next to a fake model: strength 0 equals
+  no control, other-sized control images, batches, no stale hint after an abort, a failing graph, and the load errors
+  (SD 1.x / 2.x mix-ups, a missing tensor, the diffusers layout, models without the full UNet). Canny against a golden
+  picture, flat and tiny images, `inverse`, in-place use and bad arguments.
 - **ABI**: `GGML_MAX_NAME == 128` in this module's translation units and the 100-character tensor-name check above.
 
 ## Manual verification

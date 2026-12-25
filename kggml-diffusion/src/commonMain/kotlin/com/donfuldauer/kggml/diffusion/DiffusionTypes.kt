@@ -18,6 +18,10 @@ import com.donfuldauer.kggml.core.InferenceException
  * @property clipGPath optional CLIP-G text encoder (SD 3).
  * @property t5xxlPath optional T5-XXL text encoder (SD 3 / Flux).
  * @property llmPath optional LLM text encoder (Qwen-Image, Z-Image, ...).
+ * @property controlNetPath optional ControlNet, which [DiffusionGenerationParams.control] needs: a file in the original
+ *   (ldm / ControlNet 1.x) layout made for the loaded model, i.e. an SD 1.x ControlNet for an SD 1.x model, 2.x for 2.x
+ *   and XL for XL. Files in the diffusers layout, other architectures and control LoRAs are not supported. Loading an
+ *   unusable or mismatching file fails with a [com.donfuldauer.kggml.core.ModelLoadException]. New in 0.7.0.
  *
  * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
  * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
@@ -35,6 +39,8 @@ public data class DiffusionModelFiles(
     val clipGPath: String? = null,
     val t5xxlPath: String? = null,
     val llmPath: String? = null,
+    @IntroducedAt("0.7.0")
+    val controlNetPath: String? = null,
 ) {
     init {
         require(!modelPath.isNullOrEmpty() || !diffusionModelPath.isNullOrEmpty()) {
@@ -49,7 +55,7 @@ public data class DiffusionModelFiles(
 
     /** The paths in `kggml_diffusion_context_params` order (`null` = unused). */
     internal fun toRaw(): List<String?> =
-        listOf(modelPath, diffusionModelPath, vaePath, taesdPath, clipLPath, clipGPath, t5xxlPath, llmPath)
+        listOf(modelPath, diffusionModelPath, vaePath, taesdPath, clipLPath, clipGPath, t5xxlPath, llmPath, controlNetPath)
             .map { it?.takeIf(String::isNotEmpty) }
 }
 
@@ -75,6 +81,10 @@ public data class DiffusionModelFiles(
  *   full VAE (stable-diffusion.cpp `tae_preview_only`). The default `false` makes a `taesdPath` the decoder of the final
  *   image too (faster, lower quality). Ignored without a `taesdPath`. Experimental (passing it uses experimental API):
  *   live previews are new in 0.6.0.
+ * @property keepControlNetOnCpu run the ControlNet ([DiffusionModelFiles.controlNetPath]) on the CPU even with a GPU
+ *   backend: saves its weights in GPU memory (about 360M parameters, roughly 700 MB in f16, for SD 1.x), but every
+ *   denoising step of a controlled generation then waits for the CPU. Ignored without a `controlNetPath`. Experimental
+ *   (passing it uses experimental API): new in 0.7.0.
  */
 public data class DiffusionEngineOptions(
     val gpuDevice: Int = 0,
@@ -91,6 +101,9 @@ public data class DiffusionEngineOptions(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.6.0")
     val previewTaesdOnly: Boolean = false,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.7.0")
+    val keepControlNetOnCpu: Boolean = false,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -259,6 +272,9 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  *   image plus one small latent per image, because the images are sampled and decoded one after the other. Without an
  *   init image, image `i` is the same as a single generation with `seed + i`; for image-to-image see
  *   [DiffusionEngine.generate]. Experimental (passing it uses experimental API): new in 0.7.0.
+ * @property control a control image that steers the structure of the picture ([DiffusionControl]), or `null` for none
+ *   (the default). Needs an engine loaded with [DiffusionModelFiles.controlNetPath]. Works for txt2img, image-to-image
+ *   and batches. Experimental (passing it uses experimental API): new in 0.7.0.
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -282,6 +298,9 @@ public data class DiffusionGenerationParams(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.7.0")
     val count: Int = 1,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.7.0")
+    val control: DiffusionControl? = null,
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
@@ -465,6 +484,66 @@ public class DiffusionPreview @ExperimentalKggmlApi constructor(
     /** The mode, interval and denoised choice. */
     override fun toString(): String = "DiffusionPreview(mode=$mode, everySteps=$everySteps, denoised=$denoised)"
 }
+
+/**
+ * The ControlNet input of a generation ([DiffusionGenerationParams.control]): an image whose structure (edges, depth,
+ * pose, a scribble, ...) the generated picture follows. What the image must show is defined by the ControlNet loaded as
+ * [DiffusionModelFiles.controlNetPath]; for a Canny ControlNet [DiffusionImages.cannyEdges] makes it from any picture.
+ *
+ * The pixel array is passed to native code as it is, without a copy: do not modify it until the generation has finished.
+ *
+ * Experimental: new in 0.7.0; several ControlNets or a step range may reshape it.
+ *
+ * @property image the control image: RGB (3 channels), at most [DiffusionGenerationParams.MAX_DIMENSION] pixels per side.
+ *   An image of another size than the request is stretched to [DiffusionGenerationParams.width] x
+ *   [DiffusionGenerationParams.height] with nearest-neighbour sampling: it is not cropped, so another aspect ratio
+ *   distorts it, and thin lines can break up. Best give it at the size of the request.
+ * @property strength how strongly the control image steers every denoising step: finite and `>= 0`. `0` generates exactly
+ *   the picture without it, `1` applies the ControlNet as trained.
+ * @throws IllegalArgumentException when [image] is not RGB or too large, or [strength] is negative or not finite.
+ */
+public class DiffusionControl @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi
+    public val image: DiffusionImage,
+    @property:ExperimentalKggmlApi
+    public val strength: Float = DEFAULT_STRENGTH,
+) {
+    init {
+        requireRgb("control image", image)
+        require(strength.isFinite() && strength >= 0f) { "strength must be finite and >= 0, was $strength" }
+    }
+
+    /** Controls are equal when their images (by content) and strengths are equal. */
+    override fun equals(other: Any?): Boolean =
+        other is DiffusionControl && strength == other.strength && image == other.image
+
+    /** Hash of the image and the strength, consistent with [equals]. */
+    // Adding 0 turns -0 into 0: they are equal, but their hashes differ.
+    override fun hashCode(): Int = image.hashCode() * 31 + (strength + 0f).hashCode()
+
+    /** The image's dimensions and the strength, never the pixel bytes. */
+    override fun toString(): String = "DiffusionControl(image=$image, strength=$strength)"
+
+    /** Constants of [DiffusionControl]. */
+    public companion object {
+        /** Default [strength] (stable-diffusion.cpp's default). Experimental: new in 0.7.0. */
+        @ExperimentalKggmlApi
+        public const val DEFAULT_STRENGTH: Float = 0.9f
+    }
+}
+
+/** Requires the 3 channels and the size limit the native layer accepts of an input image. */
+internal fun requireRgb(name: String, image: DiffusionImage) {
+    require(image.channels == RGB_CHANNELS) {
+        "$name must have $RGB_CHANNELS channels (RGB), was ${image.channels}; drop the alpha channel first"
+    }
+    val max = DiffusionGenerationParams.MAX_DIMENSION
+    require(image.width <= max && image.height <= max) {
+        "$name must be at most $max pixels per side, was ${image.width}x${image.height}"
+    }
+}
+
+private const val RGB_CHANNELS = 3
 
 /** Which part of a generation a [DiffusionEvent.Progress] belongs to. */
 public enum class DiffusionPhase {

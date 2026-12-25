@@ -175,6 +175,18 @@ internal class FakeDiffusionBridge(
 
     override fun vocabRegistered(kind: Int): Boolean = kind in registeredVocabKinds
 
+    val cannyCalls = ConcurrentLog<RawCannyParams>()
+
+    /** Status [cannyEdges] returns. */
+    var cannyStatus: Int = DiffusionStatus.OK
+
+    /** Inverts the pixels: enough to tell the output from the input. */
+    override fun cannyEdges(image: RawImageInput, params: RawCannyParams, out: ByteArray): Int {
+        cannyCalls.add(params)
+        if (cannyStatus == DiffusionStatus.OK) image.pixels.forEachIndexed { i, value -> out[i] = (255 - value).toByte() }
+        return cannyStatus
+    }
+
     override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         check(context in live) { "generate on dead context $context" }
         generates.add(GenerateCall(context, params, listener != null))

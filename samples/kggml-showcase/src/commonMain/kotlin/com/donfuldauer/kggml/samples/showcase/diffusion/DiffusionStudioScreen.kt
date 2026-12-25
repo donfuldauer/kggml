@@ -69,6 +69,14 @@ object DiffusionStudioTags {
     const val LORA_PATH = "sd-lora-path"
     const val LORA_WEIGHT = "sd-lora-weight"
     const val LORA_WEIGHT_LABEL = "sd-lora-weight-label"
+    const val CONTROL_NET_PATH = "sd-control-net-path"
+    const val CONTROL_INFO = "sd-control-info"
+    const val SKETCH = "sd-sketch"
+    const val EDGES = "sd-edges"
+    const val USE_EDGES = "sd-use-edges"
+    const val CLEAR_CONTROL = "sd-clear-control"
+    const val CONTROL_STRENGTH = "sd-control-strength"
+    const val CONTROL_STRENGTH_LABEL = "sd-control-strength-label"
     const val UPSCALE = "sd-upscale"
     const val UPSCALE_MODEL = "sd-upscale-model"
     const val CANCEL = "sd-cancel"
@@ -222,6 +230,7 @@ fun DiffusionStudioContent(
         }
 
         LoraControls(state, actions, editable)
+        ControlNetControls(state, actions, editable)
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

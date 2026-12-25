@@ -9,6 +9,8 @@ import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
 import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
+import com.donfuldauer.kggml.diffusion.DiffusionImages
+import com.donfuldauer.kggml.diffusion.DiffusionModelFiles
 import com.donfuldauer.kggml.diffusion.tokenizer.mistral.MistralTokenizer
 import com.donfuldauer.kggml.diffusion.tokenizer.qwen.QwenTokenizer
 import com.donfuldauer.kggml.diffusion.tokenizer.t5.T5Tokenizer
@@ -61,19 +63,26 @@ interface ImageGenerator : ReleasableEngine {
 
 /** Opens [ImageGenerator]s; may block on native model loading (called on the I/O dispatcher). */
 fun interface ImageGeneratorFactory {
-    suspend fun open(modelPath: String, config: BackendConfig): ImageGenerator
+    /** [controlNetPath] (`null`: none) is the ControlNet `DiffusionGenerationParams.control` needs (#419). */
+    suspend fun open(modelPath: String, config: BackendConfig, controlNetPath: String?): ImageGenerator
+
+    /** The edges of [image], white on black, for a Canny ControlNet; CPU work, needs no model. */
+    @OptIn(ExperimentalKggmlApi::class)
+    fun edgesOf(image: DiffusionImage): DiffusionImage = DiffusionImages.cannyEdges(image)
 }
 
 /** Production [ImageGeneratorFactory] backed by `:kggml-diffusion`. */
 object DiffusionImageGeneratorFactory : ImageGeneratorFactory {
-    override suspend fun open(modelPath: String, config: BackendConfig): ImageGenerator {
+    @OptIn(ExperimentalKggmlApi::class)
+    override suspend fun open(modelPath: String, config: BackendConfig, controlNetPath: String?): ImageGenerator {
         // imageToImage loads the VAE encoder too, for the studio's "Refine" action.
-        @OptIn(ExperimentalKggmlApi::class)
         val options = DiffusionEngineOptions(imageToImage = true)
         installTokenizers()
-        val engine = DiffusionEngine(modelPath, config, options)
-        val estimate = runCatching { ModelInspector.inspectFile(modelPath).estimatedPeakRam.totalBytes }
-            .getOrElse { defaultModelFileSystem().size(modelPath).coerceAtLeast(0) }
+        val engine = DiffusionEngine(DiffusionModelFiles(modelPath, controlNetPath = controlNetPath), config, options)
+        val files = defaultModelFileSystem()
+        val model = runCatching { ModelInspector.inspectFile(modelPath).estimatedPeakRam.totalBytes }
+            .getOrElse { files.size(modelPath).coerceAtLeast(0) }
+        val estimate = model + (controlNetPath?.let { files.size(it).coerceAtLeast(0) } ?: 0)
         return DiffusionImageGenerator(engine, modelPath, estimate)
     }
 }

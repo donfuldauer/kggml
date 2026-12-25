@@ -20,6 +20,7 @@
 #include "internal.hpp"
 #include "sd_batch.hpp"
 #include "sd_compute_buffers.hpp"
+#include "sd_control.hpp"
 #include "sd_lora.hpp"
 #include "sd_phase.hpp"
 #include "sd_preview.hpp"
@@ -492,6 +493,8 @@ kggml_diffusion_context_params default_context_params() {
     p.weight_type = -1;
     p.lora_apply_mode = KGGML_DIFFUSION_LORA_APPLY_AUTO;
     p.tae_preview_only = 0;
+    p.control_net_path = nullptr;
+    p.keep_control_net_on_cpu = 0;
     return p;
 }
 
@@ -520,6 +523,8 @@ kggml_diffusion_generate_params default_generate_params() {
     p.preview_cb = nullptr;
     p.batch_count = 1;
     p.image_cb = nullptr;
+    p.control_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
+    p.control_strength = 0.9f; // = sd_img_gen_params_init()
     return p;
 }
 
@@ -658,7 +663,7 @@ kggml_status check_model_file(const char * what, const char * path) {
 }
 
 struct ResolvedBackend {
-    std::string spec; // stable-diffusion.cpp backend assignment (applies to every module)
+    std::string spec; // stable-diffusion.cpp backend assignment: one for every module, then exceptions per module
     bool uses_gpu = false;
     ggml_backend_dev_t device = nullptr; // the GPU device (NULL for the CPU)
 };
@@ -691,6 +696,10 @@ kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedB
         if (!device_matches(dev, p.backend)) continue;
         if (seen++ == p.gpu_device) {
             out.spec = ggml_backend_dev_name(dev);
+            if (is_set(p.control_net_path) && p.keep_control_net_on_cpu != 0) {
+                // Upstream ignores its own keep_control_net_on_cpu once a backend spec is given.
+                out.spec += ",controlnet=cpu";
+            }
             out.uses_gpu = true;
             out.device = dev;
             return KGGML_STATUS_OK;
@@ -745,6 +754,9 @@ uint64_t gpu_weight_bytes(const kggml_diffusion_context_params & p) {
     }
     if (p.keep_vae_on_cpu == 0) {
         total += file_bytes(p.vae_path) + file_bytes(p.taesd_path);
+    }
+    if (p.keep_control_net_on_cpu == 0) {
+        total += file_bytes(p.control_net_path);
     }
     return total;
 }
@@ -844,6 +856,31 @@ kggml_status validate_image_to_image(const kggml_diffusion_context & context,
     return KGGML_STATUS_OK;
 }
 
+/// Rejects a control image (#419) that is not well-formed for `context`.
+kggml_status validate_control(const kggml_diffusion_context & context, const kggml_diffusion_generate_params & p) {
+    const kggml_diffusion_image_view & control = p.control_image;
+    if (control.data == nullptr) {
+        return KGGML_STATUS_OK;
+    }
+    if (!context.has_control_net) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "control_image needs a context created with a control_net_path (no ControlNet is loaded)");
+    }
+    if (control.channels != 3 || control.width == 0 || control.height == 0 || control.width > 16384 ||
+        control.height > 16384) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("control_image must be a non-empty RGB8 image (3 channels) of at most 16384x16384, got " +
+                     std::to_string(control.width) + "x" + std::to_string(control.height) + " with " +
+                     std::to_string(control.channels) + " channels")
+                        .c_str());
+    }
+    if (!std::isfinite(p.control_strength) || p.control_strength < 0.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("control_strength must be finite and >= 0, got " + std::to_string(p.control_strength)).c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
 /// Rejects live-preview settings (#410) that are not well-formed for `context`.
 kggml_status validate_preview(const kggml_diffusion_context & context, const kggml_diffusion_generate_params & p) {
     if (p.preview_mode < KGGML_DIFFUSION_PREVIEW_NONE || p.preview_mode > KGGML_DIFFUSION_PREVIEW_VAE) {
@@ -895,7 +932,7 @@ void set_preview(Generation & g, const kggml_diffusion_generate_params & p) {
     }
 }
 
-/// Upstream's view of a borrowed image. stable-diffusion.cpp only reads init / mask images (sd_image_to_tensor()), so
+/// Upstream's view of a borrowed image. stable-diffusion.cpp only reads init / mask / control images (sd_image_to_tensor()), so
 /// casting away const is safe; nothing is copied here.
 sd_image_t to_sd_image(const kggml_diffusion_image_view & view) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): upstream only reads it, see above
@@ -1590,10 +1627,15 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
 
         // Every file is checked up front so a typo is MODEL_LOAD_FAILED naming the file, not an upstream log line.
         const std::pair<const char *, const char *> files[] = {
-            {"model file", p.model_path},   {"diffusion model file", p.diffusion_model_path},
-            {"VAE file", p.vae_path},       {"TAESD file", p.taesd_path},
-            {"CLIP-L file", p.clip_l_path}, {"CLIP-G file", p.clip_g_path},
-            {"T5-XXL file", p.t5xxl_path},  {"LLM text encoder file", p.llm_path},
+            {"model file", p.model_path},
+            {"diffusion model file", p.diffusion_model_path},
+            {"VAE file", p.vae_path},
+            {"TAESD file", p.taesd_path},
+            {"CLIP-L file", p.clip_l_path},
+            {"CLIP-G file", p.clip_g_path},
+            {"T5-XXL file", p.t5xxl_path},
+            {"LLM text encoder file", p.llm_path},
+            {"ControlNet file", p.control_net_path},
         };
         for (const auto & f : files) {
             if (const auto s = d::check_model_file(f.first, f.second); s != KGGML_STATUS_OK) return s;
@@ -1628,6 +1670,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         context->n_threads = d::resolve_threads(p.n_threads);
         context->vae_decode_only = p.vae_decode_only != 0;
         context->has_taesd = d::is_set(p.taesd_path);
+        context->has_control_net = d::is_set(p.control_net_path);
 
         d::install_hooks();
 
@@ -1652,7 +1695,8 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         sp.keep_clip_on_cpu = p.keep_clip_on_cpu != 0;
         sp.keep_vae_on_cpu = p.keep_vae_on_cpu != 0;
         sp.lora_apply_mode = d::to_sd_lora_apply_mode(p.lora_apply_mode);
-        sp.tae_preview_only = context->has_taesd && p.tae_preview_only != 0; // #410
+        sp.tae_preview_only = context->has_taesd && p.tae_preview_only != 0;      // #410
+        sp.control_net_path = context->has_control_net ? p.control_net_path : ""; // #419
         sp.backend = context->backend_spec.c_str();
         sp.params_backend = nullptr; // weights live on the runtime backend (or the CPU with offload_params_to_cpu)
 
@@ -1697,6 +1741,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 // #450: the model's text encoder needs a tokenizer vocabulary that no add-on registered; the message
                 // names the add-on. The model cannot load on any backend: MODEL_LOAD_FAILED, no fallback.
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED, e.what());
+            } catch (const kggml::diffusion::ControlNetMismatch & e) {
+                // #419: the ControlNet is unreadable or for another model; the same on every backend.
+                return kggml::diffusion::fail_with_sd_log(KGGML_STATUS_MODEL_LOAD_FAILED, e.what());
             } catch (const nlohmann::json::exception & e) {
                 // A malformed JSON header (safetensors, tokenizer data) inside the model loader: the file is bad on
                 // every backend.
@@ -1800,6 +1847,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_batch(p); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::validate_control(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
 
         d::Generation g;
@@ -1847,6 +1895,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
                 gp.mask_image = d::to_sd_image(p.mask_image);
             }
         }
+        if (p.control_image.data != nullptr && p.control_strength > 0.0f) { // #419: at 0 the ControlNet need not run
+            gp.control_image = d::to_sd_image(p.control_image);
+            gp.control_strength = p.control_strength;
+        }
 
         sd_ctx_t * sd = context->sd;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * { return generate_image(sd, &gp); });
@@ -1860,6 +1912,46 @@ KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void) {
 KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_image_index(void) {
     const kggml::diffusion::Generation * g = kggml::diffusion::t_generation;
     return g != nullptr ? g->image_index : -1;
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_canny_edges(const kggml_diffusion_image_view * image,
+                                                             float high_threshold, float low_threshold, float weak,
+                                                             float strong, int32_t inverse, uint8_t * out_pixels,
+                                                             size_t out_size) {
+    return guarded(__func__, [&] {
+        if (image == nullptr || image->data == nullptr || out_pixels == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "image or out_pixels is NULL");
+        }
+        if (image->channels != 3 || image->width == 0 || image->height == 0 || image->width > 16384 ||
+            image->height > 16384) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("Canny needs a non-empty RGB8 image (3 channels) of at most 16384x16384, got " +
+                         std::to_string(image->width) + "x" + std::to_string(image->height) + " with " +
+                         std::to_string(image->channels) + " channels")
+                            .c_str());
+        }
+        const size_t size = static_cast<size_t>(image->width) * image->height * 3u;
+        if (out_size != size) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("out_size must be " + std::to_string(size) +
+                                                        " (width x height x 3), got " + std::to_string(out_size))
+                                                           .c_str());
+        }
+        const auto in_unit_range = [](float v) { return v >= 0.0f && v <= 1.0f; }; // false for NaN
+        if (!in_unit_range(high_threshold) || !in_unit_range(low_threshold)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "high_threshold and low_threshold must be in [0, 1]");
+        }
+        const bool ordered = weak > 0.0f && weak < strong && strong <= 1.0f; // false for NaN
+        if (!ordered) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "weak and strong must satisfy 0 < weak < strong <= 1");
+        }
+        // Upstream works in place, and writes the pixels only once everything is computed.
+        if (out_pixels != image->data) std::memmove(out_pixels, image->data, size);
+        const sd_image_t pixels{image->width, image->height, 3, out_pixels};
+        if (!preprocess_canny(pixels, high_threshold, low_threshold, weak, strong, inverse != 0)) {
+            return fail(KGGML_STATUS_NATIVE_FAILURE, "stable-diffusion.cpp's Canny preprocessing failed");
+        }
+        return KGGML_STATUS_OK;
+    });
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_image_free(kggml_diffusion_image * image) {
@@ -2107,6 +2199,46 @@ kggml_diffusion_test_context_create_image_model(kggml_diffusion_context ** out_c
         *out_context = nullptr;
     }
     return prepared;
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_write_control_net(const char * path, int32_t variant) {
+    return guarded(__func__, [&] {
+        if (path == nullptr || variant < KGGML_DIFFUSION_TEST_CONTROL_NET_SD1 ||
+            variant > KGGML_DIFFUSION_TEST_CONTROL_NET_DIFFUSERS) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "path is NULL or variant is unknown");
+        }
+        kggml_sd_test_write_control_net(path, variant);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_load_control_net(kggml_diffusion_context * context,
+                                                                       const char * path, int32_t model) {
+    return guarded(__func__, [&] {
+        namespace d = kggml::diffusion;
+        if (context == nullptr || context->sd == nullptr || path == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model or path is NULL");
+        }
+        d::install_hooks();
+        try {
+            kggml_sd_test_model_load_control_net(context->sd, path, model);
+        } catch (const d::ControlNetMismatch & e) {
+            return d::fail_with_sd_log(KGGML_STATUS_MODEL_LOAD_FAILED, e.what());
+        }
+        context->has_control_net = true;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_fail_computes(kggml_diffusion_context * context,
+                                                                    int32_t fail_all) {
+    return guarded(__func__, [&] {
+        if (context == nullptr || context->sd == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model");
+        }
+        kggml_sd_test_model_fail_computes(context->sd, fail_all != 0);
+        return KGGML_STATUS_OK;
+    });
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,

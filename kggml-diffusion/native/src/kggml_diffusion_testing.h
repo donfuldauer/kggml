@@ -232,6 +232,36 @@ kggml_diffusion_test_context_create_merge_model(int32_t weight_type, kggml_diffu
 KGGML_DIFFUSION_API kggml_status
 kggml_diffusion_test_context_create_image_model(kggml_diffusion_context ** out_context);
 
+/* Files kggml_diffusion_test_write_control_net() writes. */
+#define KGGML_DIFFUSION_TEST_CONTROL_NET_SD1            0 /* fits an SD 1.x model                                    */
+#define KGGML_DIFFUSION_TEST_CONTROL_NET_SD2            1 /* fits an SD 2.x model: other sizes, linear projections   */
+#define KGGML_DIFFUSION_TEST_CONTROL_NET_MISSING_TENSOR 2 /* the SD 1.x one without its last block                   */
+#define KGGML_DIFFUSION_TEST_CONTROL_NET_DIFFUSERS      3 /* a tensor name of the diffusers layout                   */
+
+/**
+ * Writes a tiny ControlNet (#419) with deterministic weights to the GGUF file `path`: stable-diffusion.cpp's own network
+ * with 32 (SD 2.x: 64) instead of 320 base channels. Only kggml_diffusion_test_load_control_net() can load it.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_write_control_net(const char * path, int32_t variant);
+
+/* Models kggml_diffusion_test_load_control_net() can pretend the context has. */
+#define KGGML_DIFFUSION_TEST_MODEL_SD1      0
+#define KGGML_DIFFUSION_TEST_MODEL_SD2      1
+#define KGGML_DIFFUSION_TEST_MODEL_SD1_TINY 2 /* a distilled UNet, which takes no ControlNet */
+#define KGGML_DIFFUSION_TEST_MODEL_FLUX     3 /* a DiT, which takes no ControlNet            */
+
+/**
+ * Loads the ControlNet at `path` into a context of kggml_diffusion_test_context_create_image_model() with the code
+ * kggml_diffusion_context_create() runs, for a tiny `model`. The fake diffusion model then adds the ControlNet's first
+ * output, scaled by control_strength, to its own.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_load_control_net(kggml_diffusion_context * context,
+                                                                       const char * path, int32_t model);
+
+/** Makes every graph compute of the context's CPU backend fail (`fail_all` != 0) or work again (0). */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_fail_computes(kggml_diffusion_context * context,
+                                                                    int32_t fail_all);
+
 /** Copies that weight, dequantized (KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS floats), to `out`. */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,
                                                                          float * out, size_t n_floats);

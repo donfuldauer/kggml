@@ -178,6 +178,11 @@ Whisper model. Downloaded ones are filled in.
   `DiffusionPreview(DiffusionPreviewMode.PROJECTION)` and shows each step's `DiffusionEvent.Preview` (the picture
   forming, blurry and colour-approximate) below the progress bar until the result replaces it. **Cancel** stops the
   generation at the next step boundary; the engine stays loaded.
+- **Sketch / edges** (#419): with a **ControlNet file** for the model (a local path; the original layout, e.g. a scribble or
+  Canny ControlNet for SD 1.5) a sketch pad appears. The drawn lines become the `DiffusionControl` image of the next
+  generations, or **Use the result's edges** takes the outlines of the current result instead
+  (`DiffusionImages.cannyEdges`), e.g. to paint the same scene in another style. **Control strength** (0–2, default 0.90)
+  says how closely the picture follows, **Clear** removes the control image.
 - **Upscale ×N** (#292, `:kggml-upscaler`): once an upscaler model is installed (the catalog's Real-ESRGAN x4plus
   anime 6B, or a `.pth` in the model folder; **Use for upscaling** in the Model Manager picks one), the result gets an
   **Upscale ×4** button (the factor the model reports). The upscaler is leased from the same evictable resident cache

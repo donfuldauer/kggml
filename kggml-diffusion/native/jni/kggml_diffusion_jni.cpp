@@ -9,7 +9,7 @@
 //    never mangled by JNI's modified UTF-8. Nothing is pinned while stable-diffusion.cpp runs.
 //  * The generated RGB8 image is copied into a new byte[] and its native buffer is released with
 //    kggml_diffusion_image_free() on every path (RAII, including exceptions and failed Java allocations).
-//  * Init / mask images of an image-to-image request (#291) are copied into native buffers with GetByteArrayRegion
+//  * Init / mask images of an image-to-image request (#291) and control images (#419) are copied into native buffers with GetByteArrayRegion
 //    before the call: a critical region (kggml::jni::PinnedArray) must never be held across inference (#218,
 //    scripts/ci/check-jni-critical.sh). That is the one native-side copy; Kotlin passes the caller's arrays as they are.
 //  * Progress is forwarded to a Kotlin DiffusionProgressListener (onProgress(int, int, int, float, int): phase, step,
@@ -49,16 +49,18 @@ constexpr jint kVersionUpstreamCommit = 2;
 constexpr jint kVersionSystemInfo = 3;
 
 // Array layouts; mirrored by KggmlDiffusionJni.*_COUNT in Kotlin.
-constexpr jsize kModelPathCount = 8;     // model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm
-constexpr jsize kContextParamCount = 12; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
+constexpr jsize kModelPathCount = 9;     // model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm, control_net
+constexpr jsize kContextParamCount = 13; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
                                          // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type,
-                                         // lora_apply_mode, tae_preview_only
+                                         // lora_apply_mode, tae_preview_only, keep_control_net_on_cpu
 constexpr jsize kContextInfoCount = 7;   // backend, uses_gpu, n_threads, supports_image_generation,
                                          // default_sample_method, spatial_multiple, vae_encoder
-constexpr jsize kGenerateIntCount = 17; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
+constexpr jsize kGenerateIntCount = 20; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
                                         // init width / height / channels, mask width / height / channels,
-                                        // preview_mode, preview_interval, preview_noisy, batch_count
-constexpr jsize kGenerateFloatCount = 3; // cfg_scale, distilled_guidance, strength
+                                        // preview_mode, preview_interval, preview_noisy, batch_count,
+                                        // control width / height / channels
+constexpr jsize kGenerateFloatCount = 4; // cfg_scale, distilled_guidance, strength, control_strength
+constexpr jsize kCannyFloatCount = 4;    // high_threshold, low_threshold, weak, strong
 constexpr jsize kImageDimsCount = 3;     // width, height, channels
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall. The thread's last error is cleared first: a
@@ -128,7 +130,7 @@ bool has_length(JNIEnv * env, jarray array, jsize n) {
     return array != nullptr && env->GetArrayLength(array) >= n;
 }
 
-/// A native copy of an optional image byte[] (init / mask, #291), taken with GetByteArrayRegion so nothing is pinned
+/// A native copy of an optional image byte[] (init / mask, #291; control, #419), taken with GetByteArrayRegion so nothing is pinned
 /// while stable-diffusion.cpp runs. `view` describes it with the dimensions Kotlin sent; data NULL when absent.
 struct ImageBytes {
     std::vector<uint8_t> bytes;
@@ -385,6 +387,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jobj
         p.clip_g_path = path[5].c_str();
         p.t5xxl_path = path[6].c_str();
         p.llm_path = path[7].c_str();
+        p.control_net_path = path[8].c_str();
         p.backend = v[0];
         p.gpu_device = v[1];
         p.n_threads = v[2];
@@ -397,6 +400,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jobj
         p.weight_type = v[9];
         p.lora_apply_mode = v[10];
         p.tae_preview_only = v[11];
+        p.keep_control_net_on_cpu = v[12];
 
         kggml_diffusion_context * context = nullptr;
         const kggml_status status = kggml_diffusion_context_create(&p, &context);
@@ -476,8 +480,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeVocabRegistered)(JNIEnv *, jclass, jint k
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong handle, jbyteArray prompt_utf8,
                                                  jbyteArray negative_utf8, jintArray ints, jfloatArray floats,
                                                  jlong seed, jbyteArray init_pixels, jbyteArray mask_pixels,
-                                                 jobjectArray lora_paths, jfloatArray lora_weights, jobject listener,
-                                                 jintArray out_dims, jobjectArray out_pixels) {
+                                                 jbyteArray control_pixels, jobjectArray lora_paths,
+                                                 jfloatArray lora_weights, jobject listener, jintArray out_dims,
+                                                 jobjectArray out_pixels) {
     return jni_guard([&]() -> jint {
         if (prompt_utf8 == nullptr || !has_length(env, ints, kGenerateIntCount) ||
             !has_length(env, floats, kGenerateFloatCount) || !image_out_arrays_valid(env, out_dims, out_pixels)) {
@@ -513,11 +518,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
         p.seed = static_cast<int64_t>(seed);
         ImageBytes init;
         ImageBytes mask;
-        if (!init.load(env, init_pixels, v[7], v[8], v[9]) || !mask.load(env, mask_pixels, v[10], v[11], v[12])) {
+        ImageBytes control;
+        if (!init.load(env, init_pixels, v[7], v[8], v[9]) || !mask.load(env, mask_pixels, v[10], v[11], v[12]) ||
+            !control.load(env, control_pixels, v[17], v[18], v[19])) {
             return KGGML_STATUS_INVALID_ARGUMENT; // the dimensions do not describe the arrays
         }
         p.init_image = init.view;
         p.mask_image = mask.view;
+        p.control_image = control.view;
+        p.control_strength = f[3];
         std::vector<Utf8Bytes> lora_path_bytes(static_cast<size_t>(lora_count));
         std::vector<jfloat> lora_weight_values(static_cast<size_t>(lora_count));
         std::vector<kggml_diffusion_lora> loras(static_cast<size_t>(lora_count));
@@ -546,6 +555,30 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
                                           return kggml_diffusion_generate(context, &p, callbacks.progress, nullptr,
                                                                           user_data, out);
                                       });
+    });
+}
+
+/// kggml_diffusion_canny_edges() of a width x height x channels image into `out` (#419). The pixels are copied in and out:
+/// a photo takes too long to keep a critical region over it.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeCannyEdges)(JNIEnv * env, jclass, jbyteArray pixels, jint width, jint height,
+                                                   jint channels, jfloatArray floats, jboolean inverse,
+                                                   jbyteArray out) {
+    return jni_guard([&]() -> jint {
+        ImageBytes image;
+        if (pixels == nullptr || !has_length(env, floats, kCannyFloatCount) ||
+            !image.load(env, pixels, width, height, channels) || out == nullptr ||
+            env->GetArrayLength(out) != static_cast<jsize>(image.bytes.size())) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        jfloat f[kCannyFloatCount];
+        env->GetFloatArrayRegion(floats, 0, kCannyFloatCount, f);
+        const kggml_status status = kggml_diffusion_canny_edges(
+            &image.view, f[0], f[1], f[2], f[3], inverse == JNI_TRUE ? 1 : 0, image.bytes.data(), image.bytes.size());
+        if (status == KGGML_STATUS_OK) {
+            env->SetByteArrayRegion(out, 0, static_cast<jsize>(image.bytes.size()),
+                                    reinterpret_cast<const jbyte *>(image.bytes.data()));
+        }
+        return static_cast<jint>(status);
     });
 }
 
@@ -603,6 +636,38 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestContextCreateImageModel)(JNIEnv * env
 #else
     (void) env;
     (void) out_handle;
+    return KGGML_STATUS_BACKEND_UNAVAILABLE;
+#endif
+}
+
+/// kggml_diffusion_test_write_control_net(): writes a tiny ControlNet file (#419).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestWriteControlNet)(JNIEnv * env, jclass, jbyteArray path_utf8, jint variant) {
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+    return jni_guard([&]() -> jint {
+        const Utf8Bytes path(env, path_utf8);
+        return static_cast<jint>(kggml_diffusion_test_write_control_net(path.c_str(), variant));
+    });
+#else
+    (void) env;
+    (void) path_utf8;
+    (void) variant;
+    return KGGML_STATUS_BACKEND_UNAVAILABLE;
+#endif
+}
+
+/// kggml_diffusion_test_load_control_net(): loads a ControlNet into an image-model context (#419).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestLoadControlNet)(JNIEnv * env, jclass, jlong handle, jbyteArray path_utf8,
+                                                           jint model) {
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+    return jni_guard([&]() -> jint {
+        const Utf8Bytes path(env, path_utf8);
+        return static_cast<jint>(kggml_diffusion_test_load_control_net(from_handle(handle), path.c_str(), model));
+    });
+#else
+    (void) env;
+    (void) handle;
+    (void) path_utf8;
+    (void) model;
     return KGGML_STATUS_BACKEND_UNAVAILABLE;
 #endif
 }

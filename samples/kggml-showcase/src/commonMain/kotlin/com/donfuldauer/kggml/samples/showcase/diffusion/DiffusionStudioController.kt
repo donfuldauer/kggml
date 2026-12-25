@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.diffusion
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.diffusion.DiffusionControl
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
@@ -32,6 +33,7 @@ enum class DiffusionActivity(val label: String) {
     GENERATING("Generating…"),
     UPSCALING("Upscaling…"),
     EXPORTING("Exporting PNG…"),
+    FINDING_EDGES("Finding edges…"),
 }
 
 /** Progress of the running generation. */
@@ -90,6 +92,14 @@ data class DiffusionStudioState(
     val loraPath: String = "",
     /** Strength of [loraPath] (`DiffusionLora.weight`), `-2..2` in steps of 0.05; 0 leaves the model unchanged. */
     val loraWeight: Float = 1f,
+    /** Optional ControlNet file for the model (#419); blank: none, the sketch and the edges are then not used. */
+    val controlNetPath: String = "",
+    /** The lines drawn on the sketch pad: the control image while there are no [edges]. */
+    val sketch: List<List<SketchPoint>> = emptyList(),
+    /** The edges of a result ("Use its edges"): the control image instead of the [sketch]. */
+    val edges: DiffusionImage? = null,
+    /** How strongly the control image steers the picture (`DiffusionControl.strength`), `0..2` in steps of 0.05. */
+    val controlStrength: Float = DiffusionStudioController.DEFAULT_CONTROL_STRENGTH,
     val loadedBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
     /** The configuration the last load asked for, and what the engine runs with (device profile applied). */
@@ -144,6 +154,10 @@ data class DiffusionStudioState(
     val canRefine: Boolean
         get() = canGenerate && result != null && result.image.width == width && result.image.height == height &&
             result.image.channels == DiffusionStudioController.RGB_CHANNELS
+
+    /** "Use its edges" makes a control image from the result, which takes a ControlNet to use. */
+    val canUseEdges: Boolean
+        get() = !isBusy && controlNetPath.isNotBlank() && result?.image?.channels == DiffusionStudioController.RGB_CHANNELS
 
     /** The factor "Upscale" applies: the loaded model's, or before it loads the one its file name says (`x4`, `4x`). */
     val upscaleFactor: Int? get() = upscalerScale ?: upscalerPath?.let { DiffusionStudioController.upscaleFactorFromName(it) }
@@ -248,6 +262,41 @@ class DiffusionStudioController(
 
     /** LoRA strength, rounded to 0.05 and clamped to `-2..2`. */
     fun setLoraWeight(weight: Float) = mutableState.update { it.copy(loraWeight = normalizeLoraWeight(weight)) }
+
+    /** The ControlNet of the next generations (blank: none); the engine is reloaded with it. */
+    fun setControlNetPath(path: String) = mutableState.update { it.copy(controlNetPath = path) }
+
+    /** Control strength, rounded to 0.05 and clamped to `0..2`. */
+    fun setControlStrength(strength: Float) = mutableState.update { it.copy(controlStrength = normalizeControlStrength(strength)) }
+
+    /** Adds a line to the sketch, which replaces the edges as the control image. */
+    fun addSketchStroke(stroke: List<SketchPoint>) = mutableState.update {
+        if (stroke.isEmpty()) it else it.copy(sketch = it.sketch + listOf(stroke), edges = null)
+    }
+
+    /** Removes the control image (sketch or edges): the next generations are free of it. */
+    fun clearControl() = mutableState.update { it.copy(sketch = emptyList(), edges = null) }
+
+    /** Makes the edges of the current result the control image (`DiffusionImages.cannyEdges`), e.g. to restyle it. */
+    fun useResultEdges() {
+        val current = mutableState.value
+        val source = current.result?.image
+        if (!current.canUseEdges || closed || source == null) return
+        mutableState.update { it.copy(activity = DiffusionActivity.FINDING_EDGES, error = null) }
+        scope.launch {
+            try {
+                val edges = withContext(ioDispatcher) { factory.edgesOf(source.shrunkTowards(current.width, current.height)) }
+                mutableState.update { it.copy(edges = edges, sketch = emptyList(), status = "The result's edges steer the next image") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                mutableState.update { it.copy(error = "Finding edges failed: ${t.describe()}") }
+            } finally {
+                mutableState.update { it.copy(activity = DiffusionActivity.IDLE) }
+            }
+        }
+    }
+
     fun setExportPath(path: String) = mutableState.update { it.copy(exportPath = path) }
 
     /** Rolls a new seed into the seed field. */
@@ -322,6 +371,7 @@ class DiffusionStudioController(
                 seed = seed,
                 loras = loraOf(current),
                 preview = livePreviewOf(current),
+                control = controlOf(current),
             )
             Request(params, seed, init, current.refineStrength)
         } catch (e: IllegalArgumentException) {
@@ -343,10 +393,12 @@ class DiffusionStudioController(
             useDeviceProfile = current.useDeviceProfile,
         )
         val path = current.modelPath.trim()
-        val key = "sd:$path|${config.backend}" + if (config.useDeviceProfile) "" else "|no-profile"
+        val controlNet = current.controlNetPath.trim().ifEmpty { null }
+        val key = "sd:${path.length}:$path|${config.backend}" + (if (config.useDeviceProfile) "" else "|no-profile") +
+            controlNet?.let { "|control:$it" }.orEmpty()
         // A different model or configuration: free the old engine's native memory before the new one loads.
         loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
-        val lease = residents.lease(key) { open({ factory.open(path, config) }, ImageGenerator::estimatedBytes) }
+        val lease = residents.lease(key) { open({ factory.open(path, config, controlNet) }, ImageGenerator::estimatedBytes) }
         loadedKey = key
         try {
             val generator = lease.resource
@@ -552,6 +604,15 @@ class DiffusionStudioController(
     private fun loraOf(state: DiffusionStudioState): List<DiffusionLora> =
         state.loraPath.trim().takeIf { it.isNotEmpty() }?.let { listOf(DiffusionLora(it, state.loraWeight)) }.orEmpty()
 
+    /** The control image of the next generation: the edges, else the sketch at the requested size (`null`: none). */
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun controlOf(state: DiffusionStudioState): DiffusionControl? {
+        if (state.controlNetPath.isBlank()) return null
+        val image = state.edges
+            ?: state.sketch.takeIf { it.isNotEmpty() }?.let { rasterizeSketch(it, state.width, state.height) }
+        return image?.let { DiffusionControl(it, state.controlStrength) }
+    }
+
     private fun nextSeed(): Long = random.nextLong(0, MAX_SEED + 1)
 
     companion object {
@@ -609,6 +670,16 @@ class DiffusionStudioController(
         /** Rounds a LoRA strength to 0.05 and clamps it to `-2..2`. */
         fun normalizeLoraWeight(weight: Float): Float =
             (kotlin.math.round(weight * STRENGTH_STEPS) / STRENGTH_STEPS).coerceIn(-MAX_LORA_WEIGHT, MAX_LORA_WEIGHT)
+
+        /** Default strength of the control image (stable-diffusion.cpp's). */
+        const val DEFAULT_CONTROL_STRENGTH: Float = 0.9f
+
+        /** The largest control strength the studio offers. */
+        const val MAX_CONTROL_STRENGTH: Float = 2f
+
+        /** Rounds a control strength to 0.05 and clamps it to `0..2`. */
+        fun normalizeControlStrength(strength: Float): Float =
+            (kotlin.math.round(strength * STRENGTH_STEPS) / STRENGTH_STEPS).coerceIn(0f, MAX_CONTROL_STRENGTH)
 
         /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
         fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)

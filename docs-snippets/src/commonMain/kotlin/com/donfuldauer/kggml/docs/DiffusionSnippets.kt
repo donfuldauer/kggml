@@ -2,12 +2,15 @@ package com.donfuldauer.kggml.docs
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.diffusion.DiffusionControl
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
 import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
+import com.donfuldauer.kggml.diffusion.DiffusionImages
 import com.donfuldauer.kggml.diffusion.DiffusionLora
+import com.donfuldauer.kggml.diffusion.DiffusionModelFiles
 
 // README.md snippets for :kggml-diffusion. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -74,4 +77,25 @@ internal fun diffusionBatch(modelPath: String) {
             engine.generateImages(DiffusionGenerationParams(prompt = prompt, seed = 42, count = 4))
         }
     // snippet:end diffusion-batch
+}
+
+internal fun diffusionControl(modelPath: String) {
+    // snippet:start diffusion-control
+    // ControlNet is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun restyle(photo: DiffusionImage, cannyControlNet: String): DiffusionImage {
+        // A ControlNet made for the model's family (SD 1.x, 2.x or XL), here one trained on Canny edges.
+        val files = DiffusionModelFiles(modelPath = modelPath, controlNetPath = cannyControlNet)
+        return DiffusionEngine(files, BackendConfig.DEFAULT).use { engine ->
+            engine.generateImage(
+                DiffusionGenerationParams(
+                    prompt = "a watercolor painting",
+                    width = photo.width,
+                    height = photo.height,
+                    control = DiffusionControl(DiffusionImages.cannyEdges(photo), strength = 0.9f),
+                ),
+            )
+        }
+    }
+    // snippet:end diffusion-control
 }

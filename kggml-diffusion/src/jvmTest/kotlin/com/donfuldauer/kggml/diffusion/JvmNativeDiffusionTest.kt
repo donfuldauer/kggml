@@ -16,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -182,12 +183,24 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestContextCreateStub(handle))
         try {
             fun generate(ints: IntArray): Int = KggmlDiffusionJni.nativeGenerate(
-                handle[0], "p".encodeToByteArray(), null, ints, floatArrayOf(1f, 1f, 1f), 1L,
-                null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                handle[0], "p".encodeToByteArray(), null, ints, floatArrayOf(1f, 1f, 1f, 1f), 1L,
+                null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
             )
 
             // width, height, steps, ...: 7x7 is rejected by kggml_diffusion_generate().
-            assertEquals(DiffusionStatus.INVALID_ARGUMENT, generate(intArrayOf(7, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1)))
+            assertEquals(
+                DiffusionStatus.INVALID_ARGUMENT,
+                generate(
+                    IntArray(KggmlDiffusionJni.GENERATE_INT_COUNT).also {
+                        it[0] = 7
+                        it[1] =
+                            7
+                        it[2] = 1
+                        it[14] = 1
+                        it[16] = 1
+                    },
+                ),
+            )
             assertTrue("7x7" in KggmlDiffusionJni.nativeLastError().orEmpty(), KggmlDiffusionJni.nativeLastError())
 
             // Too few parameters: rejected before any kggml_diffusion call.
@@ -368,7 +381,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     2,
                 ),
-                FloatArray(3), -1L, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
             ),
         )
         assertEquals(
@@ -378,7 +391,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     KggmlDiffusionJni.GENERATE_INT_COUNT,
                 ),
-                FloatArray(3), -1L, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
             ),
             "NULL context",
         )
@@ -494,7 +507,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             // Path and weight arrays of different lengths are refused by the JNI layer itself.
             withStub { ctx ->
                 val status = KggmlDiffusionJni.nativeGenerate(
-                    ctx, "x".encodeToByteArray(), null, IntArray(13), floatArrayOf(7f, 0f, 0f), -1L, null, null,
+                    ctx, "x".encodeToByteArray(), null, IntArray(KggmlDiffusionJni.GENERATE_INT_COUNT),
+                    floatArrayOf(7f, 0f, 0f, 0f), -1L, null, null, null,
                     arrayOf(present.encodeToByteArray()), FloatArray(2), null, IntArray(3), arrayOfNulls(1),
                 )
                 assertEquals(DiffusionStatus.INVALID_ARGUMENT, status)
@@ -638,26 +652,96 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         }
     }
 
-    /** Contexts run stable-diffusion.cpp's real `generate_image()` on a fake model whose image depends on the seed (#422). */
+    /**
+     * Contexts run stable-diffusion.cpp's real `generate_image()` on a fake model whose image depends on the seed (#422).
+     * A `controlNetPath` is loaded with the real ControlNet loader (#419).
+     */
     private class ImageModelBridge(private val real: NativeDiffusionBridge) : NativeDiffusionBridge by real {
         override fun contextCreate(params: RawContextParams): RawHandleResult {
             val out = LongArray(1)
-            return RawHandleResult(KggmlDiffusionJni.nativeTestContextCreateImageModel(out), out[0])
+            val status = KggmlDiffusionJni.nativeTestContextCreateImageModel(out)
+            val controlNet = params.paths.last()
+            if (status != DiffusionStatus.OK || controlNet == null) return RawHandleResult(status, out[0])
+            val loaded = KggmlDiffusionJni.nativeTestLoadControlNet(out[0], controlNet.encodeToByteArray(), CONTROL_NET_SD1)
+            // Freeing keeps the thread's last error, which names the reason.
+            if (loaded != DiffusionStatus.OK) KggmlDiffusionJni.nativeContextFree(out[0])
+            return RawHandleResult(loaded, if (loaded == DiffusionStatus.OK) out[0] else 0L)
         }
+    }
+
+    private suspend fun imageModelEngine(model: DiffusionModelFiles): DiffusionEngine = DiffusionEngine.open(
+        model,
+        BackendConfig.CPU,
+        DiffusionEngineOptions(),
+        DiffusionBridgeHolder { ImageModelBridge(createPlatformDiffusionBridge()) },
+        { setOf(ComputeBackend.CPU_ONLY) },
+        SerialDispatcherFactory.Default,
+    ).also { opened += it }
+
+    private fun writeControlNet(variant: Int): String {
+        val path = File.createTempFile("kggml-control-", ".gguf", tempDir).apply { deleteOnExit() }.absolutePath
+        assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestWriteControlNet(path.encodeToByteArray(), variant))
+        return path
+    }
+
+    @Test
+    fun aControlNetSteersTheImageAndStrengthZeroEqualsNoControl() = nativeTest {
+        requireHooks()
+        val files = DiffusionModelFiles(modelPath = "/image-model.gguf", controlNetPath = writeControlNet(CONTROL_NET_SD1))
+        imageModelEngine(files).use { engine ->
+            val request = DiffusionGenerationParams(prompt = "a sketch", width = 64, height = 64, sampleSteps = 3, seed = 42)
+            val photo = DiffusionImage(64, 64, 3, ByteArray(64 * 64 * 3) { if (it / 3 % 64 in 16 until 48) 255.toByte() else 0 })
+            val edges = DiffusionImages.cannyEdges(photo)
+            val before = edges.pixels.copyOf()
+            val plain = engine.generateImage(request)
+            assertEquals(plain, engine.generateImage(request.copy(control = DiffusionControl(edges, strength = 0f))))
+            val steered = engine.generateImage(request.copy(control = DiffusionControl(edges)))
+            assertNotEquals(plain, steered)
+            assertEquals(steered, engine.generateImage(request.copy(control = DiffusionControl(edges))))
+            assertNotEquals(steered, engine.generateImage(request.copy(control = DiffusionControl(edges, strength = 0.3f))))
+            assertNotEquals(steered, engine.generateImage(request.copy(control = DiffusionControl(photo))))
+            assertEquals(steered, engine.generateImages(request.copy(control = DiffusionControl(edges), count = 2)).first())
+            assertContentEquals(before, edges.pixels)
+        }
+    }
+
+    @Test
+    fun aControlNetForAnotherModelFailsTheLoadTyped() = nativeTest {
+        requireHooks()
+        for ((variant, reason) in listOf(CONTROL_NET_SD2 to "does not fit this model", CONTROL_NET_DIFFUSERS to "diffusers layout")) {
+            val path = writeControlNet(variant)
+            val e = assertFailsWith<ModelLoadException> {
+                imageModelEngine(DiffusionModelFiles(modelPath = "/image-model.gguf", controlNetPath = path))
+            }
+            assertTrue(reason in e.message!! && path in e.message!!, e.message)
+        }
+    }
+
+    @Test
+    fun badControlAndCannyArgumentsAreTypedByTheNativeLayer() = nativeTest {
+        requireHooks()
+        val real = createPlatformDiffusionBridge()
+        val pixels = RawImageInput(8, 8, 3, ByteArray(192))
+        withStub { ctx ->
+            val raw = params.toRaw()
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.generate(ctx, raw.copy(controlImage = pixels), null).status)
+            assertTrue("control_net_path" in real.lastError(), real.lastError())
+            // Dimensions that do not describe the array never reach the native call.
+            val lying = raw.copy(controlImage = RawImageInput(16, 8, 3, ByteArray(5)))
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.generate(ctx, lying, null).status)
+        }
+        val canny = RawCannyParams(0.08f, 0.08f, 0.8f, 1f, false)
+        assertEquals(DiffusionStatus.OK, real.cannyEdges(pixels, canny, ByteArray(192)))
+        assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.cannyEdges(pixels, canny, ByteArray(191)))
+        assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.cannyEdges(RawImageInput(9, 8, 3, ByteArray(192)), canny, ByteArray(192)))
+        assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.cannyEdges(pixels, canny.copy(weak = 1f), ByteArray(192)))
+        assertIs<InvalidInputException>(real.nativeError(DiffusionStatus.INVALID_ARGUMENT, "kggml_diffusion_canny_edges"))
     }
 
     @Test
     fun imageIOfABatchEqualsASingleGenerationWithSeedPlusI() = nativeTest {
         requireHooks()
-        val engine = DiffusionEngine.open(
-            DiffusionModelFiles(modelPath = "/image-model.gguf"),
-            BackendConfig.CPU,
-            DiffusionEngineOptions(),
-            DiffusionBridgeHolder { ImageModelBridge(createPlatformDiffusionBridge()) },
-            { setOf(ComputeBackend.CPU_ONLY) },
-            SerialDispatcherFactory.Default,
-        ).also { opened += it }
-        engine.use {
+        imageModelEngine(DiffusionModelFiles(modelPath = "/image-model.gguf")).use { engine ->
             val request = DiffusionGenerationParams(prompt = "a batch", width = 64, height = 64, sampleSteps = 3, seed = 42)
             val events = engine.generate(request.copy(count = 3)).toList()
             val ready = events.filterIsInstance<DiffusionEvent.ImageReady>()
@@ -721,5 +805,10 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
     private companion object {
         const val LOAD_CLOSE_ITERATIONS = 5
+
+        // KGGML_DIFFUSION_TEST_CONTROL_NET_* of kggml_diffusion_testing.h.
+        const val CONTROL_NET_SD1 = 0
+        const val CONTROL_NET_SD2 = 1
+        const val CONTROL_NET_DIFFUSERS = 3
     }
 }

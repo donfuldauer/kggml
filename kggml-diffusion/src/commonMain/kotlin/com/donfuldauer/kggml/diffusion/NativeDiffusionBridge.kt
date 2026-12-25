@@ -65,6 +65,12 @@ internal interface NativeDiffusionBridge {
      * latched abort flag ([requestAbort]); no abort callback is used.
      */
     fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult
+
+    /**
+     * `kggml_diffusion_canny_edges()` (#419) of the RGB [image] into [out] (the size of its pixels). Needs no context;
+     * any thread. Returns the status.
+     */
+    fun cannyEdges(image: RawImageInput, params: RawCannyParams, out: ByteArray): Int
 }
 
 /**
@@ -102,7 +108,7 @@ internal object DiffusionNativePhase {
     const val VAE_ENCODE: Int = 2
 }
 
-/** `kggml_diffusion_context_params`. [paths] holds the 8 model paths in C struct order (`null` = unused). */
+/** `kggml_diffusion_context_params`. [paths] holds the 9 model paths in C struct order (`null` = unused). */
 internal data class RawContextParams(
     val paths: List<String?>,
     val backend: Int,
@@ -119,13 +125,15 @@ internal data class RawContextParams(
     val loraApplyMode: Int = 0,
     /** `tae_preview_only` (#410): the TAESD only decodes previews, the final image keeps the VAE. */
     val taePreviewOnly: Boolean = false,
+    /** `keep_control_net_on_cpu` (#419): the ControlNet runs on the CPU of a GPU context. */
+    val keepControlNetOnCpu: Boolean = false,
 ) {
     init {
         require(paths.size == PATH_COUNT) { "expected $PATH_COUNT paths, got ${paths.size}" }
     }
 
     companion object {
-        const val PATH_COUNT: Int = 8
+        const val PATH_COUNT: Int = 9
     }
 }
 
@@ -173,12 +181,25 @@ internal data class RawGenerateParams(
     val previewNoisy: Boolean = false,
     /** `batch_count` (#422): with more than one image they go to [DiffusionProgressListener.onImage]. */
     val count: Int = 1,
+    /** `control_image` (#419), `null` = none; any size, native code stretches it to the request. */
+    val controlImage: RawImageInput? = null,
+    /** `control_strength`, only read with [controlImage]. */
+    val controlStrength: Float = DiffusionControl.DEFAULT_STRENGTH,
 ) {
     companion object {
         /** `KGGML_DIFFUSION_PREVIEW_NONE`. */
         const val PREVIEW_NONE: Int = 0
     }
 }
+
+/** The settings of `kggml_diffusion_canny_edges()` (#419). */
+internal data class RawCannyParams(
+    val highThreshold: Float,
+    val lowThreshold: Float,
+    val weak: Float,
+    val strong: Float,
+    val inverse: Boolean,
+)
 
 /** A `kggml_diffusion_lora` (#411). */
 internal data class RawLora(val path: String, val weight: Float)

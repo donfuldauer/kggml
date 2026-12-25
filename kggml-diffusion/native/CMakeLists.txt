@@ -163,6 +163,7 @@ file(
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake")
 set(_kggml_sd_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/stable-diffusion.cpp")
 kggml_patch_stable_diffusion("${KGGML_DIFFUSION_SOURCE_DIR}/src" "${_kggml_sd_patched_dir}")
+kggml_patch_sd_preprocessing("${KGGML_DIFFUSION_SOURCE_DIR}/src" "${_kggml_sd_patched_dir}")
 set_property(
     DIRECTORY
     APPEND
@@ -174,6 +175,8 @@ set_property(
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora_check.inl"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_compute_buffers.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_control.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_control.inl"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_preview.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/conditioner.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
@@ -182,9 +185,12 @@ set_property(
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/lora.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/pmid.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/control.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/preprocessing.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp"
 )
-# The patched copies of src/stable-diffusion.cpp and (#317) src/model.cpp replace the submodule's.
-foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp)
+# The patched copies of src/stable-diffusion.cpp, (#317) src/model.cpp and (#419) src/util.cpp replace the submodule's.
+foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp util.cpp)
     list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/${_kggml_sd_patched_source}" _kggml_sd_main_index)
     if(_kggml_sd_main_index EQUAL -1)
         message(

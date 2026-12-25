@@ -1016,6 +1016,29 @@ suspend fun variations(prompt: String): List<DiffusionImage> =
     }
 ```
 
+A ControlNet (from 0.7.0 on) makes the picture follow the structure of a control image: edges, a sketch, a depth map or
+a pose, depending on the ControlNet. `DiffusionImages.cannyEdges` makes the control image of a Canny ControlNet:
+
+<!-- snippet: diffusion-control -->
+```kotlin
+// ControlNet is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun restyle(photo: DiffusionImage, cannyControlNet: String): DiffusionImage {
+    // A ControlNet made for the model's family (SD 1.x, 2.x or XL), here one trained on Canny edges.
+    val files = DiffusionModelFiles(modelPath = modelPath, controlNetPath = cannyControlNet)
+    return DiffusionEngine(files, BackendConfig.DEFAULT).use { engine ->
+        engine.generateImage(
+            DiffusionGenerationParams(
+                prompt = "a watercolor painting",
+                width = photo.width,
+                height = photo.height,
+                control = DiffusionControl(DiffusionImages.cannyEdges(photo), strength = 0.9f),
+            ),
+        )
+    }
+}
+```
+
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once

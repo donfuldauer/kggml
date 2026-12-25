@@ -11,12 +11,16 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.PngEncoderTest
+import com.donfuldauer.kggml.samples.showcase.diffusion.fakeEdges
 import com.donfuldauer.kggml.samples.showcase.diffusion.fakeImage
 import com.donfuldauer.kggml.samples.showcase.diffusion.fakeUpscaled
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
@@ -93,6 +97,38 @@ class DiffusionStudioUiTest : UiTestBase() {
             .assertTextEquals("256×256 · seed 42 · 2 steps · CFG 7.0 · refined at strength 0.25")
         val generator = fakes.generatorFactory.opened.single()
         assertEquals(0.25f, generator.refines.single().second)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun aSketchThenTheEdgesOfTheResultSteerTheImage() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        setSlider(DiffusionStudioTags.STEPS, 1f)
+        click(DiffusionStudioTags.size(256))
+        onNodeWithTag(DiffusionStudioTags.SKETCH).assertDoesNotExist()
+        typeInto(DiffusionStudioTags.CONTROL_NET_PATH, "/control.safetensors")
+        onNodeWithTag(DiffusionStudioTags.USE_EDGES).performScrollTo().assertIsNotEnabled()
+        onNodeWithTag(DiffusionStudioTags.SKETCH).performScrollTo().performTouchInput { swipe(centerLeft, center) }
+        waitForText(DiffusionStudioTags.CONTROL_INFO, "Control image: your sketch")
+        setSlider(DiffusionStudioTags.CONTROL_STRENGTH, 0.51f)
+        onNodeWithTag(DiffusionStudioTags.CONTROL_STRENGTH_LABEL).assertTextEquals("Control strength: 0.50")
+        click(DiffusionStudioTags.GENERATE)
+        waitForTag(DiffusionStudioTags.IMAGE)
+        val generator = fakes.generatorFactory.opened.single()
+        val control = generator.requests.single().control!!
+        assertEquals(0.5f, control.strength)
+        assertEquals(256 to 256, control.image.width to control.image.height)
+        assertTrue(control.image.pixels.any { it != 0.toByte() }, "the drawn line is in the control image")
+
+        click(DiffusionStudioTags.USE_EDGES)
+        waitForTag(DiffusionStudioTags.EDGES)
+        click(DiffusionStudioTags.GENERATE)
+        waitUntil { generator.requests.size == 2 }
+        assertEquals(fakeEdges(fakeImage(256, 256, 42)), generator.requests.last().control?.image)
+        waitForText(DiffusionStudioTags.STATUS, "Generated 256x256 image (seed 42)")
+        click(DiffusionStudioTags.CLEAR_CONTROL)
+        waitForText(DiffusionStudioTags.CONTROL_INFO, "Draw a sketch the picture should follow")
     }
 
     @Test

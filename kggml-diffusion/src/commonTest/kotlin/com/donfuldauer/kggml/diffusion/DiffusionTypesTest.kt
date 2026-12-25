@@ -95,7 +95,7 @@ class DiffusionTypesTest {
         assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(modelPath = "/a", diffusionModelPath = "/b") }
         assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(vaePath = "/vae") }
         assertEquals(
-            listOf("/sd.ckpt", null, "/vae", null, null, null, null, null),
+            listOf("/sd.ckpt", null, "/vae", null, null, null, null, null, null),
             DiffusionModelFiles(modelPath = "/sd.ckpt", vaePath = "/vae", taesdPath = "").toRaw(),
         )
         assertEquals(RawContextParams.PATH_COUNT, DiffusionModelFiles(diffusionModelPath = "/f").toRaw().size)
