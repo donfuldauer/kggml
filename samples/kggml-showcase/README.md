@@ -210,7 +210,7 @@ Whisper model. Downloaded ones are filled in.
   the CPU (see the root README, "Whisper and llama on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
   the engine to `CPU_ONLY` while the app is in the background, also when the app went there while the model was still
-  loading. With **Background stress test** on, that fallback is
+  loading; the voice conversation does the same. With **Background stress test** on, the studio's fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono

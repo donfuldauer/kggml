@@ -135,6 +135,7 @@ class SpeechControllerTest {
         assertEquals(1_000, transcriber.transcribedFiles.single().durationMs)
         assertTrue(transcriber.awaitedClose, "the speech-to-text model is released before the chat answers")
         assertEquals(1 to 1, transcriber.fallbackInstalls to transcriber.fallbackCloses, "no GPU work in the background")
+        assertEquals(listOf(true), transcriber.fallbackAtInference, "#551: installed before the question is transcribed")
         assertEquals(listOf("What is Kggml?", "Echo: What is Kggml?"), h.chat.state.value.messages.map { it.content })
         assertEquals("Echo: What is Kggml?", h.voice.spoken.single().first)
         assertEquals("half a message", h.chat.state.value.draft)
