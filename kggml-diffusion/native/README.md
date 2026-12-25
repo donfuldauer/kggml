@@ -150,7 +150,7 @@ through Kotlin/Native cinterop. See [`../README.md`](../README.md) for the Kotli
 | `use_mmap` (`useMmap`) | `enable_mmap` | |
 | `flash_attn` (`useFlashAttention`) | `flash_attn` + `diffusion_flash_attn` | |
 | `offload_params_to_cpu` | `offload_params_to_cpu` (GPU backends only) | Closest equivalent of `gpuLayers = 0`; stable-diffusion.cpp has no per-layer offload. |
-| `keep_clip_on_cpu`, `keep_vae_on_cpu` | same | |
+| `keep_clip_on_cpu`, `keep_vae_on_cpu`, `keep_control_net_on_cpu` | `,te=cpu`, `,vae=cpu`, `,controlnet=cpu` appended to `backend` (GPU backends only) | Not upstream's flags of the same names: `SDBackendManager::init()` ignores those once `backend` is set, which Kggml always does (#549). |
 
 Weights stay resident between generations (`free_params_immediately = false`).
 
@@ -169,7 +169,7 @@ v-prediction. An exception thrown from `new_sd_ctx()` after every model file was
 | Exception from `new_sd_ctx()` | Status | Message |
 | --- | --- | --- |
 | A JSON parse error (`nlohmann::json::exception`: a malformed safetensors / tokenizer header) | `MODEL_LOAD_FAILED` on every backend | `stable-diffusion.cpp could not parse the model: ...` |
-| A refused weight buffer (#276) | `BACKEND_UNAVAILABLE` on a GPU, `OUT_OF_MEMORY` on the CPU | `stable-diffusion.cpp could not allocate the model weights: ...` |
+| A refused weight buffer (#276) | `BACKEND_UNAVAILABLE` for a GPU buffer, `OUT_OF_MEMORY` for a CPU one (also that of a module kept on the CPU of a GPU context) | `stable-diffusion.cpp could not allocate the model weights: ...` |
 | Anything else on a GPU context, e.g. ggml-vulkan's `vk::SystemError` | `BACKEND_UNAVAILABLE` | `<Backend> backend failed while loading the model: <error>` |
 | Anything else on the CPU | `MODEL_LOAD_FAILED` | `stable-diffusion.cpp failed while loading the model: ...` |
 

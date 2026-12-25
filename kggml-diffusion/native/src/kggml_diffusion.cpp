@@ -668,6 +668,23 @@ struct ResolvedBackend {
     ggml_backend_dev_t device = nullptr; // the GPU device (NULL for the CPU)
 };
 
+/// The backend spec of a GPU context on `device_name`: every module on that device except those the caller keeps on the
+/// CPU. Upstream reads its own keep_*_on_cpu flags only without a backend spec, which Kggml always passes (#549).
+/// Module names as sd_parse_backend_assignment() spells them; "vae" covers the TAESD too.
+std::string gpu_backend_spec(const kggml_diffusion_context_params & p, const char * device_name) {
+    std::string spec = device_name;
+    if (p.keep_clip_on_cpu != 0) {
+        spec += ",te=cpu";
+    }
+    if (p.keep_vae_on_cpu != 0) {
+        spec += ",vae=cpu";
+    }
+    if (is_set(p.control_net_path) && p.keep_control_net_on_cpu != 0) {
+        spec += ",controlnet=cpu";
+    }
+    return spec;
+}
+
 /// The single place that maps kggml_backend_kind to stable-diffusion.cpp's backend spec. CPU pins every module to
 /// the ggml "CPU" device (no GPU backend is ever created). Requires the runtime to be initialized.
 kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedBackend & out) {
@@ -695,11 +712,7 @@ kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedB
         ggml_backend_dev_t dev = ggml_backend_dev_get(i);
         if (!device_matches(dev, p.backend)) continue;
         if (seen++ == p.gpu_device) {
-            out.spec = ggml_backend_dev_name(dev);
-            if (is_set(p.control_net_path) && p.keep_control_net_on_cpu != 0) {
-                // Upstream ignores its own keep_control_net_on_cpu once a backend spec is given.
-                out.spec += ",controlnet=cpu";
-            }
+            out.spec = gpu_backend_spec(p, ggml_backend_dev_name(dev));
             out.uses_gpu = true;
             out.device = dev;
             return KGGML_STATUS_OK;
@@ -1692,12 +1705,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         sp.flash_attn = p.flash_attn != 0;
         sp.diffusion_flash_attn = p.flash_attn != 0;
         sp.offload_params_to_cpu = resolved.uses_gpu && p.offload_params_to_cpu != 0;
-        sp.keep_clip_on_cpu = p.keep_clip_on_cpu != 0;
-        sp.keep_vae_on_cpu = p.keep_vae_on_cpu != 0;
         sp.lora_apply_mode = d::to_sd_lora_apply_mode(p.lora_apply_mode);
         sp.tae_preview_only = context->has_taesd && p.tae_preview_only != 0;      // #410
         sp.control_net_path = context->has_control_net ? p.control_net_path : ""; // #419
-        sp.backend = context->backend_spec.c_str();
+        sp.backend = context->backend_spec.c_str(); // includes the modules kept on the CPU (#549)
         sp.params_backend = nullptr; // weights live on the runtime backend (or the CPU with offload_params_to_cpu)
 
         {
@@ -2051,6 +2062,34 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggm
         if (resolved.spec.size() + 1 > capacity) return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "buffer too small");
         std::memcpy(buffer, resolved.spec.c_str(), resolved.spec.size() + 1);
         if (out_uses_gpu != nullptr) *out_uses_gpu = resolved.uses_gpu ? 1 : 0;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_gpu_backend_spec(const kggml_diffusion_context_params * params,
+                                                                       const char * device_name, char * buffer,
+                                                                       size_t capacity) {
+    return guarded(__func__, [&] {
+        if (params == nullptr || device_name == nullptr || buffer == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "params / device_name / buffer is NULL");
+        }
+        const std::string spec = kggml::diffusion::gpu_backend_spec(*params, device_name);
+        if (spec.size() + 1 > capacity) return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "buffer too small");
+        std::memcpy(buffer, spec.c_str(), spec.size() + 1);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_module_device(const char * spec, int32_t module, char * buffer,
+                                                                    size_t capacity) {
+    return guarded(__func__, [&] {
+        if (spec == nullptr || buffer == nullptr || module < KGGML_DIFFUSION_TEST_MODULE_DIFFUSION ||
+            module > KGGML_DIFFUSION_TEST_MODULE_CONTROL_NET) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "spec / buffer is NULL or module is unknown");
+        }
+        const std::string device = kggml_sd_test_module_device(spec, module);
+        if (device.size() + 1 > capacity) return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "buffer too small");
+        std::memcpy(buffer, device.c_str(), device.size() + 1);
         return KGGML_STATUS_OK;
     });
 }

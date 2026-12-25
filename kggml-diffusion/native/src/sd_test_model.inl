@@ -297,6 +297,21 @@ void kggml_sd_test_model_run(sd_ctx_t * sd_ctx, int32_t phase) {
                                 0.0f, &cache)); // only its compute buffer matters
 }
 
+std::string kggml_sd_test_module_device(const char * spec, int32_t module) {
+    SDBackendModule sd_module = SDBackendModule::DIFFUSION;
+    if (module == KGGML_DIFFUSION_TEST_MODULE_TEXT_ENCODER) sd_module = SDBackendModule::TE;
+    if (module == KGGML_DIFFUSION_TEST_MODULE_VAE) sd_module = SDBackendModule::VAE;
+    if (module == KGGML_DIFFUSION_TEST_MODULE_CONTROL_NET) sd_module = SDBackendModule::CONTROL_NET;
+    SDBackendManager manager;
+    std::string error;
+    if (!manager.init(spec, nullptr, false, false, false, false, &error)) {
+        throw std::runtime_error("stable-diffusion.cpp rejects the backend spec: " + error);
+    }
+    ggml_backend_t backend = manager.runtime_backend(sd_module);
+    if (backend == nullptr) throw std::runtime_error("stable-diffusion.cpp could not create the backend");
+    return ggml_backend_dev_name(ggml_backend_get_device(backend));
+}
+
 int32_t kggml_sd_test_model_held_compute_buffers(const sd_ctx_t * sd_ctx) {
     namespace tm = kggml::diffusion::test_model;
     const auto & vae = static_cast<const tm::ZeroTaesd &>(*sd_ctx->sd->first_stage_model);

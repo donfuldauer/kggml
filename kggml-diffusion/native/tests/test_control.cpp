@@ -282,24 +282,6 @@ TEST(DiffusionControl, AMissingControlNetFileFailsTheLoadNamingIt) {
     EXPECT_TRUE(last_error_has("ControlNet file '/nonexistent/control.safetensors'")) << kggml_diffusion_last_error();
 }
 
-TEST(DiffusionControl, KeepingTheControlNetOnTheCpuOnlyChangesGpuBackends) {
-    for (const int32_t backend : {KGGML_BACKEND_CPU, KGGML_BACKEND_METAL, KGGML_BACKEND_VULKAN, KGGML_BACKEND_OPENCL}) {
-        SCOPED_TRACE(backend);
-        const std::string model = "unused"; // outlives params, which keep its pointer
-        auto params = cpu_params(model);
-        params.backend = backend;
-        char plain[128] = {};
-        char kept[128] = {};
-        if (kggml_diffusion_test_resolve_backend(&params, plain, sizeof(plain), nullptr) != KGGML_STATUS_OK) continue;
-        params.keep_control_net_on_cpu = 1;
-        ASSERT_EQ(kggml_diffusion_test_resolve_backend(&params, kept, sizeof(kept), nullptr), KGGML_STATUS_OK);
-        EXPECT_STREQ(kept, plain) << "no ControlNet";
-        params.control_net_path = "control.safetensors";
-        ASSERT_EQ(kggml_diffusion_test_resolve_backend(&params, kept, sizeof(kept), nullptr), KGGML_STATUS_OK);
-        EXPECT_EQ(std::string(kept), std::string(plain) + (backend == KGGML_BACKEND_CPU ? "" : ",controlnet=cpu"));
-    }
-}
-
 TEST(DiffusionCanny, GoldenSquare) {
     const Rgb in = square(24);
     Rgb out(24, 24, 77);
