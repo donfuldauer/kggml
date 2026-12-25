@@ -5,7 +5,7 @@ Android, iOS and JVM Desktop. stable-diffusion.cpp is linked dynamically against
 see [`native/README.md`](native/README.md) for the native layer, its C ABI and the build scripts.
 
 The engine embeds only the CLIP vocabulary of SD 1.x / 2.x / XL. The DiT model families need an optional tokenizer
-add-on (from 0.5.0 on; #450), installed once before the engine loads such a model:
+add-on (from 0.6.0 on; #450), installed once before the engine loads such a model:
 
 | Models | Add-on | Install |
 | --- | --- | --- |

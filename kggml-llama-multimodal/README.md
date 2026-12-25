@@ -12,7 +12,7 @@ without it is 4.97 / 5.38 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size))
 dependencies {
     implementation(platform("com.donfuldauer:kggml-bom:<version>"))
     implementation("com.donfuldauer:kggml-llama")
-    implementation("com.donfuldauer:kggml-llama-multimodal") // from 0.5.0 on
+    implementation("com.donfuldauer:kggml-llama-multimodal") // from 0.6.0 on
 }
 ```
 
