@@ -12,6 +12,7 @@
 
 #include "ggml-backend.h"
 #include "llama-grammar.h"
+#include "llama-model.h"
 #include "llama.h"
 
 #include <algorithm>
@@ -148,6 +149,26 @@ kggml_status check_model(const kggml_llama_model * model) noexcept {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
     }
     return KGGML_STATUS_OK;
+}
+
+int32_t position_limit(const kggml_llama_model * model) noexcept {
+    const ggml_tensor * table = model->model->pos_embd;
+    return table != nullptr ? static_cast<int32_t>(table->ne[1]) : 0;
+}
+
+int32_t usable_positions(const kggml_llama_context * context) {
+    const auto n_ctx = static_cast<int32_t>(llama_n_ctx(context->ctx));
+    const int32_t limit = position_limit(context->owner);
+    return limit > 0 ? std::min(n_ctx, limit) : n_ctx;
+}
+
+kggml_status check_positions(const kggml_llama_model * model, int64_t first, int64_t count, const std::string & what) {
+    const int32_t limit = position_limit(model);
+    if (limit == 0 || first + count <= limit) return KGGML_STATUS_OK;
+    return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                (what + " would reach position " + std::to_string(first + count - 1) +
+                 ", but the model has embeddings for " + std::to_string(limit) + " positions only (n_pos_max)")
+                    .c_str());
 }
 
 namespace {
@@ -481,6 +502,21 @@ kggml_status check_pooled_micro_batch(const kggml_llama_context * context, int32
                 ("a pooled embedding needs all " + std::to_string(n_tokens) + " tokens in one micro-batch (n_ubatch " +
                  std::to_string(n_ubatch) + ")")
                     .c_str());
+}
+
+/// The position check of kggml_llama_decode_batch() (#559): every sequence's tokens at the positions from ends[sequence].
+kggml_status check_batch_positions(const kggml_llama_context * context, const int32_t * seq_ids, int32_t n_tokens,
+                                   const std::vector<llama_pos> & ends) {
+    std::vector<int32_t> counts(ends.size());
+    for (int32_t i = 0; i < n_tokens; ++i) ++counts[static_cast<size_t>(seq_ids[i])];
+    for (size_t s = 0; s < counts.size(); ++s) {
+        if (counts[s] == 0) continue;
+        if (const auto status = check_positions(context->owner, ends[s], counts[s], "sequence " + std::to_string(s));
+            status != KGGML_STATUS_OK) {
+            return status;
+        }
+    }
+    return KGGML_STATUS_OK;
 }
 
 /// Runs llama_process() (decode) on `batch` and maps its result to a status (#cancel / context full / invalid).
@@ -1041,6 +1077,10 @@ kggml_status check_embed_batch(const kggml_llama_context * context, const kggml_
         if (seq_lengths[s] <= 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("sequence " + std::to_string(s) + " has no tokens").c_str());
         }
+        if (const auto status = check_positions(context->owner, 0, seq_lengths[s], "sequence " + std::to_string(s));
+            status != KGGML_STATUS_OK) {
+            return status;
+        }
         total += seq_lengths[s];
     }
     if (total != n_tokens) {
@@ -1196,8 +1236,8 @@ std::string warm_up(kggml_llama_context * context) {
     llama_token token = llama_vocab_bos(vocab);
     if (token < 0 || token >= llama_vocab_n_tokens(vocab)) token = 0;
     const std::vector<llama_token> tokens(kWarmupMaxTokens, token);
-    const auto limit = static_cast<int32_t>(
-        std::min({llama_n_ubatch(context->ctx), llama_n_ctx(context->ctx), static_cast<uint32_t>(kWarmupMaxTokens)}));
+    const int32_t limit =
+        std::min({static_cast<int32_t>(llama_n_ubatch(context->ctx)), usable_positions(context), kWarmupMaxTokens});
     llama_memory_t memory = llama_get_memory(context->ctx);
     std::string why;
     int32_t done = 0;
@@ -1371,6 +1411,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model 
         info.n_params = llama_model_n_params(model->model);
         info.bos = llama_vocab_bos(model->vocab);
         info.eos = llama_vocab_eos(model->vocab);
+        info.n_pos_max = kggml::llama::position_limit(model);
         *out_info = info;
         return KGGML_STATUS_OK;
     });
@@ -1656,6 +1697,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                             .c_str());
         }
         if (const auto s = kggml::llama::check_pooled_micro_batch(context, n_tokens); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama::check_positions(context->owner, pos0, n_tokens); s != KGGML_STATUS_OK) {
+            return s;
+        }
 
         llama_memory_t memory = llama_get_memory(context->ctx);
         const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);
@@ -1731,6 +1775,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode_batch(kggml_llama_context * cont
         for (uint32_t s = 0; s < context->n_seq_max; ++s) {
             ends[s] = llama_memory_seq_pos_max(memory, static_cast<llama_seq_id>(s)) + 1;
         }
+        if (const auto s = kggml::llama::check_batch_positions(context, seq_ids, n_tokens, ends);
+            s != KGGML_STATUS_OK) {
+            return s;
+        }
         // As in kggml_llama_decode(): a failure after some micro-batches were stored must not leave them in the cache.
         const auto roll_back = [&]() noexcept {
             for (int32_t i = 0; i < n_tokens; ++i) {
@@ -1786,6 +1834,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, co
         for (int32_t i = 0; i < n_tokens; ++i) {
             if (const auto s = kggml::llama::check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
         }
+        if (const auto s = kggml::llama::check_positions(context->owner, 0, n_tokens); s != KGGML_STATUS_OK) return s;
         const auto n_rows = static_cast<int64_t>(n_tokens) - first_scored + 1;
         const int64_t n_query_ids = n_rows * n_queries;
         for (int64_t i = 0; i < n_query_ids; ++i) {

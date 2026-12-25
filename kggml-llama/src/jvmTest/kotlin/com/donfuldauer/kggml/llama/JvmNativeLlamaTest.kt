@@ -101,6 +101,13 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinGpt2FixtureIsByteIdenticalToTheNativeTestModel() {
+        val sha = MessageDigest.getInstance("SHA-256").digest(TinyGpt2Model.bytes()).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUF written by tiny_gpt2_model_path() in kggml-llama/native/tests/tiny_model.cpp (#559).
+        assertEquals("781a698c1525ae1de6740f212072c896fd56b43e790bc7cded18c2edd84cb4dc", sha)
+    }
+
+    @Test
     fun kotlinRerankerFixturesAreByteIdenticalToTheNativeTestModels() {
         fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         // SHA-256 of the GGUFs written by write_tiny_reranker_model() in kggml-llama/native/tests/tiny_model.cpp (#416).

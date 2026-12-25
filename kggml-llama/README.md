@@ -320,7 +320,9 @@ as a sequence of its own. The vectors equal those of `embed(text)` up to floatin
   hundred tokens the default holds only one or two: raise `embeddingContextLength` (e.g. 2048 or 4096), which costs
   KV-cache and compute memory, to batch more. Texts of similar length pack best.
 - **Limits.** A text longer than `embeddingContextLength`, or without tokens, fails the whole call with
-  `InvalidInputException` naming its index, before anything is evaluated.
+  `InvalidInputException` naming its index, before anything is evaluated. So does a text beyond the training context of
+  a model with absolute position embeddings (`LlamaModelInfo.trainContextLength`; 512 tokens for many BERT embedders),
+  which a larger `embeddingContextLength` does not raise: split long documents.
 - **Cancellation.** Cancelling the caller, `abortActiveGeneration()` and `close()` stop the running batch; finished
   vectors of the call are discarded. The engine serves other calls only after the whole list, so split a very large one.
 - **Memory.** The sequences share one KV cache. The state of recurrent and hybrid models (Mamba, RWKV, LFM2) is

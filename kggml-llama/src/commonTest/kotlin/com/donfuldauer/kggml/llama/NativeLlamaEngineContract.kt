@@ -13,7 +13,6 @@ import com.donfuldauer.kggml.llama.grammar.Json
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.sqrt
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -323,21 +322,8 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
-    fun embeddingsAreNormalizedDeterministicAndInputDependent() = nativeTest {
-        cpuEngine(SMALL.copy(embeddingPooling = LlamaPooling.MEAN)).use { engine ->
-            engine.greedy("ab", 4)
-            val session = engine.sessionTokenCount
-            val a = engine.embed("ab z")
-            assertEquals(TinyLlamaModel.EMBD, a.size)
-            assertTrue(abs(sqrt(a.sumOf { (it * it).toDouble() }) - 1.0) < 1e-4)
-            assertContentEquals(a, engine.embed("ab z"))
-            assertFalse(a.contentEquals(engine.embed("z ab ab")))
-            val raw = engine.embed("ab z", normalize = false)
-            assertFalse(abs(sqrt(raw.sumOf { (it * it).toDouble() }) - 1.0) < 1e-4)
-            assertEquals(session, engine.sessionTokenCount, "embeddings never touch the generation session")
-        }
-        cpuEngine().use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
-    }
+    fun embeddingsAreNormalizedDeterministicAndInputDependent() =
+        nativeTest { NativeEmbeddingChecks.normalizedDeterministicAndInputDependent { cpuEngine(it) } }
 
     @Test
     fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
@@ -345,6 +331,10 @@ abstract class NativeLlamaEngineContract {
     /** #416: scores of the tiny rerankers (bodies in NativeRerankChecks.kt). */
     @Test
     fun reranking() = nativeTest { NativeRerankChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
+
+    /** #559: BERT and GPT-2 have embeddings for a fixed number of positions (bodies in NativePositionChecks.kt). */
+    @Test
+    fun absolutePositions() = nativeTest { NativePositionChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
 
     /** #421: several sequences in one context (bodies in NativeBatchChecks.kt). */
     @Test

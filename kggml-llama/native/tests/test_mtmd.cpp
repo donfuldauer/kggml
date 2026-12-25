@@ -310,6 +310,39 @@ TEST(LlamaMtmd, RgbImageIsEvaluatedInMemoryDeterministically) {
     EXPECT_NE(a, c) << "the image content reaches the logits";
 }
 
+TEST(LlamaMtmd, ChunksBeyondThePositionEmbeddingsAreRejected) {
+    // The tiny GPT-2 has embeddings for 64 positions, its context twice as many cells: ggml aborted the process (#559).
+    kggml_llama_model * raw_model = nullptr;
+    ASSERT_EQ(kggml_llama_model_load(tiny_gpt2_model_path().c_str(), nullptr, &raw_model), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    const ModelPtr model(raw_model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    const auto ctx = make_context(model.get(), small_context_params());
+    const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
+    const auto image = rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize);
+    kggml_llama_mtmd_chunks * raw = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &image, 1, 1, 1, &raw), KGGML_STATUS_OK)
+        << kggml_llama_mtmd_last_error();
+    const ChunksPtr chunks(raw);
+    int32_t n_pos = 0;
+    ASSERT_EQ(kggml_llama_mtmd_chunks_info(chunks.get(), nullptr, &n_pos, nullptr), KGGML_STATUS_OK);
+
+    const int32_t start = kTinyGpt2CtxTrain - n_pos; // the last start the chunks fit from
+    const auto prompt = letter_prompt(start + 1);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), start + 1, 0, 0, 0), KGGML_STATUS_OK);
+    int32_t n_past = -1;
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), start + 1, 0, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("64"), std::string::npos)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(n_past, start + 1);
+    ASSERT_EQ(kggml_llama_memory_seq_rm(ctx.get(), 0, start, -1), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), start, 0, 1, &n_past), KGGML_STATUS_OK)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(n_past, kTinyGpt2CtxTrain);
+}
+
 TEST(LlamaMtmd, EncodedImageDecodesInMemoryLikeTheRawPixels) {
     auto model = load_tiny_model();
     ASSERT_TRUE(model);

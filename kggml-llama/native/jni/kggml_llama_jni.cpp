@@ -41,8 +41,8 @@ constexpr jint kVersionSystemInfo = 3;
 
 // Array layouts; mirrored by KggmlLlamaJni.*_COUNT in Kotlin.
 constexpr jsize kModelParamCount = 5;    // backend, gpu_layers, gpu_device, use_mmap, use_mlock
-constexpr jsize kModelInfoInts = 10;     // n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend,
-                                         // uses_gpu, bos, eos
+constexpr jsize kModelInfoInts = 11;     // n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend,
+                                         // uses_gpu, bos, eos, n_pos_max
 constexpr jsize kModelInfoLongs = 2;     // size_bytes, n_params
 constexpr jsize kContextParamCount = 12; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
                                          // flash_attn, embeddings, pooling, type_k, type_v, n_outputs_max
@@ -326,9 +326,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong ha
         kggml_llama_model_info info{};
         const kggml_status s = kggml_llama_model_get_info(from_handle<const kggml_llama_model>(handle), &info);
         if (s != KGGML_STATUS_OK) return s;
-        const jint ints[kModelInfoInts] = {info.n_vocab,     info.n_ctx_train, info.n_embd,  info.n_layer,
-                                           info.has_encoder, info.has_decoder, info.backend, info.uses_gpu,
-                                           info.bos,         info.eos};
+        const jint ints[kModelInfoInts] = {info.n_vocab,     info.n_ctx_train, info.n_embd,   info.n_layer,
+                                           info.has_encoder, info.has_decoder, info.backend,  info.uses_gpu,
+                                           info.bos,         info.eos,         info.n_pos_max};
         env->SetIntArrayRegion(out_ints, 0, kModelInfoInts, ints);
         const jlong longs[kModelInfoLongs] = {static_cast<jlong>(info.size_bytes), static_cast<jlong>(info.n_params)};
         env->SetLongArrayRegion(out_longs, 0, kModelInfoLongs, longs);

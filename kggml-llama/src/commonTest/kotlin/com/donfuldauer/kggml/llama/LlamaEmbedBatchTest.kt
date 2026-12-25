@@ -92,6 +92,26 @@ class LlamaEmbedBatchTest {
     }
 
     @Test
+    fun aTextBeyondTheModelsPositionsIsRejectedAlthoughTheContextWouldHoldIt() = runTest {
+        val bridge = FakeLlamaBridge(maxPositions = 5)
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            assertEquals(5f, engine.embed("abcd", normalize = false)[0], "BOS + 4 tokens")
+            val single = assertFailsWith<InvalidInputException> { engine.embed("abcde") }
+            assertTrue("6 tokens" in single.message.orEmpty() && "5 positions" in single.message.orEmpty(), single.message)
+            val listed = assertFailsWith<InvalidInputException> { engine.embed(listOf("a", "abcde")) }
+            assertTrue("texts[1]" in listed.message.orEmpty() && "5 positions" in listed.message.orEmpty(), listed.message)
+            assertTrue(bridge.embedBatches.items.isEmpty())
+            assertEquals(3, engine.embed(listOf("ab", "cde", "f")).size)
+            assertEquals(listOf(2, 1), bridge.embedBatches.items.map { it.size }, "batches still hold 8 tokens")
+        }
+        // The smaller limit is the one named.
+        openTestEngine(FakeLlamaBridge(maxPositions = 20), contextConfig = config).use { engine ->
+            val error = assertFailsWith<InvalidInputException> { engine.embed("x".repeat(30)) }
+            assertTrue("embeddingContextLength (8)" in error.message.orEmpty(), error.message)
+        }
+    }
+
+    @Test
     fun aFailedBatchFailsTheCallAndTheEngineStaysUsable() = runTest {
         val bridge = FakeLlamaBridge()
         openTestEngine(bridge, contextConfig = config).use { engine ->

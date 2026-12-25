@@ -1,13 +1,36 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InvalidInputException
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-/** The #417 checks of [NativeLlamaEngineContract] (`LlamaEngine.embed(texts)`), kept apart so the class stays small. */
+/** The embedding checks of [NativeLlamaEngineContract] (one text; several, #417), kept apart so the class stays small. */
 internal object NativeEmbeddingChecks {
     private val CONTEXT = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingContextLength = 32)
     private val TEXTS = listOf("ab z", "z", "ab ab ab z", "b a", "z ab ab", "q", "the quick brown fox", "ab z")
+
+    /** One text: a unit vector unless asked otherwise, the same for the same text, and no change to the session. */
+    suspend fun normalizedDeterministicAndInputDependent(engine: suspend (LlamaContextConfig) -> LlamaEngine) {
+        engine(CONTEXT.copy(embeddingPooling = LlamaPooling.MEAN)).use { e ->
+            e.generateText("ab", GenerationOptions.GREEDY.copy(maxTokens = 4))
+            val session = e.sessionTokenCount
+            val a = e.embed("ab z")
+            assertEquals(TinyLlamaModel.EMBD, a.size)
+            assertTrue(abs(norm(a) - 1.0) < 1e-4)
+            assertContentEquals(a, e.embed("ab z"))
+            assertFalse(a.contentEquals(e.embed("z ab ab")))
+            assertFalse(abs(norm(e.embed("ab z", normalize = false)) - 1.0) < 1e-4)
+            assertEquals(session, e.sessionTokenCount, "embeddings never touch the generation session")
+        }
+        engine(CONTEXT).use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
+    }
+
+    private fun norm(vector: FloatArray): Double = sqrt(vector.sumOf { (it * it).toDouble() })
 
     /**
      * Batches of several texts give what single [LlamaEngine.embed] calls give, for every pooling, normalized or not,

@@ -650,6 +650,17 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                          "; the context holds " + std::to_string(n_ctx))
                             .c_str());
         }
+        // Beyond a table of absolute position embeddings (GPT-2 and the like) ggml aborts the process (#559).
+        kggml_llama_model_info info{};
+        if (const auto s = kggml_llama_model_get_info(mtmd->owner, &info); s != KGGML_STATUS_OK) {
+            return fail(s, kggml_llama_last_error());
+        }
+        if (info.n_pos_max > 0 && static_cast<int64_t>(n_past) + n_pos > info.n_pos_max) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("prompt needs " + std::to_string(n_pos) + " positions from " + std::to_string(n_past) +
+                         "; the model has embeddings for " + std::to_string(info.n_pos_max) + " only")
+                            .c_str());
+        }
         if (const auto s = kggml::llama_mtmd::check_micro_batch(mtmd->ctx, lctx, chunks->chunks.get());
             s != KGGML_STATUS_OK) {
             return s;

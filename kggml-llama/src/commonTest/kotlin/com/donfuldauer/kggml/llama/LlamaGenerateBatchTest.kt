@@ -171,6 +171,25 @@ class LlamaGenerateBatchTest {
     }
 
     @Test
+    fun aSequenceStopsAtTheModelsPositionsWhileTheOthersGoOn() = batchTest {
+        val bridge = FakeLlamaBridge(maxPositions = 12).answers("x".repeat(30), "y".repeat(5), "z".repeat(30))
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            assertEquals(12, engine.contextLength)
+            val results = engine.generateTextBatch(listOf("abcdefgh", "a", "ab"))
+            assertEquals(
+                listOf(StopReason.CONTEXT_FULL, StopReason.END_OF_GENERATION, StopReason.CONTEXT_FULL),
+                results.map {
+                    it.stopReason
+                },
+            )
+            // 12 positions: BOS, the prompt and the decoded tokens; the last token is emitted but not decoded.
+            assertEquals(listOf(4, 5, 10), results.map { it.tokens.size })
+            val error = assertFailsWith<InvalidInputException> { engine.generateTextBatch(listOf("a", "b".repeat(11))) }
+            assertTrue("prompts[1]" in error.message.orEmpty(), error.message)
+        }
+    }
+
+    @Test
     fun aSamplingFailureEndsOnlyItsSequence() = batchTest {
         val bridge = FakeLlamaBridge().answers("abc")
         bridge.sequences.sampleStatus = { sampler, i -> if (sampler == 1 && i == 1) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }

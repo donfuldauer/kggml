@@ -12,7 +12,8 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *
  * @property contextLength context window in tokens (prompt + generated text kept in the KV cache).
  *   [MODEL_CONTEXT_LENGTH] (`0`) uses the model's training length, which can be very large (and memory hungry)
- *   for modern models.
+ *   for modern models. A model with absolute position embeddings (GPT-2, StarCoder) never uses more than its training
+ *   length for one sequence ([LlamaEngine.contextLength]).
  * @property batchSize maximum tokens per `llama_decode()` call during prompt processing; longer prompts are split.
  * @property microBatchSize physical micro-batch size, `0` (default) = [batchSize]. Some vision models (Gemma 3, most
  *   Gemma 4 sizes) decode an image with non-causal attention, which needs its tokens in one micro-batch: with a value
@@ -21,7 +22,9 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  * @property embeddingPooling how [LlamaEngine.embed] pools token embeddings into one vector.
  * @property embeddingContextLength context window of the embedding context created lazily by
  *   [LlamaEngine.embed]. Inputs must fit in one batch of this size, which the texts of one batch of
- *   `embed(texts)` share: a larger value batches more of them, for more memory. The context of [LlamaEngine.rerank]
+ *   `embed(texts)` share: a larger value batches more of them, for more memory. It does not raise the limit of a model
+ *   with absolute position embeddings (BERT, often 512 tokens): a text beyond its
+ *   [LlamaModelInfo.trainContextLength] is rejected. The context of [LlamaEngine.rerank]
  *   has the same size: a query and one document must fit in it together.
  * @property maxOutputs most output rows (logits) one `llama_decode()` call of the generation context may compute
  *   (llama.cpp's `n_outputs_max`), or `null` (default) for [batchSize]. llama.cpp reserves `n_vocab x maxOutputs x 4`

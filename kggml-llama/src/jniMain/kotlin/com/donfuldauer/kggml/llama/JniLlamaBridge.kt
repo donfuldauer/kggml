@@ -83,6 +83,7 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
             usesGpu = ints[7] != 0,
             bos = ints[8],
             eos = ints[9],
+            maxPositions = ints[10],
             sizeBytes = longs[0],
             parameterCount = longs[1],
         )
