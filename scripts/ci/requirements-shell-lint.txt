@@ -3,5 +3,5 @@
 # shfmt-py's own version is not shfmt's (since 4.0.0), so the line below records which shfmt the pin bundles; when a
 # bump changes it, lint-shell.sh fails until the line is updated (`shfmt --version` of the new pin, then --fix).
 # shfmt-py 4.3.0 bundles shfmt 3.15.0
-shellcheck-py==0.11.0.1
+shellcheck-py==0.12.0.1
 shfmt-py==4.3.0
