@@ -8,6 +8,7 @@
 #include "mtmd.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -61,7 +62,7 @@ AxisWeights bicubic_axis(uint32_t in, uint32_t out) {
 
 /// Decoder state: the caller's frames and, when the model wants another frame size, the scaler to it.
 struct Frames {
-    const kggml_llama_media * media = nullptr;
+    kggml_llama_media media{};
     const kggml_llama_video * video = nullptr;
     int32_t next = 0;
     AxisWeights horizontal; // empty when the frames already have the wanted size
@@ -69,8 +70,8 @@ struct Frames {
     std::vector<float> rows; // [in height][out width][3]
 
     void scale(const uint8_t * in, unsigned char * out, uint32_t out_width, uint32_t out_height) {
-        const size_t in_width = media->width;
-        const size_t in_height = media->height;
+        const size_t in_width = media.width;
+        const size_t in_height = media.height;
         const size_t row = static_cast<size_t>(out_width) * kChannels;
         for (size_t y = 0; y < in_height; ++y) {
             const uint8_t * src = in + y * in_width * kChannels;
@@ -78,11 +79,11 @@ struct Frames {
             for (size_t x = 0; x < out_width; ++x) {
                 const float * w = horizontal.weights.data() + x * horizontal.taps;
                 const uint8_t * px = src + static_cast<size_t>(horizontal.first[x]) * kChannels;
-                float sum[kChannels] = {};
+                std::array<float, kChannels> sum{};
                 for (size_t t = 0; t < horizontal.taps; ++t) {
                     for (size_t c = 0; c < kChannels; ++c) sum[c] += w[t] * static_cast<float>(px[t * kChannels + c]);
                 }
-                std::copy_n(sum, kChannels, dst + x * kChannels);
+                std::copy_n(sum.data(), kChannels, dst + x * kChannels);
             }
         }
         for (size_t y = 0; y < out_height; ++y) {
@@ -102,10 +103,10 @@ struct Frames {
 void * open_frames(void * user_data, const char * /*path*/, const unsigned char * /*buf*/, size_t /*len*/,
                    mtmd_helper_video_stream_info * info) {
     auto frames = std::make_unique<Frames>();
-    frames->media = static_cast<const kggml_llama_media *>(user_data);
-    frames->video = static_cast<const kggml_llama_video *>(frames->media->data);
-    info->width = frames->media->width;
-    info->height = frames->media->height;
+    frames->media = *static_cast<const kggml_llama_media *>(user_data);
+    frames->video = static_cast<const kggml_llama_video *>(frames->media.data);
+    info->width = frames->media.width;
+    info->height = frames->media.height;
     info->fps = frames->video->fps;
     info->n_frames = frames->video->n_frames;
     info->duration = static_cast<float>(frames->video->n_frames) / frames->video->fps;
@@ -115,10 +116,10 @@ void * open_frames(void * user_data, const char * /*path*/, const unsigned char 
 bool start_frames(void * state, uint32_t width, uint32_t height, float /*fps*/, bool * /*fps_picked*/) {
     auto & f = *static_cast<Frames *>(state);
     if (width == 0 || height == 0) return false;
-    if (width != f.media->width || height != f.media->height) {
-        f.horizontal = bicubic_axis(f.media->width, width);
-        f.vertical = bicubic_axis(f.media->height, height);
-        f.rows.resize(static_cast<size_t>(f.media->height) * width * kChannels);
+    if (width != f.media.width || height != f.media.height) {
+        f.horizontal = bicubic_axis(f.media.width, width);
+        f.vertical = bicubic_axis(f.media.height, height);
+        f.rows.resize(static_cast<size_t>(f.media.height) * width * kChannels);
     }
     return true;
 }
@@ -163,7 +164,7 @@ kggml_status make_video_bitmap(const mtmd_context * ctx, const kggml_llama_media
     if (m.size != sizeof(kggml_llama_video)) return reject("size is not sizeof(kggml_llama_video)");
     const auto & video = *static_cast<const kggml_llama_video *>(m.data);
     if (video.n_frames < 1 || video.frames == nullptr) return reject("the video has no frames");
-    if (!(video.fps >= KGGML_LLAMA_MIN_VIDEO_FPS && video.fps <= KGGML_LLAMA_MAX_VIDEO_FPS)) { // also NaN
+    if (std::isnan(video.fps) || video.fps < KGGML_LLAMA_MIN_VIDEO_FPS || video.fps > KGGML_LLAMA_MAX_VIDEO_FPS) {
         return reject("fps " + std::to_string(video.fps) + " is outside " + std::to_string(KGGML_LLAMA_MIN_VIDEO_FPS) +
                       ".." + std::to_string(KGGML_LLAMA_MAX_VIDEO_FPS));
     }
@@ -185,12 +186,13 @@ kggml_status make_video_bitmap(const mtmd_context * ctx, const kggml_llama_media
         if (video.frames[i] == nullptr) return reject("frame " + std::to_string(i) + " is NULL");
     }
 
+    kggml_llama_media item = m; // copied again by open_frames(), which runs inside mtmd_helper_video_init()
     mtmd_helper_video_decoder decoder{};
     decoder.open = open_frames;
     decoder.start = start_frames;
     decoder.read_frame = read_frame;
     decoder.close = close_frames;
-    decoder.user_data = const_cast<kggml_llama_media *>(&m); // only read
+    decoder.user_data = &item;
     mtmd_helper_video_init_params params = mtmd_helper_video_init_params_default();
     params.fps_target = 0.0f; // a model without a sampling rate of its own gets every frame
     params.no_soundtrack = true;

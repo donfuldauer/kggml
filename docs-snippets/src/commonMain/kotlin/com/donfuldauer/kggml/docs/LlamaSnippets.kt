@@ -116,6 +116,7 @@ internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: S
     println(summarize(pcm))
 }
 
+@OptIn(ExperimentalKggmlApi::class) // LlamaImage.Rgb in the signature
 internal suspend fun llamaVideo(modelPath: String, projectorPath: String, decoded: List<LlamaImage.Rgb>) {
     // snippet:start llama-video
     // Video input is experimental API (README, "Versioning and API stability").
