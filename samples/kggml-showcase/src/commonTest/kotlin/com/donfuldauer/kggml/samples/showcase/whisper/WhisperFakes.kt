@@ -87,6 +87,9 @@ class FakeTranscriber(
     override var supportsSileroVad: Boolean = true
     override var detectsLanguage: Boolean = true
 
+    /** Thrown by [reinitialize], which then keeps the previous configuration. */
+    var reinitializeFailure: Throwable? = null
+
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     val detectedFiles = mutableListOf<PcmAudio>()
@@ -113,6 +116,13 @@ class FakeTranscriber(
     var fallbackCloses = 0
         private set
 
+    /** Whether a background fallback was installed at each [stream], [transcribe] and [detectLanguage] call, in order. */
+    val fallbackAtInference = mutableListOf<Boolean>()
+
+    private fun recordInference() {
+        fallbackAtInference += fallbackInstalls > fallbackCloses
+    }
+
     override val activeBackend: ComputeBackend
         get() = ComputeBackend.resolve(config.backend, available)
 
@@ -132,6 +142,7 @@ class FakeTranscriber(
         fitAudio: Boolean,
         sileroVad: Boolean,
     ): Flow<TranscriptionEvent> = flow {
+        recordInference()
         streamWordTimestamps += wordTimestamps
         streamFitAudio += fitAudio
         streamOptions += studioStreamingOptions(wordTimestamps, fitAudio, sileroVad)
@@ -169,6 +180,7 @@ class FakeTranscriber(
         sileroVad: Boolean,
         onEvent: suspend (TranscriptionEvent) -> Unit,
     ): FileTranscript {
+        recordInference()
         transcribedFiles += audio
         transcribeDecodings += decoding
         transcribeWordTimestamps += wordTimestamps
@@ -191,6 +203,7 @@ class FakeTranscriber(
     }
 
     override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
+        recordInference()
         detectedFiles += audio
         delay(transcribeDelayMs)
         detectionFailure?.let { throw it }
@@ -199,6 +212,7 @@ class FakeTranscriber(
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {
         reinitialized += config
+        reinitializeFailure?.let { throw it }
         this.config = config
         profileConfig = null // reinitialize takes the configuration as given
         return activeBackend

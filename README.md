@@ -1287,7 +1287,7 @@ check(!backgroundEngine.usesGpu)
 val engine = WhisperEngine(modelPath, BackendConfig(backend = ComputeBackend.NPU_COREML))
 val fallback = WhisperBackgroundFallback(engine, appScope)
 // Call these from your lifecycle callbacks. On iOS, `engine.observeAppLifecycle(appScope)` wires them to the
-// UIApplication notifications for you.
+// UIApplication notifications for you; call it on the main thread, before the first transcription.
 fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
 fallback.onEnterForeground() // restores the previous BackendConfig
 ```
