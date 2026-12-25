@@ -6,8 +6,9 @@
 # The patched copies charge the execution budget of src/jinja_budget.hpp (installed by src/chat_template.cpp around
 # every template init and render; without it every charge is free):
 #   runtime.cpp  statement::execute charges one step per executed AST node and the value every node makes (not
-#                lookups: identifiers and attribute / index expressions; array / object literals also the strings
-#                they hold); concatenation charges what it appends (`s ~ t`: t's bytes, `l + m`: m's entries and
+#                lookups: identifiers and attribute / index expressions, or a function that returns an array it was
+#                given, like append(), which would make a list built entry by entry quadratic; array / object literals
+#                also the strings they hold); concatenation charges what it appends (`s ~ t`: t's bytes, `l + m`: m's entries and
 #                strings); blocks and loops charge the strings they emit; `str * n` charges n steps and its bytes
 #                before building them.
 #   value.cpp    range() charges its length (steps and items) before building the list and builds exactly that many
@@ -97,6 +98,8 @@ function(kggml_patch_jinja src_dir out_dir)
         if (dynamic_cast<const identifier *>(this) != nullptr || dynamic_cast<const member_expression *>(this) != nullptr ||
             dynamic_cast<const binary_expression *>(this) != nullptr) {
             // lookups return values that already exist; binary expressions charge what they build themselves
+        } else if (is_val<value_array>(kggml_result) && kggml_result.use_count() > 1) {
+            // an array something else holds already exists too: append() returns the array it added to
         } else if (dynamic_cast<const array_literal *>(this) != nullptr || dynamic_cast<const tuple_literal *>(this) != nullptr ||
                    dynamic_cast<const object_literal *>(this) != nullptr) {
             ${_b}::charge_container(kggml_result);
@@ -252,6 +255,121 @@ function(kggml_patch_jinja src_dir out_dir)
     )
     _kggml_jinja_local_includes(_value)
     _kggml_jinja_write_if_changed("${out_dir}/value.cpp" "${_header}${_value}")
+endfunction()
+
+# common/chat-tts-norm.cpp (#414): the pattern, replacement and dictionary functions of a speech model's "tts" template.
+# The engine charges what a function returns only once it has been built, so these copies charge before they allocate:
+#   replacements  every replaced piece, and the parsed replacement itself;
+#   scans         the decoded text, every match with its groups, and the text of every segment;
+#   dictionaries  the values a dictionary entry's JSON becomes;
+#   matching      never limited (a rule may look at every character), but it samples the deadline: a pattern that
+#                 looks ahead at every character takes quadratic time;
+#   patterns      at most 64 nested groups (parser and matcher recurse) and 64 KiB of rules in one scan.
+function(kggml_patch_tts_norm common_dir out_dir)
+    file(MAKE_DIRECTORY "${out_dir}")
+    set(_header
+        "// kggml #414: patched copy (kggml-llama/native/cmake/kggml-jinja-patch.cmake)
+#include \"jinja_budget.hpp\"
+"
+    )
+    set(_b "kggml::llama::jinja_budget")
+    set(_f "../chat-tts-norm.cpp")
+    file(READ "${common_dir}/chat-tts-norm.cpp" _norm)
+    # patterns
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "    tts_norm_pattern_node parse_group() {"
+        "    int kggml_depth = 0;
+    tts_norm_pattern_node parse_group() {
+        if (kggml_depth >= 64) {
+            fail(\"groups are nested too deeply\");
+        }
+        kggml_depth++;
+        tts_norm_pattern_node kggml_node = kggml_parse_group();
+        kggml_depth--;
+        return kggml_node;
+    }
+
+    tts_norm_pattern_node kggml_parse_group() {"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "static std::vector<std::pair<std::string, std::string>> tts_norm_rules_from_value(const value & v) {
+    std::vector<std::pair<std::string, std::string>> rules;"
+        "struct kggml_tts_norm_rules : std::vector<std::pair<std::string, std::string>> {
+    size_t total = 0;
+    void emplace_back(const std::string & name, const std::string & pattern) {
+        total += name.size() + pattern.size() + 64;
+        if (total > 64 * 1024) {
+            throw std::runtime_error(\"tts_norm_scan: too many or too long rules\");
+        }
+        push_back({name, pattern});
+    }
+};
+
+static std::vector<std::pair<std::string, std::string>> tts_norm_rules_from_value(const value & v) {
+    kggml_tts_norm_rules rules;"
+    )
+    # matching
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "        for (const auto & seq : alts) {
+            auto saved = caps;"
+        "        for (const auto & seq : alts) {
+            ${_b}::charge_work(64 + 16 * caps.size());
+            auto saved = caps;"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "    bool match_once(const tts_norm_pattern_node & node, size_t i, size_t & end) {"
+        "    bool match_once(const tts_norm_pattern_node & node, size_t i, size_t & end) {
+        ${_b}::charge_work(64);"
+    )
+    # scans
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "    tts_norm_decode_utf8(text, cpts, offs);"
+        "    ${_b}::charge_bytes(${_b}::mul_sat(text.size(), sizeof(uint32_t) + sizeof(size_t)));
+    tts_norm_decode_utf8(text, cpts, offs);"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "                if (pending < i) {"
+        "                ${_b}::charge_items(groups.size() + 2);
+                if (pending < i) {"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "        return mk_val<value_string>(string(text.substr(start, end - start), is_input));"
+        "        ${_b}::charge_bytes(end - start + sizeof(value_string_t));
+        return mk_val<value_string>(string(text.substr(start, end - start), is_input));"
+    )
+    # replacements
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "    std::vector<tts_norm_repl_piece> pieces;"
+        "    ${_b}::charge_bytes(${_b}::mul_sat(repl.size(), sizeof(tts_norm_repl_piece)));
+    std::vector<tts_norm_repl_piece> pieces;"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "        for (const auto & piece : pieces) {"
+        "        ${_b}::charge_work(${_b}::mul_sat(pieces.size(), 16));
+        for (const auto & piece : pieces) {"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "                out += piece.literal;"
+        "                ${_b}::charge_bytes(piece.literal.size());
+                out += piece.literal;"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "            } else if (piece.group == 0) {"
+        "            } else if (piece.group == 0) {
+                ${_b}::charge_bytes(seg.end - seg.start);"
+    )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "                    out.append(text, g.first, g.second - g.first);"
+        "                    ${_b}::charge_bytes(g.second - g.first);
+                    out.append(text, g.first, g.second - g.first);"
+    )
+    # dictionaries: two characters of JSON become a value of some tens of bytes
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "        return value_from_json(common_json::parse(doc), false);"
+        "        ${_b}::charge_bytes(${_b}::mul_sat(doc.size(), 32));
+        return value_from_json(common_json::parse(doc), false);"
+    )
+    _kggml_jinja_write_if_changed("${out_dir}/chat-tts-norm.cpp" "${_header}${_norm}")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)

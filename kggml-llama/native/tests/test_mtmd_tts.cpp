@@ -278,6 +278,44 @@ TEST(MtmdTts, ATemplateCannotRunForever) {
     for (const auto & path : {endless, broken, invalid}) static_cast<void>(std::remove(path.c_str()));
 }
 
+TEST(MtmdTts, TextNormalisationIsMeteredBeforeItAllocates) {
+    struct Case {
+        const char * what;
+        std::string source;
+        const char * error;
+    };
+    // `s` is 1 MiB and `t` 1 KiB: within the budget by themselves, gigabytes once every character is replaced.
+    const std::string big = "{% set s = 'a' * 1048576 %}{% set t = 'a' * 1024 %}";
+    const std::string deep = std::string(1000, '(') + "a" + std::string(1000, ')');
+    const std::vector<Case> cases = {
+        {"literal", big + "{{ tts_norm_sub(t, '.', s) }}", "execution budget"},
+        {"whole match", big + "{{ tts_norm_sub(s, '.+', '%0' * 1024) }}", "execution budget"},
+        {"group", big + "{{ tts_norm_sub(s, '(.+)', '%1' * 1024) }}", "execution budget"},
+        {"replacement pieces", big + "{{ tts_norm_sub('a', 'b', '%0' * 4194304) }}", "execution budget"},
+        {"decoded text", big + "{{ tts_norm_scan(s * 16, 'b') | length }}", "execution budget"},
+        {"groups",
+         big + "{{ tts_norm_scan(s, '" + std::string(60, '(') + ".+" + std::string(60, ')') +
+             "') | length }}{{ tts_norm_scan(s, '" + std::string(60, '(') + ".+" + std::string(60, ')') +
+             "') | length }}",
+         "execution budget"},
+        {"nesting", "{{ tts_norm_sub('a', '" + deep + "', 'b') }}", "nested too deeply"},
+        {"rules",
+         "{% set ns = namespace(r=[]) %}{% for i in range(20) %}{% set ns.r = ns.r + [['r', 'a' * 4000]] %}"
+         "{% endfor %}{{ tts_norm_scan('a', ns.r) | length }}",
+         "too many or too long rules"},
+    };
+    for (const Case & c : cases) {
+        SCOPED_TRACE(c.what);
+        const std::string path = write_tiny_kokoro_with_template(c.source.c_str());
+        {
+            const TtsPtr tts = load(path, tiny_kokoro().mmproj);
+            ASSERT_TRUE(tts);
+            EXPECT_ERROR(begin(tts.get(), "hi", options()), KGGML_STATUS_INVALID_ARGUMENT, c.error);
+        }
+        static_cast<void>(std::remove(path.c_str()));
+    }
+}
+
 TEST(MtmdTts, CancelsAndSpeaksAgain) {
     for (const TinySpeechModel & pair : {tiny_kokoro(), tiny_pocket()}) {
         const TtsPtr tts = load(pair);

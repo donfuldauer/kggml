@@ -6,7 +6,7 @@
 // string would hold the engine's serialized thread for hours or exhaust memory, and nothing could interrupt it.
 //
 // A Budget installed on the calling thread (kggml_llama_chat_template_init / _apply) meters the engine; patched
-// copies of common/jinja/runtime.cpp and value.cpp (cmake/kggml-jinja-patch.cmake) call the charge_*() functions:
+// copies of common/jinja/runtime.cpp and value.cpp and of common/chat-tts-norm.cpp (cmake/kggml-jinja-patch.cmake) call the charge_*() functions:
 //   - steps: every AST node the runtime executes (loops, macro calls, expressions), plus the iterations of builtins
 //     whose work is set by an argument (range(), string repetition);
 //   - bytes: the string bytes every expression produces (plus the bookkeeping of their parts), checked before the builtins whose output an argument
@@ -15,7 +15,7 @@
 //   - time: a wall-clock deadline (10 s, plus 20 us per message pair for long conversations, at most 120 s), checked
 //     every few hundred steps and every MiB copied, as a backstop for builtins that only read.
 // What is charged is what a template can keep: every new value once, when it is made. Lookups (identifiers,
-// attributes, indexes) return values that already exist and cost nothing; a concatenation (`s ~ t`, `l + m`) charges
+// attributes, indexes) and the array append() returns are values that already exist and cost nothing; a concatenation (`s ~ t`, `l + m`) charges
 // what it appends, not its whole result, so a template that builds its prompt in a variable (`ns.out = ns.out ~ x`,
 // as many real ones do) is charged linearly; strings kept in containers are charged when an array / object literal
 // holds them or append() adds them, and output when a block or loop emits it. Charges are cumulative over one call.
@@ -94,6 +94,9 @@ void charge_string(const jinja::string & s);
 /// that accumulate copy quadratically; it only samples the deadline about every MiB copied, so a run of large copies
 /// cannot overshoot the time limit by more than one copy.
 void charge_copy(const jinja::string & s);
+/// `units` (about a byte copied each) of work whose result is charged elsewhere, such as pattern matching. Never limited,
+/// like charge_copy(): it only samples the deadline.
+void charge_work(std::uint64_t units);
 /// Copy work of copying n array entries (see charge_copy()).
 void charge_copy_items(std::uint64_t n);
 /// `s * n`: n steps and n copies of the string.

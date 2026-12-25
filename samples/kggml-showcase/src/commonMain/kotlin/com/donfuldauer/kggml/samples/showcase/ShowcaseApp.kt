@@ -323,9 +323,9 @@ private fun SpeakingChatScreen(chat: LlmChatController, speech: SpeechController
         resident,
         modelChoices = models.choicesFor(ModelSlot.LLM),
         projectorChoices = models.choicesFor(ModelSlot.VISION_PROJECTOR),
-        messageActions = { index, text -> SpeakButton(index, text, speech) },
+        messageActions = { index, text -> SpeakButton(index, text, speech, chatState.isRecordingAudio) },
         chatFooter = {
-            SpeechPanel(speech, chatState.isBusy, models.choicesFor(ModelSlot.TEXT_TO_SPEECH), models.choicesFor(ModelSlot.WHISPER))
+            SpeechPanel(speech, !chatState.isIdle, models.choicesFor(ModelSlot.TEXT_TO_SPEECH), models.choicesFor(ModelSlot.WHISPER))
         },
     )
 }

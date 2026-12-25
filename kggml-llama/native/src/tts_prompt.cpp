@@ -2,7 +2,8 @@
 // common_chat_get_tts_prompt() (common/chat.cpp) does, on the Jinja engine this library already contains. A template
 // such as Kokoro's turns English text into phonemes with the pattern and dictionary functions of
 // common/chat-tts-norm.cpp. Like a chat template it comes with a downloaded GGUF, so it runs under the execution budget
-// of jinja_budget.hpp (#335); the pattern matcher itself never backtracks (docs/tts-norm-patterns.md upstream).
+// of jinja_budget.hpp (#335), which the patched copy of chat-tts-norm.cpp charges before it builds anything
+// (cmake/kggml-jinja-patch.cmake).
 #include "guard.hpp"
 #include "internal.hpp"
 #include "jinja_budget.hpp"

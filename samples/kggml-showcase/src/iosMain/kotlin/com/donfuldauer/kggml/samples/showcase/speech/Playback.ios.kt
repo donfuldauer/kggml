@@ -2,7 +2,6 @@ package com.donfuldauer.kggml.samples.showcase.speech
 
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
-import kotlin.time.TimeSource
 import kotlin.time.toDuration
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -37,7 +36,6 @@ actual fun platformAudioPlayback(): AudioPlayback = AudioPlayback { audio, sampl
     try {
         start(engine)
         player.play()
-        val mark = TimeSource.Monotonic.markNow()
         var frames = 0L
         var lastPlayed: CompletableDeferred<Unit>? = null
         audio.collect { chunk ->
@@ -50,9 +48,12 @@ actual fun platformAudioPlayback(): AudioPlayback = AudioPlayback { audio, sampl
                 lastPlayed = played
             }
         }
-        // Never longer than all of the audio plus a margin: a route change can swallow the callback.
+        // Never longer than all of the audio plus a margin: a route change can stop the engine and swallow the callback.
         val audioLength = (frames.toDouble() / sampleRate).toDuration(DurationUnit.SECONDS)
-        val _ = withTimeoutOrNull(audioLength + mark.elapsedNow() + Session.MARGIN_SECONDS.seconds) { lastPlayed?.await() }
+        lastPlayed?.let { played ->
+            val heard = withTimeoutOrNull(audioLength + Session.MARGIN_SECONDS.seconds) { played.await() }
+            checkNotNull(heard) { "The audio output stopped before the end of the speech" }
+        }
     } finally {
         player.stop()
         engine.stop()

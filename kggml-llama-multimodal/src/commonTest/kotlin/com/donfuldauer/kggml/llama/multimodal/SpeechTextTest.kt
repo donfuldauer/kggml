@@ -45,6 +45,13 @@ class SpeechTextTest {
     }
 
     @Test
+    fun splitsAVeryLongSentenceInLinearTime() {
+        val parts = split("word ".repeat(400_000))
+        assertTrue(parts.all { it.length <= 300 && !it.first().isWhitespace() && !it.last().isWhitespace() })
+        assertEquals(400_000, parts.sumOf { part -> part.count { it == 'w' } })
+    }
+
+    @Test
     fun countsUtf8BytesAndKeepsSurrogatePairs() {
         // U+1D41A (a mathematical letter) is a surrogate pair of 4 UTF-8 bytes; "\u00E9" is 2 and "\u4F60" 3.
         val letter = "\uD835\uDC1A"

@@ -124,6 +124,9 @@ public class SpeechSynthesizer internal constructor(
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
 
+    /** Whether [abortActiveSpeech] signalled the running speech: the native latch is not read after the last chunk. */
+    private val abortRequested = AtomicBoolean(false)
+
     /** [speak] collections between entering and leaving the engine thread (see [close]). */
     private val activeSpeeches = AtomicInt(0)
 
@@ -226,7 +229,10 @@ public class SpeechSynthesizer internal constructor(
      * @return `true` if a running speech was signalled.
      */
     @IgnorableReturnValue
-    public fun abortActiveSpeech(): Boolean = abortGate.fire { runtime.bridges.get().requestAbort(it) }
+    public fun abortActiveSpeech(): Boolean = abortGate.fire {
+        abortRequested.store(true)
+        runtime.bridges.get().requestAbort(it)
+    }
 
     /**
      * Closes the synthesizer: aborts a running [speak], rejects queued and future ones with [IllegalStateException],
@@ -238,7 +244,11 @@ public class SpeechSynthesizer internal constructor(
         if (activeSpeeches.load() == 0) shutDownExecutor()
     }
 
-    /** [close]s the synthesizer and suspends until its native memory is freed. See [InferenceEngine.closeAndAwait]. */
+    /**
+     * [close]s the synthesizer and suspends until its native memory is freed. See [InferenceEngine.closeAndAwait]. A
+     * [speak] flow that waits for a slow collector ends once that collector goes on or is cancelled, so never call this
+     * from the collector itself.
+     */
     override suspend fun closeAndAwait() {
         close()
         executor.awaitReleased()
@@ -336,6 +346,7 @@ public class SpeechSynthesizer internal constructor(
         val job = currentCoroutineContext().job
         val tts = handle
         bridge.clearAbort(tts)
+        abortRequested.store(false)
         val arming = abortGate.arm(tts)
         // close() sets its flag before it fires the gate: one that fired before the gate was armed is seen here.
         if (isClosed) bridge.requestAbort(tts)
@@ -350,6 +361,11 @@ public class SpeechSynthesizer internal constructor(
             registration.dispose()
             abortGate.disarm()
         }
+        // An abort while the last chunk waited for its collector finds no native call left to stop. disarm() waited for
+        // every abort that returned true, so none is missed here.
+        if (abortRequested.load()) {
+            throw InferenceCancelledException(if (isClosed) CLOSED_WHILE_SPEAKING else "The speech was aborted")
+        }
     }
 
     /** Throws the right exception for a non-OK [status]. Must run right after the native call. */
@@ -358,7 +374,7 @@ public class SpeechSynthesizer internal constructor(
         val error = bridge.nativeError(status, operation, activeBackend)
         if (status == NativeErrorCode.CANCELLED.code) {
             currentCoroutineContext().ensureActive() // caller cancelled -> CancellationException
-            if (isClosed) throw InferenceCancelledException("SpeechSynthesizer was closed while speaking", error)
+            if (isClosed) throw InferenceCancelledException(CLOSED_WHILE_SPEAKING, error)
         }
         throw error
     }
@@ -369,6 +385,7 @@ public class SpeechSynthesizer internal constructor(
 
         const val AUTO_REASON: String = "AUTO uses the CPU for speech synthesis (no measured GPU profile, #414)"
 
+        private const val CLOSED_WHILE_SPEAKING = "SpeechSynthesizer was closed while speaking"
         private val segmenter = SpeechText(MAX_SEGMENT_BYTES)
         private val nextInstanceId = AtomicInt(0)
 

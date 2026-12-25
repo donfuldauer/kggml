@@ -222,12 +222,13 @@ set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "$
 # which must be common/unicode.h, while libllama's src/ (first on kggml_llama's include path) has a different
 # unicode.h. Compiled with upstream's defaults (no Kggml warning flags), hidden like the rest of kggml_llama; the
 # objects go into kggml_llama.
-# runtime.cpp and value.cpp are compiled from copies patched at configure time so the engine charges the execution
+# runtime.cpp, value.cpp and chat-tts-norm.cpp are compiled from copies patched at configure time so the engine charges the execution
 # budget of src/jinja_budget.hpp (issue #335: loops and value sizes of untrusted templates are bounded).
 set(_kggml_common_dir "${KGGML_LLAMA_SOURCE_DIR}/common")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake")
 set(_kggml_jinja_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-jinja-patched")
 kggml_patch_jinja("${_kggml_common_dir}/jinja" "${_kggml_jinja_patched_dir}")
+kggml_patch_tts_norm("${_kggml_common_dir}" "${_kggml_jinja_patched_dir}")
 set_property(
     DIRECTORY
     APPEND
@@ -235,6 +236,7 @@ set_property(
         CMAKE_CONFIGURE_DEPENDS
             "${_kggml_common_dir}/jinja/runtime.cpp"
             "${_kggml_common_dir}/jinja/value.cpp"
+            "${_kggml_common_dir}/chat-tts-norm.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake"
 )
 set(_kggml_chat_src
@@ -246,8 +248,8 @@ set(_kggml_chat_src
     "${_kggml_common_dir}/jinja/caps.cpp"
     "${_kggml_common_dir}/json.cpp"
     "${_kggml_common_dir}/unicode.cpp"
-    # Text normalisation functions of "tts" templates (#414, src/tts_prompt.cpp).
-    "${_kggml_common_dir}/chat-tts-norm.cpp"
+    # Text normalisation functions of "tts" templates (#414, src/tts_prompt.cpp), patched like the two above.
+    "${_kggml_jinja_patched_dir}/chat-tts-norm.cpp"
 )
 add_library(kggml_llama_chat OBJECT ${_kggml_chat_src})
 target_include_directories(kggml_llama_chat SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
@@ -438,7 +440,6 @@ set(_kggml_agent_upstream_src
     "${_kggml_common_dir}/chat-auto-parser-helpers.cpp"
     "${_kggml_common_dir}/chat-diff-analyzer.cpp"
     "${_kggml_common_dir}/chat-peg-parser.cpp"
-    "${_kggml_common_dir}/chat-tts-norm.cpp"
     "${_kggml_common_dir}/peg-parser.cpp"
     "${_kggml_common_dir}/json-schema-to-grammar.cpp"
     "${_kggml_common_dir}/json-schema.cpp"

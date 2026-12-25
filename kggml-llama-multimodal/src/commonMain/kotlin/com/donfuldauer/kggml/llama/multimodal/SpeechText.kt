@@ -68,22 +68,23 @@ internal class SpeechText(private val maxBytes: Int) {
 
     private fun fit(sentence: String): List<String> {
         val out = mutableListOf<String>()
-        var rest = sentence
+        var start = 0
         while (true) {
-            val limit = prefixWithin(rest)
-            if (limit == rest.length) break
-            val cut = cutAt(rest, limit)
-            out += rest.substring(0, cut).trim()
-            rest = rest.substring(cut).trim()
+            val limit = prefixWithin(sentence, start)
+            if (limit == sentence.length) break
+            val cut = cutAt(sentence, start, limit)
+            out += sentence.substring(start, cut).trim()
+            start = cut
+            while (start < sentence.length && sentence[start].isWhitespace()) start++
         }
-        out += rest
+        out += sentence.substring(start)
         return out
     }
 
-    /** Length of the longest prefix of [text] with at most [maxBytes] UTF-8 bytes, never inside a surrogate pair. */
-    private fun prefixWithin(text: String): Int {
+    /** End of the longest part of [text] from [start] with at most [maxBytes] UTF-8 bytes, never inside a surrogate pair. */
+    private fun prefixWithin(text: String, start: Int): Int {
         var bytes = 0
-        var i = 0
+        var i = start
         while (i < text.length) {
             val pair = text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()
             bytes += when {
@@ -98,14 +99,14 @@ internal class SpeechText(private val maxBytes: Int) {
         return i
     }
 
-    /** Where to cut [text], whose first [limit] characters fit: after the last clause, else word, else at [limit]. */
-    private fun cutAt(text: String, limit: Int): Int {
+    /** Where to cut [text], which fits from [start] to [limit]: after the last clause, else word, else at [limit]. */
+    private fun cutAt(text: String, start: Int, limit: Int): Int {
         // Not in the first third: a tiny first part sounds worse than a cut between words.
-        val clause = (limit - 1 downTo limit / SHORTEST_PART).firstOrNull {
+        val clause = (limit - 1 downTo start + (limit - start) / SHORTEST_PART).firstOrNull {
             text[it] in FULL_WIDTH_CLAUSES || (text[it] in CLAUSES && text[it + 1].isWhitespace())
         }
         if (clause != null) return clause + 1
-        val space = (limit downTo 1).firstOrNull { text[it].isWhitespace() }
+        val space = (limit downTo start + 1).firstOrNull { text[it].isWhitespace() }
         return space ?: limit
     }
 

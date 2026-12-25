@@ -111,7 +111,7 @@ class SpeechController(
 
     /** Speaks [text], chat message number [message]. */
     fun speak(message: Int, text: String) {
-        if (!mutableState.value.canSpeak || text.isBlank()) return
+        if (!mutableState.value.canSpeak || text.isBlank() || chat.state.value.isRecordingAudio) return
         launchWork(SpeechStage.LOADING_VOICE) { turn.speak(message, text) }
     }
 
@@ -120,7 +120,7 @@ class SpeechController(
         val current = mutableState.value
         if (current.stage == SpeechStage.LISTENING) {
             recordingStop?.complete(Unit)
-        } else if (audioCapture != null && current.canTalk && !chat.state.value.isBusy) {
+        } else if (audioCapture != null && current.canTalk && chat.state.value.isIdle) {
             val stop = CompletableDeferred<Unit>().also { recordingStop = it }
             launchWork(SpeechStage.LISTENING) { turn.converse(audioCapture, stop) }
         }
@@ -139,18 +139,24 @@ class SpeechController(
     private fun launchWork(initial: SpeechStage, block: suspend () -> Unit) {
         if (turn.isClosed) return
         mutableState.update { it.copy(stage = initial, recordingMs = 0, status = null, error = null) }
-        job = scope.launch {
+        chat.setVoiceActive(true) // The chat's "Attach audio" shares the microphone and, on iOS, the audio session.
+        val work = scope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
-                mutableState.update { it.copy(status = "Stopped") }
                 throw e
             } catch (
                 @Suppress("TooGenericExceptionCaught") t: Throwable, // Whatever failed is shown; the app goes on.
             ) {
                 mutableState.update { it.copy(error = t.describe()) }
-            } finally {
-                mutableState.update { it.copy(stage = SpeechStage.IDLE, speakingMessage = null) }
+            }
+        }
+        job = work
+        // Not a `finally`: a stop() right after this call cancels the job before its body has started.
+        val _ = work.invokeOnCompletion { cause ->
+            chat.setVoiceActive(false)
+            mutableState.update {
+                it.copy(stage = SpeechStage.IDLE, speakingMessage = null, status = if (cause != null) "Stopped" else it.status)
             }
         }
     }

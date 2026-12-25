@@ -9,6 +9,8 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeErrorCode
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.testing.awaitCondition
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -115,6 +117,30 @@ class SpeechSynthesizerTest {
             }
             assertTrue(received < 10_000)
             assertFalse(speech.abortActiveSpeech())
+        }
+    }
+
+    @Test
+    fun abortWhileTheLastChunkWaitsForTheCollectorFailsTheSpeech() = runTest {
+        // One chunk per sentence: the collector holds the first, the flow buffers 64, the engine waits to send the last.
+        val sentences = 66
+        val generated = AtomicInt(0)
+        val bridge = FakeSpeechBridge(chunksPerSegment = 1, audioInLastChunk = true, nextStatus = {
+            generated += 1
+            0
+        })
+        openTestSpeech(bridge).use { speech ->
+            var received = 0
+            assertFailsWith<InferenceCancelledException> {
+                speech.speak("One. ".repeat(sentences)).onEach {
+                    if (++received == 1) {
+                        awaitCondition { generated.load() == sentences }
+                        assertTrue(speech.abortActiveSpeech())
+                    }
+                }.toList()
+            }
+            assertEquals(sentences, received, "the audio before the failure arrives")
+            assertEquals(2, speech.speak("One. Two.").toList().size, "the abort does not reach the next speech")
         }
     }
 

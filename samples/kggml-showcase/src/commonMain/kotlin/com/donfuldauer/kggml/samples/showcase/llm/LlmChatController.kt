@@ -157,6 +157,8 @@ data class LlmChatState(
     val image: AttachedImage? = null,
     /** A microphone is available to record audio clips for the chat. */
     val micAvailable: Boolean = false,
+    /** The speech feature uses the microphone or the speaker ([LlmChatController.setVoiceActive]). */
+    val voiceActive: Boolean = false,
     /** Length of the clip being recorded in milliseconds, `null` when not recording. */
     val recordingMs: Long? = null,
     /** The recorded clip the next chat message carries, `null` without one. */
@@ -176,12 +178,19 @@ data class LlmChatState(
     val hasModel: Boolean get() = modelPath.isNotBlank()
     val isRecordingAudio: Boolean get() = recordingMs != null
 
+    /** Neither at work nor recording. */
+    val isIdle: Boolean get() = !isBusy && !isRecordingAudio
+
     /** A clip or a text can be sent, once a running recording has stopped. */
     val canSend: Boolean
-        get() = !isBusy && !isRecordingAudio && hasModel && (draft.isNotBlank() || audio != null) && templates.problem == null
+        get() = canAsk && (draft.isNotBlank() || audio != null)
 
-    /** "Attach audio" starts a recording: a microphone and a loaded model whose projector takes audio. */
-    val canRecordAudio: Boolean get() = !isBusy && !isRecordingAudio && micAvailable && loaded?.supportsAudio == true
+    /** A question from elsewhere than the message field can be asked ([LlmChatController.ask]). */
+    val canAsk: Boolean get() = isIdle && hasModel && templates.problem == null
+
+    /** "Attach audio" starts a recording: a free microphone and a loaded model whose projector takes audio. */
+    val canRecordAudio: Boolean
+        get() = isIdle && !voiceActive && micAvailable && loaded?.supportsAudio == true
     val canExtract: Boolean
         get() = !isBusy && hasModel && schema.isNotBlank() && extractionInput.isNotBlank() && templates.problem == null
     val canEmbed: Boolean get() = !isBusy && hasModel && embedTextA.isNotBlank() && embedTextB.isNotBlank()
@@ -400,9 +409,25 @@ class LlmChatController(
         val text = current.draft.trim()
         // The clip rides on the user message; libmtmd converts it in memory (no file is written).
         val media = listOfNotNull(current.audio?.clip)
-        mutableState.update {
-            it.copy(draft = "", audio = null, messages = it.messages + ChatMessage.user(text, media), status = null)
-        }
+        mutableState.update { it.copy(draft = "", audio = null) }
+        submit(ChatMessage.user(text, media))
+    }
+
+    /**
+     * Asks [question] as a user turn; the message being written and its attached clip stay for the next [send]. Returns
+     * `false`, and changes nothing, when the chat cannot answer now ([LlmChatState.canAsk]).
+     */
+    fun ask(question: String): Boolean {
+        if (closed || !mutableState.value.canAsk || question.isBlank()) return false
+        submit(ChatMessage.user(question.trim()))
+        return true
+    }
+
+    /** Tells the chat that speech uses the microphone or the speaker: no audio clip is recorded meanwhile. */
+    fun setVoiceActive(active: Boolean) = mutableState.update { it.copy(voiceActive = active) }
+
+    private fun submit(message: ChatMessage) {
+        mutableState.update { it.copy(messages = it.messages + message, status = null) }
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
                 // Each round streams one reply; a reply with tool calls is answered with the tools' results and the

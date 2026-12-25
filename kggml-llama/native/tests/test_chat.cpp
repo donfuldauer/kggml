@@ -738,6 +738,14 @@ TEST_F(ChatTemplate, BudgetedBuiltinsKeepTheirResults) {
               "9223372036854775805|abc|ab");
 }
 
+TEST_F(ChatTemplate, AListBuiltEntryByEntryIsChargedOnce) {
+    // append() returns the list it added to. Charged again each time, 3000 entries would count as 4.5 million (#414).
+    auto t = init(model_.get(), "{% set l = [] %}{% for i in range(3000) %}{% set _ = l.append(i) %}{% endfor %}"
+                                "{{ l | length }}");
+    ASSERT_TRUE(t);
+    EXPECT_EQ(render(t.get(), {user_msg("a")}), "3000");
+}
+
 TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
     // Every reference template of the llama.cpp submodule, with a long conversation (64 turns of 4 KiB) and a
     // conversation of many short messages (1000 turns: many templates look at every message for every message).

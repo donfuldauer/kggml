@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,7 @@ class SpeechControllerTest {
             factory = chats,
             residents = residents,
             ioDispatcher = dispatcher,
+            audioCapture = microphone,
             initialModelPath = "/m/llm.gguf",
         )
         val controller = SpeechController(
@@ -185,6 +187,64 @@ class SpeechControllerTest {
         advanceUntilIdle()
         assertContains(h.state.error.orEmpty(), "choose a chat model")
         assertEquals("What is Kggml?", h.chat.state.value.draft)
+    }
+
+    @Test
+    fun aVoiceQuestionLeavesTheMessageBeingWrittenAlone() = runTest {
+        val h = Harness(this, chats = FakeChatModelFactory { it.supportsAudio = true })
+        h.chat.loadModel()
+        advanceUntilIdle()
+        h.chat.startAudioRecording()
+        advanceUntilIdle()
+        h.microphone.sendMs(500)
+        advanceUntilIdle()
+        // One microphone, one audio session: neither Talk nor Speak while the chat records.
+        h.controller.talk()
+        h.controller.speak(1, "hello")
+        assertEquals(SpeechStage.IDLE, h.state.stage)
+        h.chat.stopAudioRecording()
+        advanceUntilIdle()
+        val clip = assertNotNull(h.chat.state.value.audio)
+        h.chat.setDraft("half a message")
+
+        h.controller.talk()
+        assertFalse(h.chat.state.value.canRecordAudio, "the voice turn has the microphone")
+        advanceUntilIdle()
+        h.microphone.sendMs(500)
+        advanceUntilIdle()
+        h.controller.talk()
+        advanceUntilIdle()
+        assertNull(h.state.error)
+        assertTrue(h.chat.state.value.messages.first().media.isEmpty())
+        assertEquals(clip, h.chat.state.value.audio)
+        assertEquals("half a message", h.chat.state.value.draft)
+        assertTrue(h.chat.state.value.canRecordAudio)
+
+        h.chat.setModelPath("") // a refused question keeps them too
+        h.controller.talk()
+        advanceUntilIdle()
+        h.microphone.sendMs(500)
+        advanceUntilIdle()
+        h.controller.talk()
+        advanceUntilIdle()
+        assertContains(h.state.error.orEmpty(), "choose a chat model")
+        assertEquals("half a message", h.chat.state.value.draft)
+        assertEquals(clip, h.chat.state.value.audio)
+    }
+
+    @Test
+    fun stopRightAfterTheStartLeavesNothingBusy() = runTest {
+        val h = Harness(this)
+        for (start in listOf({ h.controller.speak(1, "hello") }, { h.controller.talk() })) {
+            start()
+            h.controller.stop()
+            advanceUntilIdle()
+            assertEquals(SpeechStage.IDLE, h.state.stage)
+            assertFalse(h.chat.state.value.voiceActive)
+        }
+        h.controller.speak(1, "hello")
+        advanceUntilIdle()
+        assertEquals(1, h.playback.played.size)
     }
 
     @Test

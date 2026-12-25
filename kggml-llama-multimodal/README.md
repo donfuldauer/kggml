@@ -60,7 +60,8 @@ suspend fun speak(text: String, play: suspend (FloatArray) -> Unit) {
 - **Text** is split into sentences and spoken one after another, so the first audio does not wait for the whole text.
   Kokoro emits a sentence at a time, Pocket TTS 0.64 s at a time. Markup is not interpreted: remove Markdown first.
 - **Voices:** `supportedVoices`, the default voice first. Kokoro takes its language from the voice, or from
-  `SpeechOptions.language` (e.g. `"en-gb"`).
+  `SpeechOptions.language` (e.g. `"en-gb"`). It turns only **English** text into sounds: for a voice of another language
+  pass phonemes (e.g. from espeak-ng) as the text.
 - **Cancellation:** cancelling the collector, `abortActiveSpeech()` and `close()` stop the model inside its compute
   graphs. The synthesizer stays usable after the first two.
 - **Backends:** `AUTO` is the CPU. An explicit GPU backend is used, with the usual fallback, but speech on GPUs has not

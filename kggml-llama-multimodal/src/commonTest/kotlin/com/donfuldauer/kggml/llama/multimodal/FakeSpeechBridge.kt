@@ -39,6 +39,8 @@ internal class FakeSpeechBridge(
     private val speakerReference: Boolean = true,
     private val voices: List<String> = VOICES,
     private val chunksPerSegment: Int = 3,
+    /** The last chunk of a segment carries audio, as Kokoro's do, instead of being an empty one after it. */
+    private val audioInLastChunk: Boolean = false,
     /** Status of begin for a text. */
     var beginStatus: (String) -> Int = { 0 },
     /** Status of the n-th next call (from 1) of a segment. */
@@ -93,7 +95,7 @@ internal class FakeSpeechBridge(
             when {
                 status != 0 -> RawSpeechChunk(status, FloatArray(0), done = true)
                 n > chunksPerSegment -> RawSpeechChunk(0, FloatArray(0), done = true)
-                else -> RawSpeechChunk(0, FloatArray(CHUNK) { segment.load().toFloat() }, done = false)
+                else -> RawSpeechChunk(0, FloatArray(CHUNK) { segment.load().toFloat() }, done = audioInLastChunk && n == chunksPerSegment)
             }
         }
     }

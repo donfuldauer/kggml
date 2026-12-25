@@ -76,14 +76,13 @@ internal class VoiceTurn(
     @OptIn(ExperimentalKggmlApi::class) // The chat's messages are experimental API.
     private suspend fun answer(question: String): Pair<Int, String>? {
         setStage(SpeechStage.ANSWERING)
-        val draft = chat.state.value.draft
-        chat.setDraft(question)
-        if (!chat.state.value.canSend) {
-            state.update { it.copy(error = "The chat cannot answer now: choose a chat model first") }
-            return null // The question stays in the message field.
+        if (!chat.ask(question)) {
+            val reason = if (chat.state.value.hasModel) "it is busy or its template is invalid" else "choose a chat model first"
+            state.update { it.copy(error = "The chat cannot answer now: $reason") }
+            // The question is not lost, unless the user is writing another one.
+            if (chat.state.value.draft.isBlank()) chat.setDraft(question)
+            return null
         }
-        chat.send()
-        chat.setDraft(draft)
         val result = try {
             chat.state.first { !it.isBusy }
         } catch (e: CancellationException) {
