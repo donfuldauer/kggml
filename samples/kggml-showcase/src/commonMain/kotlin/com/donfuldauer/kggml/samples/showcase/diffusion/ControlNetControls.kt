@@ -33,8 +33,13 @@ import com.donfuldauer.kggml.samples.showcase.pixelsToImageBitmap
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ControlNetControls(state: DiffusionStudioState, actions: DiffusionStudioController, editable: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun ControlNetControls(
+    state: DiffusionStudioState,
+    actions: DiffusionStudioController,
+    editable: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = state.controlNetPath,
             onValueChange = actions::setControlNetPath,
@@ -44,6 +49,15 @@ fun ControlNetControls(state: DiffusionStudioState, actions: DiffusionStudioCont
             modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.CONTROL_NET_PATH),
         )
         if (state.controlNetPath.isBlank()) return@Column
+        Text(
+            when {
+                state.edges != null -> "Control image: edges of a result"
+                state.sketch.isEmpty() -> "Draw a sketch the picture should follow"
+                else -> "Control image: your sketch"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(DiffusionStudioTags.CONTROL_INFO),
+        )
         ControlImage(state, actions, editable)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -64,15 +78,6 @@ fun ControlNetControls(state: DiffusionStudioState, actions: DiffusionStudioCont
 @Composable
 private fun ControlImage(state: DiffusionStudioState, actions: DiffusionStudioController, editable: Boolean) {
     val edges = state.edges
-    Text(
-        when {
-            edges != null -> "Control image: edges of a result"
-            state.sketch.isEmpty() -> "Draw a sketch the picture should follow"
-            else -> "Control image: your sketch"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag(DiffusionStudioTags.CONTROL_INFO),
-    )
     if (edges != null) {
         val bitmap = remember(edges) { pixelsToImageBitmap(edges.width, edges.height, edges.channels, edges.pixels) }
         Image(
