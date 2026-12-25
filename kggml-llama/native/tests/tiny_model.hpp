@@ -181,6 +181,12 @@ const std::string & tiny_bert_reranker_path();
 /// A causal Qwen3 reranker: labels "yes" and "no" (scored with a softmax) and kTinyRerankTemplate.
 const std::string & tiny_qwen3_reranker_path();
 
+/// A Jina BERT v2 cross-encoder (as jina-reranker-v1/v2 conversions): like the BERT one, but ALiBi instead of position
+/// embeddings and the whole head in the one-output `cls` tensor, without `cls.output`. The
+/// embedder is the same model without that head.
+const std::string & tiny_jina_reranker_path();
+const std::string & tiny_jina_embedder_path();
+
 /// Path of a tiny T5 (encoder-decoder) GGUF: one encoder and one decoder block over the tiny model's 32-wide state and
 /// vocabulary, F32 weights. Generated once per test process.
 const std::string & tiny_t5_model_path();

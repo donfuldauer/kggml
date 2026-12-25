@@ -98,13 +98,14 @@ kggml_status default_tokens(const llama_vocab * vocab, std::string_view query, s
 } // namespace
 
 // A model file rarely says that it is a reranker (BERT conversions do not set pooling_type = RANK), so the loaded
-// tensors decide. `cls_out` also holds other heads: an embedding projection (its width differs from n_cls_out) and
-// the per-token head of decision models. Without cls_out llama.cpp would hand out hidden values as scores.
+// tensors decide: the last layer of the head, `cls_out` or else `cls` (Jina BERT v2 has only the latter), must give
+// n_cls_out values. An embedding projection in cls_out and a pooler in cls (n_embd wide) do not, and llama.cpp would
+// hand out hidden values as scores. The per-token head of decision models is none either.
 bool is_reranker(const kggml_llama_model * model) noexcept {
     if (model == nullptr || model->model == nullptr) return false;
     const llama_model & m = *model->model;
-    return m.cls_out != nullptr && m.cls_out->ne[1] == static_cast<int64_t>(m.hparams.n_cls_out) &&
-           m.decision_labels.empty();
+    const ggml_tensor * head = m.cls_out != nullptr ? m.cls_out : m.cls;
+    return head != nullptr && head->ne[1] == static_cast<int64_t>(m.hparams.n_cls_out) && m.decision_labels.empty();
 }
 
 } // namespace kggml::llama

@@ -392,6 +392,65 @@ std::string write_tiny_reranker_model(bool qwen3) {
     return path;
 }
 
+/// tiny_jina_reranker_path() with its `head`, tiny_jina_embedder_path() without.
+std::string write_tiny_jina_model(bool head) {
+    const std::string path = temp_path(head ? "kggml-llama-tiny-jina-reranker-" : "kggml-llama-tiny-jina-", ".gguf");
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "jina-bert-v2");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-jina");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, "jina-bert-v2.context_length", kTinyRerankCtxTrain);
+    gguf_set_val_u32(gguf, "jina-bert-v2.embedding_length", kTinyEmbd);
+    gguf_set_val_u32(gguf, "jina-bert-v2.block_count", 1);
+    gguf_set_val_u32(gguf, "jina-bert-v2.feed_forward_length", kFf);
+    gguf_set_val_u32(gguf, "jina-bert-v2.attention.head_count", kHeads);
+    gguf_set_val_f32(gguf, "jina-bert-v2.attention.layer_norm_epsilon", 1e-5f);
+    gguf_set_val_bool(gguf, "jina-bert-v2.attention.causal", false);
+    gguf_set_val_u32(gguf, "tokenizer.ggml.token_type_count", 1);
+    set_spm_vocab(gguf, false, true);
+
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x510E527Fu};
+    // offset + uniform [-scale, scale]
+    auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, float scale, float offset) {
+        ggml_tensor * t = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1);
+        ggml_set_name(t, name);
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = offset + rng.next(scale);
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    tensor("token_types.weight", kTinyEmbd, 1, 0.1f, 0.0f);
+    tensor("token_embd_norm.weight", kTinyEmbd, 1, 0.1f, 1.0f);
+    tensor("token_embd_norm.bias", kTinyEmbd, 1, 0.1f, 0.0f);
+    if (head) {
+        tensor("cls.weight", kTinyEmbd, 1, 0.2f, 0.0f);
+        tensor("cls.bias", 1, 1, 0.1f, 0.0f);
+    }
+    for (const char * name : {"blk.0.attn_q.weight", "blk.0.attn_k.weight", "blk.0.attn_v.weight"}) {
+        tensor(name, kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    }
+    tensor("blk.0.attn_output.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_output.bias", kTinyEmbd, 1, 0.1f, 0.0f);
+    tensor("blk.0.attn_output_norm.weight", kTinyEmbd, 1, 0.1f, 1.0f);
+    tensor("blk.0.attn_output_norm.bias", kTinyEmbd, 1, 0.1f, 0.0f);
+    tensor("blk.0.ffn_up.weight", kTinyEmbd, kFf, 0.5f, 0.0f);
+    tensor("blk.0.ffn_down.weight", kFf, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.ffn_down.bias", kTinyEmbd, 1, 0.1f, 0.0f);
+    tensor("blk.0.layer_output_norm.weight", kTinyEmbd, 1, 0.1f, 1.0f);
+    tensor("blk.0.layer_output_norm.bias", kTinyEmbd, 1, 0.1f, 0.0f);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
 /// The tiny T5 model (see tiny_t5_model_path()).
 std::string write_tiny_t5_model() {
     const std::string path = temp_path("kggml-llama-tiny-t5-", ".gguf");
@@ -769,6 +828,16 @@ const std::string & tiny_bert_reranker_path() {
 
 const std::string & tiny_qwen3_reranker_path() {
     static const std::string path = write_tiny_reranker_model(true);
+    return path;
+}
+
+const std::string & tiny_jina_reranker_path() {
+    static const std::string path = write_tiny_jina_model(true);
+    return path;
+}
+
+const std::string & tiny_jina_embedder_path() {
+    static const std::string path = write_tiny_jina_model(false);
     return path;
 }
 

@@ -9,9 +9,9 @@ import com.donfuldauer.kggml.core.InvalidInputException
  * Experimental: new in 0.7 (#416).
  *
  * @property index the document's index in the list passed to [LlamaEngine.rerank].
- * @property score its relevance to the query, higher is more relevant. The scale depends on the model: usually an
- *   unbounded logit (BGE and Jina rerankers; may be negative), or a probability in `0..1` (Qwen3 rerankers). Compare
- *   scores of the same model only.
+ * @property score its relevance to the query, higher is more relevant. The scale depends on the model, e.g. an
+ *   unbounded logit (BGE rerankers), `-1..1` (Jina BERT v2 rerankers) or a probability in `0..1` (Qwen3 rerankers).
+ *   Compare scores of the same model only.
  */
 @ExperimentalKggmlApi
 public data class RerankResult(val index: Int, val score: Float)

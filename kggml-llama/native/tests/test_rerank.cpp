@@ -19,10 +19,11 @@ using Tokens = std::vector<kggml_llama_token>;
 const std::string kQuery = "ab z";
 const std::vector<std::string> kDocuments = {"z", "the quick brown fox", "ab z", "", "q ab ab z"};
 
-// Scores of kQuery with each of kDocuments on the CPU; NativeRerankChecks.kt asserts the same numbers through
-// LlamaEngine.rerank().
+// Scores of kQuery with each of kDocuments on the CPU; NativeRerankChecks.kt asserts the BERT and Qwen3 numbers
+// through LlamaEngine.rerank().
 constexpr std::array<float, 5> kBertScores = {-0.080617f, -0.911738f, -0.849904f, -0.534566f, -0.010436f};
 constexpr std::array<float, 5> kQwen3Scores = {0.936365f, 0.989903f, 0.911246f, 0.937692f, 0.947093f};
+constexpr std::array<float, 5> kJinaScores = {0.631713f, 0.621096f, 0.645972f, 0.640107f, 0.627419f};
 constexpr float kTolerance = 1e-4f;
 
 ModelPtr load(const std::string & path) {
@@ -157,6 +158,11 @@ TEST(LlamaRerankTest, Qwen3ScoresEqualLlamaCpp) {
     expect_scores(tiny_qwen3_reranker_path(), kQwen3Scores);
 }
 
+// The head is in `cls` alone (#560 review).
+TEST(LlamaRerankTest, JinaScoresEqualLlamaCpp) {
+    expect_scores(tiny_jina_reranker_path(), kJinaScores);
+}
+
 TEST(LlamaRerankTest, DetectsRerankersAndTheirLabels) {
     const ModelPtr bert = load(tiny_bert_reranker_path());
     EXPECT_EQ(kggml_llama_model_is_reranker(bert.get()), 1);
@@ -171,6 +177,8 @@ TEST(LlamaRerankTest, DetectsRerankersAndTheirLabels) {
     EXPECT_EQ(kggml_llama_model_classifier_label(qwen3.get(), 2), nullptr);
     EXPECT_EQ(kggml_llama_model_classifier_label(qwen3.get(), -1), nullptr);
 
+    EXPECT_EQ(kggml_llama_model_is_reranker(load(tiny_jina_reranker_path()).get()), 1);
+    EXPECT_EQ(kggml_llama_model_is_reranker(load(tiny_jina_embedder_path()).get()), 0);
     EXPECT_EQ(kggml_llama_model_is_reranker(nullptr), 0);
     EXPECT_EQ(kggml_llama_model_n_classifier_labels(nullptr), 0);
     EXPECT_EQ(kggml_llama_model_classifier_label(nullptr, 0), nullptr);

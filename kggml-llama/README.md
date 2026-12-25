@@ -342,8 +342,8 @@ evaluation per document: retrieve 20-100 candidates with `embed`, then rerank th
   `modelInfo.isReranker` tells, and `rerank` on any other model throws `InvalidInputException`. Other text classifiers
   have such a head too; they are ranked by their first output (`modelInfo.classifierLabels`). A Qwen3-Reranker GGUF must
   contain the head (`cls.output.weight`), which conversions made with an old llama.cpp lack.
-- **Scores** are those of llama.cpp's server (`/v1/rerank`). Their scale is the model's: an unbounded logit for BGE and
-  Jina, a probability for Qwen3. Compare scores of the same model only.
+- **Scores** are those of llama.cpp's server (`/v1/rerank`). Their scale is the model's: an unbounded logit for BGE,
+  -1 to 1 for Jina BERT v2, a probability for Qwen3. Compare scores of the same model only.
 - **Pair format.** The model file's rerank template (`tokenizer.chat_template.rerank`) if it has one, otherwise
   llama.cpp's default (`<s> query </s></s> document </s>` for BERT-style vocabularies). With a template, control tokens
   written in the texts act as control tokens, as in llama.cpp: strip them from untrusted text.
@@ -756,7 +756,9 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     the events in the right order, and *At what second does ... happen?* roughly right with Qwen3-VL. Cancel a prompt
     with 60 frames once the encoding has started: it must stop within one pair's encode time.
 16. Reranking (#416): load bge-reranker-v2-m3 Q8_0 and Qwen3-Reranker-0.6B Q8_0 (converted with a current
-    `convert_hf_to_gguf.py`) with `LlamaContextConfig(embeddingContextLength = 2048)` and with `BackendConfig.DEFAULT` and
-    `BackendConfig.CPU`, on desktop, an iPhone and Android. `rerank("What is a panda?", listOf("hi", "it is a bear", "The
+    `convert_hf_to_gguf.py`) with `LlamaContextConfig(embeddingContextLength = 2048)`, on desktop, an iPhone and Android,
+    with `BackendConfig.CPU` and with the GPU named explicitly (`GPU_METAL`; on Android and desktop Linux / Windows
+    `GPU_VULKAN` or `GPU_OPENCL` with its add-on; `DEFAULT` runs on the CPU on Android). A GPU run counts only when
+    `activeBackend` is the requested GPU. `rerank("What is a panda?", listOf("hi", "it is a bear", "The
     giant panda is a bear species endemic to China."))` must put index 2 first, in the order and with about the scores of
     `llama-server --rerank` on the same GGUF (`POST /v1/rerank`).
