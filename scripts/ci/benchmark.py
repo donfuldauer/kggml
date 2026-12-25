@@ -34,7 +34,9 @@ Commands:
 (and overrides `--set`); `noop` always runs, because every other scenario's peakRssMb is measured against it.
 A llama entry with `"draft": "<llama id>"` also runs `<id>-speculative` (speculative decoding, #299) with that model
 as the harness's `--draft`; the draft is fetched and copied with it, and `compare` lists its metrics without judging
-them. One with `"embeddings": true` also runs `<id>-embeddings` (single against batched `embed`, #417).
+them. A speech entry (text-to-speech, #414) names its `"projector": "<speech-projector id>"`, passed as `--projector`.
+A llama entry with `"embeddings": true` also runs `<id>-embeddings` (single against batched `embed`, #417), one with
+`"parallel": true` `<id>-parallel` (four generations one after the other against one `generateBatch`, #421).
 """
 
 from __future__ import annotations
@@ -87,7 +89,9 @@ CHILD_TIMEOUT_SECONDS = 30 * 60
 DEFAULT_ANDROID_TIMEOUT_MINUTES = 60
 
 NOOP = "noop"
-ENGINES = ("whisper", "llama", "diffusion", "transcribe")
+ENGINES = ("whisper", "llama", "diffusion", "transcribe", "speech")
+# A speech entry (text-to-speech, #414) names its `projector`, an entry of this kind: a file without scenarios.
+PROJECTOR_KIND = "speech-projector"
 # The scenarios of a whisper model: scenario id suffix -> the harness's --workload (benchmarks/README.md, #399).
 WHISPER_WORKLOADS = {"": "transcribe", "-stream": "stream", "-stream-fit-audio": "stream-fit-audio"}
 # The scenarios of a transcribe (Moonshine streaming, #402) model: the same, without an encoder window to fit.
@@ -101,6 +105,9 @@ SPECULATIVE_WORKLOAD = "speculative"
 # A llama entry with `"embeddings": true` adds `<id>-embeddings`: the harness's --workload embeddings (#417).
 EMBEDDINGS_SUFFIX = "-embeddings"
 EMBEDDINGS_WORKLOAD = "embeddings"
+# A llama entry with `"parallel": true` adds `<id>-parallel`: the harness's --workload parallel (#421).
+PARALLEL_SUFFIX = "-parallel"
+PARALLEL_WORKLOAD = "parallel"
 # Scenario detail the harness writes on a report-only scenario (BenchmarkRunner.REPORT_ONLY).
 REPORT_ONLY_DETAIL = "reportOnly"
 REPORT_ONLY_VERDICT = "report only"
@@ -125,6 +132,8 @@ NATIVE_BUILDS = {
     "llama": ("native-llama", "kggml.llama.native.path", "kggml_llama_jni", "kggml-llama"),
     "diffusion": ("native-diffusion", "kggml.diffusion.native.path", "kggml_diffusion_jni", "kggml-diffusion"),
     "transcribe": ("native-transcribe", "kggml.transcribe.native.path", "kggml_transcribe_jni", "kggml-transcribe"),
+    # SpeechSynthesizer is in kggml-llama's multimodal add-on, built with the engine.
+    "speech": ("native-llama", "kggml.llama.native.path", "kggml_llama_mtmd_jni", "kggml-llama"),
 }
 SUBMODULES = {
     "ggmlCommit": "kggml-runtime/native/third_party/ggml",
@@ -213,8 +222,8 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
         elif name in seen or name == NOOP:
             errors.append(f"{name}: duplicate or reserved id")
         seen.add(name)
-        if entry.get("engine") not in ENGINES:
-            errors.append(f"{name}: engine must be one of {', '.join(ENGINES)}")
+        if entry.get("engine") not in (*ENGINES, PROJECTOR_KIND):
+            errors.append(f"{name}: engine must be one of {', '.join((*ENGINES, PROJECTOR_KIND))}")
         if not URL_RE.match(str(entry.get("url", ""))):
             errors.append(
                 f"{name}: url must be https://huggingface.co/<owner>/<repo>/resolve/<40-hex commit>/<file> "
@@ -235,8 +244,12 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: set must be one of {', '.join(SETS)}")
         if "draft" in entry:
             errors.extend(draft_errors(name, entry, models))
+        if entry.get("engine") == "speech" or "projector" in entry:
+            errors.extend(projector_errors(name, entry, models))
         if "embeddings" in entry and (entry["embeddings"] is not True or entry.get("engine") != "llama"):
             errors.append(f"{name}: embeddings must be true, and only on llama entries")
+        if "parallel" in entry and (entry["parallel"] is not True or entry.get("engine") != "llama"):
+            errors.append(f"{name}: parallel must be true, and only on llama entries")
     audio = data.get("audio")
     if not isinstance(audio, dict):
         errors.append("audio must be an object")
@@ -271,9 +284,25 @@ def draft_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) -> lis
     return errors
 
 
+def projector_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) -> list[str]:
+    """The problems of a speech entry's `projector`: a speech-projector entry of the same set."""
+    if entry.get("engine") != "speech":
+        return [f"{name}: projector is only for speech entries"]
+    projector = entry.get("projector")
+    target = next((m for m in models if isinstance(m, dict) and m.get("id") == projector), None)
+    if not isinstance(projector, str) or target is None or target.get("engine") != PROJECTOR_KIND:
+        return [f"{name}: projector must be the id of a {PROJECTOR_KIND} entry"]
+    if target.get("set") != entry.get("set"):
+        return [f"{name}: projector {projector} must be in {entry.get('set')!r} like the entry"]
+    return []
+
+
 def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
     """The (scenario id, workload) pairs of `model`: one per workload for whisper and transcribe; its id for llama,
-    plus `<id>-speculative` when it has a draft and `<id>-embeddings` when it sets `embeddings`; its id otherwise."""
+    plus `<id>-speculative` when it has a draft, `<id>-embeddings` when it sets `embeddings` and `<id>-parallel` when it
+    sets `parallel`; none for a speech projector; its id otherwise."""
+    if model["engine"] == PROJECTOR_KIND:
+        return []
     if model["engine"] in AUDIO_ENGINES:
         workloads = WHISPER_WORKLOADS if model["engine"] == "whisper" else TRANSCRIBE_WORKLOADS
         return [(f"{model['id']}{suffix}", workload) for suffix, workload in workloads.items()]
@@ -282,12 +311,19 @@ def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
         scenarios.append((f"{model['id']}{SPECULATIVE_SUFFIX}", SPECULATIVE_WORKLOAD))
     if model["engine"] == "llama" and model.get("embeddings"):
         scenarios.append((f"{model['id']}{EMBEDDINGS_SUFFIX}", EMBEDDINGS_WORKLOAD))
+    if model["engine"] == "llama" and model.get("parallel"):
+        scenarios.append((f"{model['id']}{PARALLEL_SUFFIX}", PARALLEL_WORKLOAD))
     return scenarios
 
 
 def draft_id(model: dict[str, Any], workload: str | None) -> str | None:
     """The manifest id of the draft model a run of `model` with `workload` needs (None: no draft)."""
     return str(model["draft"]) if workload == SPECULATIVE_WORKLOAD else None
+
+
+def projector_id(model: dict[str, Any]) -> str | None:
+    """The manifest id of the projector a run of `model` needs (None: not a speech model)."""
+    return str(model["projector"]) if model["engine"] == "speech" else None
 
 
 def select_models(manifest: dict[str, Any], set_name: str, scenarios: Sequence[str] | None) -> list[dict[str, Any]]:
@@ -306,13 +342,13 @@ def select_models(manifest: dict[str, Any], set_name: str, scenarios: Sequence[s
         selected = [m for m in models if m["set"] == "ci"]
     else:
         selected = models
-    # The draft models of the speculative scenarios that will run: fetched and copied with the others, never run on
-    # their own unless selected (plan_scenarios filters by the wanted ids).
+    # The draft models of the speculative scenarios and the projectors of the speech scenarios that will run: fetched
+    # and copied with the others, never run on their own unless selected (plan_scenarios filters by the wanted ids).
     by_id = {m["id"]: m for m in models}
     for _, model, workload in plan_scenarios(selected, scenarios or None):
-        draft = draft_id(model, workload)
-        if draft is not None and by_id[draft] not in selected:
-            selected = [*selected, by_id[draft]]
+        for companion in (draft_id(model, workload), projector_id(model)):
+            if companion is not None and by_id[companion] not in selected:
+                selected = [*selected, by_id[companion]]
     return selected
 
 
@@ -738,9 +774,8 @@ def native_dirs(engines: Iterable[str], system: str) -> dict[str, Path]:
         else:
             missing.append(f"build/{build_dir}/{sub}")
     if missing:
-        commands = "\n".join(
-            f"  ./{NATIVE_BUILDS[n][3]}/native/scripts/build-host.sh --no-tests" for n in ("runtime", *ENGINES)
-        )
+        modules = dict.fromkeys(NATIVE_BUILDS[n][3] for n in ("runtime", *ENGINES))
+        commands = "\n".join(f"  ./{module}/native/scripts/build-host.sh --no-tests" for module in modules)
         raise BenchmarkError(
             f"the host native libraries are missing ({', '.join(missing)}). Build them (Release presets "
             f"linux-x64 / linux-arm64 / macos-arm64 / windows-x64) with:\n{commands}"
@@ -771,6 +806,7 @@ def child_args(
     repetitions: int,
     workload: str | None = None,
     draft: Path | None = None,
+    projector: Path | None = None,
 ) -> list[str]:
     args = ["--scenario", scenario_id, "--engine", engine]
     if model is not None:
@@ -781,6 +817,8 @@ def child_args(
         args += ["--workload", workload]
     if draft is not None:
         args += ["--draft", str(draft)]
+    if projector is not None:
+        args += ["--projector", str(projector)]
     args += [
         "--backend",
         backend,
@@ -830,7 +868,10 @@ def run_in_session(cmd: Sequence[str], cwd: Path, env: dict[str, str], timeout: 
     `/usr/bin/time` is the direct child and `java` its child: on a timeout the whole process group is killed and
     waited for, so a timed-out JVM never keeps running next to the following scenario."""
     posix = os.name == "posix"
-    proc = subprocess.Popen(list(cmd), cwd=cwd, env=env, stderr=subprocess.PIPE, text=True, start_new_session=posix)
+    # errors="replace": llama.cpp's log cuts long metadata values in the middle of a character.
+    proc = subprocess.Popen(
+        list(cmd), cwd=cwd, env=env, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=posix
+    )
     try:
         _, stderr = proc.communicate(timeout=timeout)
         return proc.returncode, stderr or ""
@@ -933,6 +974,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         child_out.unlink(missing_ok=True)
         log(f"{scenario_id} on {BACKENDS[cli_backend]}")
         draft = draft_id(model, workload) if model else None
+        projector = projector_id(model) if model else None
         rc, peak, tail = run_jvm_child(
             java,
             natives,
@@ -946,6 +988,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 args.repetitions,
                 workload,
                 paths[draft] if draft else None,
+                paths[projector] if projector else None,
             ),
             timer,
             env,
@@ -1204,6 +1247,7 @@ def cmd_android(args: argparse.Namespace) -> int:
         ):
             name = f"{scenario_id}-{cli_backend}.json"
             draft = draft_id(model, workload) if model else None
+            projector = projector_id(model) if model else None
             # check=True: a report left by an earlier run must never be read as this run's result.
             adb(serial, "shell", "run-as", ANDROID_PACKAGE, "rm", "-f", f"{ANDROID_FILES_DIR}/{name}")
             extras = {
@@ -1214,6 +1258,7 @@ def cmd_android(args: argparse.Namespace) -> int:
                 "kggml.bench.audio": device_audio if engine in AUDIO_ENGINES else None,
                 "kggml.bench.workload": workload,
                 "kggml.bench.draft": device_models[draft] if draft else None,
+                "kggml.bench.projector": device_models[projector] if projector else None,
                 "kggml.bench.backend": BACKENDS[cli_backend],
                 "kggml.bench.threads": "0",
                 "kggml.bench.repetitions": str(args.repetitions),
@@ -1678,8 +1723,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--scenarios",
             help="comma-separated scenario ids: manifest ids, <id>-stream / <id>-stream-fit-audio of whisper "
-            "models, <id>-stream of transcribe models, <id>-speculative of llama models with a draft and "
-            "<id>-embeddings of those with embeddings (overrides --set; noop always runs)",
+            "models, <id>-stream of transcribe models, <id>-speculative of llama models with a draft, "
+            "<id>-embeddings of those with embeddings and <id>-parallel of those with parallel "
+            "(overrides --set; noop always runs)",
         )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 

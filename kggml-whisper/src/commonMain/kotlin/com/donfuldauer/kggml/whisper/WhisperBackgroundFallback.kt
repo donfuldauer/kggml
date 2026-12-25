@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import kotlin.concurrent.atomics.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
@@ -26,20 +27,41 @@ import kotlinx.coroutines.launch
  * [com.donfuldauer.kggml.core.InferenceCancelledException]); transcriptions queued behind it still run before
  * the switch, so cancel those too if they must not touch the GPU.
  *
- * @param onError receives failures of the reloads (the engine keeps its previous configuration on failure).
+ * The controller assumes that the app is in the foreground when it is created. If it may already be in the background
+ * (it went there while the model was loading), call [onEnterBackground] right away; `observeAppLifecycle` checks this
+ * itself.
  */
-public class WhisperBackgroundFallback(
+public class WhisperBackgroundFallback internal constructor(
     private val engine: WhisperEngine,
     scope: CoroutineScope,
-    private val abortInFlightOnBackground: Boolean = true,
-    private val onError: (Throwable) -> Unit = {},
+    private val abortInFlightOnBackground: Boolean,
+    private val onError: (Throwable) -> Unit,
+    startInBackground: Boolean,
 ) : AutoCloseable {
+    /**
+     * Creates a controller for [engine] whose transitions run on [scope].
+     *
+     * @param onError receives failures of the reloads (the engine keeps its previous configuration on failure).
+     */
+    public constructor(
+        engine: WhisperEngine,
+        scope: CoroutineScope,
+        abortInFlightOnBackground: Boolean = true,
+        onError: (Throwable) -> Unit = {},
+    ) : this(engine, scope, abortInFlightOnBackground, onError, startInBackground = false)
+
     private val transitions = Channel<Boolean>(Channel.CONFLATED)
 
     /** Foreground configuration to restore while the CPU fallback is installed; written only by its transitions. */
     private val foregroundConfig = AtomicReference<BackendConfig?>(null)
 
-    private val worker = scope.launch {
+    // Undispatched: with startInBackground the CPU reload is queued on the engine's thread before the constructor
+    // returns, so a transcription started afterwards runs behind it (#551).
+    private val worker = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (startInBackground) {
+            abortGpuCall()
+            apply(background = true)
+        }
         for (background in transitions) apply(background)
     }
 
@@ -51,7 +73,7 @@ public class WhisperBackgroundFallback(
 
     /** Call when the app enters the background (e.g. `UIApplicationDidEnterBackgroundNotification`). */
     public fun onEnterBackground() {
-        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveModelCall()
+        abortGpuCall()
         transitions.trySend(true)
     }
 
@@ -64,6 +86,10 @@ public class WhisperBackgroundFallback(
     override fun close() {
         transitions.close()
         worker.cancel()
+    }
+
+    private fun abortGpuCall() {
+        if (abortInFlightOnBackground && engine.usesGpu) engine.abortActiveModelCall()
     }
 
     private suspend fun apply(background: Boolean) {

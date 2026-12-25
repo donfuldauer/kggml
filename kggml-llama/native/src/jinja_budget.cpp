@@ -162,6 +162,10 @@ std::uint64_t string_cost(const jinja::string & s) noexcept {
 
 } // namespace
 
+void charge_work(std::uint64_t units) {
+    if (active != nullptr) active->copy(units);
+}
+
 void charge_copy_items(std::uint64_t n) {
     if (active != nullptr) active->copy(mul_sat(n, kCopyUnitsPerItem));
 }

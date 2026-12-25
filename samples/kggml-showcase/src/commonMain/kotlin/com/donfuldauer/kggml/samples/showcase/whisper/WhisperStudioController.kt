@@ -201,6 +201,7 @@ class WhisperStudioController(
     private val maxLevels: Int = DEFAULT_MAX_LEVELS,
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val audioGate: AudioGate = AudioGate(),
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(
         WhisperStudioState(
@@ -331,7 +332,11 @@ class WhisperStudioController(
     /** Starts live dictation from the microphone. */
     fun startLive() {
         val audioCapture = capture
-        if (!mutableState.value.canStartLive || audioCapture == null) return
+        if (closed || !mutableState.value.canStartLive || audioCapture == null) return
+        audioGate.acquire(AudioGate.DICTATION)?.let { reason ->
+            mutableState.update { it.copy(error = reason) }
+            return
+        }
         val wordTimestamps = mutableState.value.wordTimestamps
         val fitAudio = mutableState.value.fitAudio
         val sileroVad = mutableState.value.sileroVad
@@ -346,6 +351,7 @@ class WhisperStudioController(
             }
             loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps, fitAudio, sileroVad).collect(::onEvent)
         }
+        val _ = job?.invokeOnCompletion { audioGate.release(AudioGate.DICTATION) }
     }
 
     /** Stops the microphone; the last turn is still committed before the stream completes. */
@@ -432,7 +438,7 @@ class WhisperStudioController(
     private fun launchWork(initial: StudioActivity, block: suspend () -> Unit) {
         if (closed) return
         mutableState.update { it.copy(activity = initial, error = null) }
-        job = scope.launch {
+        val work = scope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -440,12 +446,15 @@ class WhisperStudioController(
                 throw e
             } catch (t: Throwable) {
                 mutableState.update { it.copy(error = t.describe(), partial = null) }
-            } finally {
-                stopSignal = null
-                mutableState.update {
-                    val silero = it.pendingSileroVad?.let { pending -> pending && it.vadModelPath != null } ?: it.sileroVad
-                    it.copy(activity = StudioActivity.IDLE, sileroVad = silero, pendingSileroVad = null, fileProgress = null)
-                }
+            }
+        }
+        job = work
+        // Not a `finally`: a cancel() right after this call ends the job before its body has started.
+        val _ = work.invokeOnCompletion {
+            stopSignal = null
+            mutableState.update {
+                val silero = it.pendingSileroVad?.let { pending -> pending && it.vadModelPath != null } ?: it.sileroVad
+                it.copy(activity = StudioActivity.IDLE, sileroVad = silero, pendingSileroVad = null, fileProgress = null)
             }
         }
     }
@@ -548,8 +557,7 @@ class WhisperStudioController(
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
-                current.reinitialize(config)
-                loadedConfig = config
+                reload(current, config)
             }
             current
         } else {
@@ -599,18 +607,46 @@ class WhisperStudioController(
                 streamChunkSizesMs = if (it.modelPath.trim() == loaded.modelPath) loaded.streamChunkSizesMs else emptyList(),
             )
         }
+        // Before the caller transcribes: an app that is already in the background (it may have gone there while the
+        // model loaded) queues the move to the CPU here, on the main thread, ahead of the transcription (#551).
         updateBackgroundFallback()
         return loaded
     }
 
+    /**
+     * Reloads [current] with [config] and a new background fallback: the old one would restore the configuration
+     * replaced here. It is installed even when the reload fails, because the engine then keeps its previous model,
+     * which must still leave the GPU in the background. That model may be the CPU fallback, so the next use after a
+     * failure opens the model again with the selected backend.
+     */
+    private suspend fun reload(current: Transcriber, config: BackendConfig) {
+        closeBackgroundFallback()
+        loadedConfig = null // unknown until the reload succeeds
+        try {
+            current.reinitialize(config)
+            loadedConfig = config
+        } finally {
+            updateBackgroundFallback()
+        }
+    }
+
+    /**
+     * Installs the background fallback of the loaded model unless the stress test is on. One already installed stays:
+     * it holds the configuration to restore when the app returns to the foreground.
+     */
     private fun updateBackgroundFallback() {
+        if (mutableState.value.backgroundStress) {
+            closeBackgroundFallback()
+        } else if (backgroundFallback == null) {
+            backgroundFallback = transcriber?.installBackgroundFallback(scope) { failure ->
+                mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+            }
+        }
+    }
+
+    private fun closeBackgroundFallback() {
         backgroundFallback?.close()
         backgroundFallback = null
-        val loaded = transcriber ?: return
-        if (mutableState.value.backgroundStress) return
-        backgroundFallback = loaded.installBackgroundFallback(scope) { failure ->
-            mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
-        }
     }
 
     /**
@@ -624,8 +660,7 @@ class WhisperStudioController(
     }
 
     private fun releaseTranscriber() {
-        backgroundFallback?.close()
-        backgroundFallback = null
+        closeBackgroundFallback()
         transcriber?.close()
         transcriber = null
         loadedConfig = null

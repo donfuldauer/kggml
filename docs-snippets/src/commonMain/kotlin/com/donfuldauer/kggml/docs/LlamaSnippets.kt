@@ -23,6 +23,8 @@ import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
 import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
+import com.donfuldauer.kggml.llama.multimodal.SpeechOptions
+import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizer
 import com.donfuldauer.kggml.models.GgmlType
 import com.donfuldauer.kggml.models.LlmRamEstimateOptions
 import com.donfuldauer.kggml.models.ModelHeaderInfo
@@ -73,6 +75,26 @@ internal suspend fun llamaEmbedBatch(modelPath: String, documents: List<String>)
     println(index(documents).size)
 }
 
+internal suspend fun llamaGenerateBatch(modelPath: String, prompt: String) {
+    // snippet:start llama-generate-batch
+    // Parallel sequences are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun drafts(question: String): List<String> = LlamaEngine(
+        modelPath = modelPath,
+        // Up to 4 sequences, which share the 8192 tokens of context.
+        contextConfig = LlamaContextConfig(contextLength = 8192, maxSequences = 4),
+    ).use { engine ->
+        // Different prompts, streamed: each event names the prompt it belongs to.
+        engine.generateBatch(listOf("Summarize: $question", "Translate to French: $question")).collect { (sequence, event) ->
+            if (event is TokenEvent.Token) println("$sequence: ${event.text}")
+        }
+        // Several answers to one prompt, which is evaluated only once.
+        engine.generateTextContinuations(question, count = 4).map { it.text }
+    }
+    // snippet:end llama-generate-batch
+    println(drafts(prompt).size)
+}
+
 internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg: ByteArray) {
     // snippet:start llama-vision
     // Vision input is experimental API (README, "Versioning and API stability").
@@ -111,6 +133,21 @@ internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: S
     }
     // snippet:end llama-audio
     println(summarize(pcm))
+}
+
+internal suspend fun llamaSpeech(modelPath: String, projectorPath: String) {
+    // snippet:start llama-speech
+    // Text-to-speech is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun speak(text: String, play: suspend (samples: FloatArray, sampleRate: Int) -> Unit) {
+        // Kokoro-82M-F32.gguf and its mmproj-Kokoro-82M-F16.gguf; no LlamaEngine and no install() needed
+        SpeechSynthesizer(modelPath, projectorPath).use { speech ->
+            // Mono PCM, sentence by sentence; cancelling the collector stops the model.
+            speech.speak(text, SpeechOptions(voice = "af_heart")).collect { chunk -> play(chunk, speech.sampleRate) }
+        }
+    }
+    // snippet:end llama-speech
+    speak("Hello from Kggml.") { samples, sampleRate -> println("${samples.size} samples at $sampleRate Hz") }
 }
 
 internal suspend fun inferenceTimings(llamaEngine: LlamaEngine, whisperEngine: WhisperEngine, audio: FloatArray) {

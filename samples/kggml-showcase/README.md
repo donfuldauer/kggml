@@ -10,7 +10,7 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`, or with a Moonshine streaming, Nemotron 3.5 ASR streaming or Parakeet TDT v3 model and `:kggml-transcribe` (+ `:kggml-transcribe-fastconformer`). |
-| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, a tool-calling demo (calculator, clock), thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
+| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, a tool-calling demo (calculator, clock), thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). **Speak** reads an answer aloud and **Talk** holds a voice conversation, with `:kggml-llama-multimodal`. |
 | **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`, plus **Upscale ×N** of the result with `:kggml-upscaler`. |
 
 Every engine screen has a **Use device profile** switch (`BackendConfig.useDeviceProfile`, on by default) and, once
@@ -35,8 +35,8 @@ callback.
   #402), NVIDIA's Nemotron 3.5 ASR streaming 0.6B Q4_K_M (496 MB, OpenMDW-1.1) and Parakeet TDT 0.6B v3 Q4_K_M (485 MB,
   CC-BY-4.0; its entry shows the attribution CC BY 4.0 requires), transcribe.cpp's GGUFs for the FastConformer add-on
   (#506), Silero VAD v6.2.0 (whisper.cpp's `ggml-silero-v6.2.0.bin`, 0.9 MB,
-  MIT), Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its `mmproj` projector, SD-Turbo Q8_0 and Stable
-  Diffusion v1.5, all public files on Hugging Face, plus the **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B
+  MIT), Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its `mmproj` projector, Kokoro 82M
+  (text-to-speech, 62 MB + a 208 MB projector, Apache-2.0, #414), SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face, plus the **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B
   (17.9 MB, BSD-3-Clause), a `CatalogSource.Direct` GitHub release asset checked against its published SHA-256.
   Each Hugging Face entry is a
   `CatalogSource.Hub` file (`HuggingFaceFile`) pinned to a commit, with the SHA-256 the Hub reports for it, so every
@@ -57,7 +57,8 @@ callback.
   KV cache / compute / overhead breakdown. Files that are not GGUF / Whisper ggml (e.g. `.safetensors`) say so.
   **Inspect a model file** does the same for any path.
 - **Use in Chat / Whisper / Diffusion** hands the installed path to the matching screen (a vision LLM also gets its
-  installed projector; the Silero VAD model turns on the Whisper screen's **Silero VAD** toggle).
+  installed projector; the Silero VAD model turns on the Whisper screen's **Silero VAD** toggle; **Use as voice** hands a
+  text-to-speech model and its projector to the chat).
 - **Model picker on every feature screen:** the Whisper, Chat (model and vision projector) and Diffusion screens list
   the downloaded models that fit them (installed catalog models, then other files in the model folder matched by
   extension: `.bin` for Whisper, `.gguf` for Chat with `mmproj…` files offered as projectors, `.safetensors` / `.ckpt`
@@ -142,6 +143,20 @@ callback.
   in the last exchange (the question as context, the reply as text). Scoring replaces the KV cache, so the next chat
   turn evaluates its whole prompt again.
 
+### Speak and voice conversation
+
+The **Voice conversation** panel of the chat (#414) uses a text-to-speech model, its projector and, for conversations, a
+Whisper model. Downloaded ones are filled in.
+
+- **Speak** under an answer plays it with `SpeechSynthesizer` (`:kggml-llama-multimodal`) while the audio is generated;
+  the button turns into **Stop**. The voices of the loaded model can be stepped through. The status line shows the
+  length of the speech and the time to its first audio.
+- **Talk** records a question (at most 30 s; press again to send it), transcribes it with the Whisper model, sends it as
+  a chat turn and speaks the answer. **Stop** ends any step. The Whisper model is closed before the chat answers; the
+  voice stays loaded in the `ResidentModelCache` like the chat model.
+- Playback is `AudioTrack` on Android, `AVAudioEngine` on iOS and `javax.sound.sampled` on the desktop
+  (`speech/Playback.*.kt`). No audio file is written.
+
 ## Diffusion Image Studio
 
 - **Models:** the catalog offers **SD-Turbo Q8_0** (2.0 GB, Stability AI Community License; powered by Stability AI), a
@@ -199,7 +214,8 @@ callback.
   the model again, since the profile is applied when an engine is created. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
   the CPU (see the root README, "Whisper and llama on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
-  the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
+  the engine to `CPU_ONLY` while the app is in the background, also when the app went there while the model was still
+  loading; the voice conversation does the same. With **Background stress test** on, the studio's fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono
@@ -322,6 +338,10 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     (enabled only with a microphone and a model that takes audio, record / stop, the 30 s cap, the clip reaching
     `chat` as `LlamaAudio.Pcm` in the capture's rate and channels, a clip alone, remove, microphone errors, an empty
     recording).
+  - `SpeechControllerTest` (`SpeechFakes.kt`): speaking an answer, voices, Stop while answering and speaking, a voice
+    conversation from the microphone to the speech, the 30 s cap, silence, a missing chat model, errors, another model
+    and close while speaking. `SpeechUiTest`: the **Speak** / **Stop** button, the voice panel, a conversation, **Use as
+    voice**.
   - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
     evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
     a failing token count still ends the streaming reply.
@@ -346,7 +366,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     load / streamed reply / KV snapshot, embeddings and grammar-constrained extraction, a builtin chat template's
     rendered prompt and token scoring, GGUF header inspection, and a typed diffusion load error, all on `CPU_ONLY`.
 - **desktopTest**: `DiskModelStoreDesktopTest` (real file system, synthetic GGUF header), `PngExportImageIoDesktopTest`
-  (the PNG encoder read back by `javax.imageio`) and `KggmlRuntimeInspectorDesktopTest`.
+  (the PNG encoder read back by `javax.imageio`), `PlaybackDesktopTest` (16-bit PCM conversion) and
+  `KggmlRuntimeInspectorDesktopTest`.
 
 ## macOS
 
@@ -483,6 +504,19 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    smaller chunk sizes (80 ms: soonest, possibly a little less accurate), and Parakeet's dictation commits each sentence
    after its pause. Note the load time and the transcription status line of each model and chunk size.
 
+### Speak and voice conversation on devices
+
+1. Run the showcase on a mid-range Android phone, an iPhone and the desktop. Download **Whisper tiny.en**, the Qwen2.5
+   0.5B chat model, **Kokoro 82M (text-to-speech)** and its projector in the Model Manager.
+2. Open the chat, press the talk button, ask a question aloud and press the button again.
+3. Expected: the question appears as your message, the answer streams in and is then spoken; the stage line names each
+   step. **Stop** ends listening, answering and speaking at once. A second question works without loading the voice
+   again.
+4. Say nothing and send: the status reads **Heard nothing** and the chat stays unchanged. Deny the microphone: the panel
+   shows the error.
+5. On the phones: other apps' audio comes back after the speech, and the app does not run out of memory with the chat
+   and speech models loaded.
+
 ### File transcription progress on a long recording
 
 1. Run the showcase on a mid-range Android phone and an iPhone with `ggml-base.en.bin` (CPU backend) and copy a
@@ -506,6 +540,11 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    was running at the moment of backgrounding it is aborted and the stream ends with an `InferenceCancelledException`
    error card; otherwise dictation continues on the CPU in the background. On return the engine is back on Metal
    and a new dictation works normally.
+5. Run the app from Xcode, so that iOS does not suspend it and its log is visible. Keep the toggle off, select
+   **Metal**, start a file transcription with a large model and switch apps at once, while the model is still loading.
+   Within 30 s, still in the background, the Xcode console shows whisper.cpp loading the model a second time with
+   `use gpu    = 0`. Return: the app was not terminated, the transcript completes, and the console shows another load
+   with `use gpu    = 1`.
 
 ### Metal on the iOS simulator and on an iPhone
 

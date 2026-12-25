@@ -104,12 +104,15 @@ tasks.named<Test>("jvmTest") {
     }
     // One test JVM loads every engine: one process == the one shared ggml runtime under test.
     maxParallelForks = 1
-    // Cap glibc per-thread malloc arenas on Linux: each EngineCoexistenceTest cycle spawns fresh single-threaded
-    // engine executors that allocate and free ~32 MB of ggml compute buffers (below glibc's 32 MB dynamic mmap
-    // threshold), which otherwise retains freed pages across up to 8*nproc arenas and looks like RSS growth.
-    if (System.getenv("MALLOC_ARENA_MAX") == null) {
-        environment("MALLOC_ARENA_MAX", "2")
-    }
+    // EngineCoexistenceTest finds native leaks by the growth of the resident set, so nothing else may grow it (#555):
+    // the Java heap has its full size from the start, and glibc (these variables do nothing on other hosts) uses one
+    // arena instead of one per thread and returns the engines' large compute buffers to the system when they are freed.
+    minHeapSize = "512m"
+    maxHeapSize = "512m"
+    jvmArgs("-XX:+AlwaysPreTouch")
+    environment("MALLOC_ARENA_MAX", "1")
+    environment("MALLOC_MMAP_THRESHOLD_", "131072")
+    environment("MALLOC_TRIM_THRESHOLD_", "131072")
     systemProperty("kggml.test.requireNative", requireNative.toString())
     inputs.property("kggml.requireNative", requireNative)
     testLogging {

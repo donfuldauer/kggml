@@ -13,11 +13,15 @@ import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.GenerationResult
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaPooling
+import com.donfuldauer.kggml.llama.multimodal.SpeechOptions as SynthesisOptions
+import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizer
+import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizerOptions
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
 import com.donfuldauer.kggml.transcribe.TranscribeEngine
@@ -109,8 +113,10 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.LlamaGenerate -> llama(scenario)
         is BenchmarkScenario.LlamaSpeculative -> llamaSpeculative(scenario)
         is BenchmarkScenario.LlamaEmbeddings -> llamaEmbeddings(scenario)
+        is BenchmarkScenario.LlamaParallel -> llamaParallel(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
         is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
+        is BenchmarkScenario.SpeechSynthesize -> speech(scenario)
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -296,6 +302,65 @@ internal class BenchmarkRunner(
         }
     }
 
+    /** `SpeechSynthesizer` (#414): one [BenchmarkScenario.SpeechSynthesize.TEXT] per repetition, the audio discarded. */
+    @OptIn(ExperimentalKggmlApi::class)
+    private suspend fun speech(scenario: BenchmarkScenario.SpeechSynthesize): Measurement {
+        val config = options.backendConfig
+        val (synthesizer, loads) = openMeasured {
+            SpeechSynthesizer(
+                scenario.modelPath,
+                scenario.projectorPath,
+                config,
+                SpeechSynthesizerOptions(allowBackendFallback = false),
+            )
+        }
+        return synthesizer.closing {
+            val speech = SynthesisOptions(seed = BenchmarkScenario.SpeechSynthesize.SEED)
+            val firstAudio = mutableListOf<Double>()
+            val times = mutableListOf<Double>()
+            var chunks = 0
+            var samples = 0
+            var peak = 0f
+            repeat(options.warmup + options.repetitions) { iteration ->
+                chunks = 0
+                samples = 0
+                var first = 0.0
+                val mark = timeSource.markNow()
+                synthesizer.speak(BenchmarkScenario.SpeechSynthesize.TEXT, speech).collect { chunk ->
+                    if (chunks++ == 0) first = mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+                    samples += chunk.size
+                    chunk.forEach { peak = maxOf(peak, it) }
+                }
+                if (iteration >= options.warmup) {
+                    times += mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+                    firstAudio += first
+                }
+            }
+            val audioMs = samples * MS_PER_S / synthesizer.sampleRate
+            Measurement(
+                backend = BackendSection(
+                    requested = options.backend.name,
+                    active = synthesizer.activeBackend.name,
+                    threads = resolvedThreads(synthesizer.backendConfig),
+                    flashAttention = synthesizer.backendConfig.useFlashAttention,
+                ),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    "firstAudioMs" to firstAudio,
+                    "synthesizeMs" to times,
+                    "realTimeFactor" to times.map { it / audioMs },
+                ),
+                details = mapOf(
+                    "audioMs" to JsonPrimitive(audioMs),
+                    "chunks" to JsonPrimitive(chunks),
+                    "textChars" to JsonPrimitive(BenchmarkScenario.SpeechSynthesize.TEXT.length),
+                    "voice" to JsonPrimitive(synthesizer.supportedVoices.firstOrNull()),
+                ),
+                valid = peak > SILENCE,
+            )
+        }
+    }
+
     private suspend fun llama(scenario: BenchmarkScenario.LlamaGenerate): Measurement {
         val config = options.backendConfig
         val contextConfig = llamaContextConfig()
@@ -470,6 +535,53 @@ internal class BenchmarkRunner(
         }
     }
 
+    /** The parallel workload (#421): every prompt in a generation of its own, then all of them in one batch. */
+    @OptIn(ExperimentalKggmlApi::class) // LlamaEngine.generateTextBatch, LlamaContextConfig.maxSequences (#421)
+    private suspend fun llamaParallel(scenario: BenchmarkScenario.LlamaParallel): Measurement {
+        val config = options.backendConfig
+        val contextConfig = llamaContextConfig().copy(maxSequences = BenchmarkScenario.LlamaParallel.SEQUENCES)
+        val generation = llamaGeneration(temperature = 0f).copy(maxTokens = BenchmarkScenario.LlamaParallel.MAX_TOKENS)
+        val (engine, loads) = openMeasured {
+            LlamaEngine(scenario.modelPath, config, contextConfig, LlamaEngineOptions(allowBackendFallback = false))
+        }
+        return engine.closing {
+            val prompts = BenchmarkScenario.LlamaParallel.prompts()
+            var fewestTokens = Int.MAX_VALUE
+
+            suspend fun tokensPerSecond(generate: suspend () -> List<GenerationResult>): Pair<List<Double>, List<GenerationResult>> {
+                repeat(options.warmup) { val _ = generate() }
+                var results = emptyList<GenerationResult>()
+                val rates = List(options.repetitions) {
+                    val mark = timeSource.markNow()
+                    results = generate()
+                    val seconds = mark.elapsedNow().toDouble(DurationUnit.SECONDS)
+                    fewestTokens = minOf(fewestTokens, results.minOf { result -> result.tokens.size })
+                    results.sumOf { result -> result.tokens.size } / seconds
+                }
+                return rates to results
+            }
+            val (sequential, sequentialResults) = tokensPerSecond { prompts.map { engine.generateText(it, generation) } }
+            val (batched, batchedResults) = tokensPerSecond { engine.generateTextBatch(prompts, generation) }
+            Measurement(
+                backend = engine.backendSection(options.backend),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    "sequentialTokensPerSecond" to sequential,
+                    "batchedTokensPerSecond" to batched,
+                    "batchedSpeedup" to speedups(sequential, batched),
+                ),
+                details = mapOf(
+                    "sequences" to JsonPrimitive(prompts.size),
+                    "promptTokens" to JsonPrimitive(prompts.sumOf { engine.tokenize(it, addSpecial = true, parseSpecial = true).size }),
+                    "generatedTokens" to JsonPrimitive(batchedResults.sumOf { it.tokens.size }),
+                    // Batched decoding may flip a near-tie, so equal texts are informative, not required.
+                    "equalTexts" to JsonPrimitive(sequentialResults.zip(batchedResults).count { (a, b) -> a.text == b.text }),
+                ),
+                valid = fewestTokens >= BenchmarkScenario.LlamaParallel.MIN_GENERATED_TOKENS,
+            )
+        }
+    }
+
     /** One generation's timing. [firstTokenMs] is `null` when no token was generated. */
     private class Generation(val firstTokenMs: Double?, val lastTokenMs: Double?, val tokens: Int, val text: String? = null) {
         /** (n - 1) tokens over the time between the first and the last one; `null` below two tokens. */
@@ -596,6 +708,9 @@ internal class BenchmarkRunner(
 
         private const val MS_PER_S = 1000.0
 
+        /** A speech whose loudest sample stays below this is silence, not a measurement. */
+        private const val SILENCE = 0.05f
+
         /** `0` when the runtime cannot be loaded (the scenario then reports why); [log] says why. */
         fun recommendedThreadsOrZero(log: (String) -> Unit): Int = try {
             KggmlRuntime.recommendedThreadCount()
@@ -622,7 +737,7 @@ internal class BenchmarkRunner(
             .mapValues { MetricSummary.of(it.value) }
 
         /**
-         * Speedup samples of the speculative workload (and, batched over single, of the embeddings workload): each rate
+         * Speedup samples of the speculative workload (and, batched over single, of the embeddings and parallel workloads): each rate
          * [withDraft] over the rate [withoutDraft] of the same repetition index (the two run one after the other). Pairs
          * with a non-positive rate are skipped; extra samples on either side are ignored.
          */
@@ -659,16 +774,17 @@ internal class BenchmarkRunner(
                 is BenchmarkScenario.TranscribeRun -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
                 is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
+                is BenchmarkScenario.LlamaParallel -> listOf(scenario.modelPath)
                 is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
+                is BenchmarkScenario.SpeechSynthesize -> listOf(scenario.modelPath, scenario.projectorPath)
             }
+            fun name(path: String) = path.substringAfterLast('/').substringAfterLast('\\')
             var result = message
-            paths.sortedByDescending { it.length }.forEach { path ->
-                val name = path.substringAfterLast('/').substringAfterLast('\\')
-                result = result.replace(path, name)
-                val directory = path.removeSuffix(name).trimEnd('/', '\\')
-                if (directory.isNotEmpty()) result = result.replace(directory, "<dir>")
-            }
+            // Every file before any directory: files may share one.
+            paths.sortedByDescending { it.length }.forEach { result = result.replace(it, name(it)) }
+            paths.map { it.removeSuffix(name(it)).trimEnd('/', '\\') }.filter { it.isNotEmpty() }.sortedByDescending { it.length }
+                .forEach { result = result.replace(it, "<dir>") }
             return result
         }
     }

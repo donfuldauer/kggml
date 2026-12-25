@@ -83,6 +83,9 @@ struct kggml_llama_context {
     /// Batch index of the last token of each sequence of the last kggml_llama_embed_batch() (#417); empty after any
     /// other decode.
     std::vector<int32_t> seq_outputs;
+    /// Batch index of each output of the last kggml_llama_decode_batch() (#421), whose outputs need not be adjacent;
+    /// empty after decode_tokens(), whose outputs start at outputs_first.
+    std::vector<int32_t> batch_outputs;
 
     std::atomic<bool> abort{false};
     /// The abort flag of another context this one also stops on: a speculative draft context follows its target's

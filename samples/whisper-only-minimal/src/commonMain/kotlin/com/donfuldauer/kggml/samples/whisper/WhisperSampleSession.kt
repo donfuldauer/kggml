@@ -98,15 +98,15 @@ data class TranscriptionReport(
  * engine through `WhisperEngine.reinitialize` (the runtime toggle); changing the model opens a new engine.
  * Calls are serialized; the engine itself additionally serializes all native work on its own thread.
  *
- * @param onEngineOpened called (inside the session lock) after a new engine was opened, e.g. to attach the iOS
- *   app-lifecycle observer.
+ * @param onEngineOpened called (inside the session lock) after a new engine was opened and before it
+ *   transcribes, e.g. to attach the iOS app-lifecycle observer.
  * @param onEngineClosing called (inside the session lock) before an engine is closed.
  */
 @OptIn(ExperimentalAtomicApi::class)
 class WhisperSampleSession(
     private val factory: SpeechEngineFactory = WhisperSpeechEngine.Factory,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    private val onEngineOpened: (SpeechEngine) -> Unit = {},
+    private val onEngineOpened: suspend (SpeechEngine) -> Unit = {},
     private val onEngineClosing: (SpeechEngine) -> Unit = {},
 ) : AutoCloseable {
     private val mutex = Mutex()

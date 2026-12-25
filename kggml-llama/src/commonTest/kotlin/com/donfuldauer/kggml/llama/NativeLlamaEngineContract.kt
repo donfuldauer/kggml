@@ -342,6 +342,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
 
+    /** #421: several sequences in one context (bodies in NativeBatchChecks.kt). */
+    @Test
+    fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)
+
     /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test
     fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }
@@ -508,6 +512,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun projectorsLoadNextToTheModelAndAudioPromptsWork() =
         nativeTest { NativeAudioChecks.run(modelPath, ::writeTempFile, ::deleteFile, { visionEngine() }, { cpuEngine() }) }
+
+    /** Text to speech with the multimodal add-on (#414, bodies in NativeSpeechChecks.kt). */
+    @Test
+    fun speechSynthesizersSpeak() = nativeTest { NativeSpeechChecks.run(modelPath, ::writeTempFile, ::deleteFile) }
 
     @Test
     fun unloadableProjectorsFailTyped() = nativeTest {

@@ -480,6 +480,35 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handl
     });
 }
 
+/// kggml_llama_decode_batch() on three arrays of the same length (copied into native memory: #218).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDecodeBatch)(JNIEnv * env, jclass, jlong handle, jintArray tokens,
+                                                    jintArray seq_ids, jintArray outputs) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || seq_ids == nullptr || outputs == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        const jsize count = env->GetArrayLength(tokens);
+        if (count <= 0 || env->GetArrayLength(seq_ids) != count || env->GetArrayLength(outputs) != count) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const auto copy = [&](jintArray from) {
+            std::vector<int32_t> values(static_cast<size_t>(count));
+            env->GetIntArrayRegion(from, 0, count, reinterpret_cast<jint *>(values.data()));
+            return values;
+        };
+        const std::vector<int32_t> ids = copy(tokens);
+        const std::vector<int32_t> seqs = copy(seq_ids);
+        const std::vector<int32_t> flags = copy(outputs);
+        return kggml_llama_decode_batch(from_handle<kggml_llama_context>(handle), ids.data(), seqs.data(), flags.data(),
+                                        count);
+    });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqCp)(JNIEnv *, jclass, jlong handle, jint seq_src, jint seq_dst) {
+    return jni_guard([&]() -> jint {
+        return kggml_llama_memory_seq_cp(from_handle<kggml_llama_context>(handle), seq_src, seq_dst);
+    });
+}
+
 /// kggml_llama_score() on `tokens` (copied into native memory, no critical region during the decode: #218). The
 /// rows are computed into native buffers and copied into the caller-sized output arrays afterwards (n_rows =
 /// tokens.length - first_scored + 1 entries in out_token_logprobs, n_rows * top_k in out_top_*, n_rows * n_queries in

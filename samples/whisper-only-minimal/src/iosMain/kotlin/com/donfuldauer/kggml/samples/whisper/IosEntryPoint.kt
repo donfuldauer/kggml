@@ -85,7 +85,12 @@ private class WhisperSampleScreen {
     private val inBackground = AtomicBoolean(false)
     private var lifecycleHandle: AutoCloseable? = null
     private val session = WhisperSampleSession(
-        onEngineOpened = { engine -> lifecycleHandle = engine.whisperEngine?.observeAppLifecycle(scope) },
+        // On the main thread: an app already in the background then moves to the CPU before its first transcription.
+        onEngineOpened = { engine ->
+            withContext(NonCancellable + Dispatchers.Main) {
+                lifecycleHandle = engine.whisperEngine?.observeAppLifecycle(scope)
+            }
+        },
         onEngineClosing = {
             lifecycleHandle?.close()
             lifecycleHandle = null

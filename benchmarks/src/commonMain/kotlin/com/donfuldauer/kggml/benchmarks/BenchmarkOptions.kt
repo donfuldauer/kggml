@@ -12,6 +12,9 @@ internal enum class BenchmarkEngine(val id: String) {
 
     /** `TranscribeEngine` (transcribe.cpp, Moonshine streaming, #402). */
     TRANSCRIBE("transcribe"),
+
+    /** `SpeechSynthesizer` of `kggml-llama-multimodal` (text-to-speech, #414). */
+    SPEECH("speech"),
 }
 
 /**
@@ -45,6 +48,9 @@ internal enum class LlamaWorkload(val id: String) {
 
     /** The same texts through `LlamaEngine.embed(text)` one by one and through `embed(texts)` in batches (#417). */
     EMBEDDINGS("embeddings"),
+
+    /** The same prompts through `LlamaEngine.generate` one by one and through one `generateBatch` call (#421). */
+    PARALLEL("parallel"),
 }
 
 /**
@@ -59,6 +65,7 @@ internal enum class LlamaWorkload(val id: String) {
  *   ([WhisperWorkload.TRANSCRIBE] by default).
  * @property llamaWorkload what a [BenchmarkEngine.LLAMA] scenario runs ([LlamaWorkload.GENERATE] by default).
  * @property draft the draft model file of [LlamaWorkload.SPECULATIVE] (required there, rejected elsewhere).
+ * @property projector the projector file of a [BenchmarkEngine.SPEECH] scenario (required there, rejected elsewhere).
  * @property backend the requested compute backend.
  * @property threads CPU threads, `0` for [BackendConfig.AUTO_THREADS].
  * @property repetitions measured repetitions on one engine.
@@ -74,6 +81,7 @@ internal data class BenchmarkOptions(
     val workload: WhisperWorkload = WhisperWorkload.TRANSCRIBE,
     val llamaWorkload: LlamaWorkload = LlamaWorkload.GENERATE,
     val draft: String? = null,
+    val projector: String? = null,
     val backend: ComputeBackend,
     val threads: Int,
     val repetitions: Int,
@@ -96,6 +104,7 @@ internal data class BenchmarkOptions(
         const val AUDIO = "audio"
         const val WORKLOAD = "workload"
         const val DRAFT = "draft"
+        const val PROJECTOR = "projector"
         const val BACKEND = "backend"
         const val THREADS = "threads"
         const val REPETITIONS = "repetitions"
@@ -104,8 +113,9 @@ internal data class BenchmarkOptions(
         const val OUT = "out"
 
         /** Every option name. */
-        val NAMES: Set<String> =
-            setOf(SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, DRAFT, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
+        val NAMES: Set<String> = setOf(
+            SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, DRAFT, PROJECTOR, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT,
+        )
 
         private const val DEFAULT_REPETITIONS = 5
         private const val DEFAULT_WARMUP = 1
@@ -115,13 +125,14 @@ internal data class BenchmarkOptions(
         val USAGE: String = """
             |Options (all --name value):
             |  --scenario <id>            scenario id echoed into the report (required)
-            |  --engine <e>               noop | whisper | llama | diffusion | transcribe (required)
-            |  --model <path>             model file (whisper, llama, diffusion, transcribe)
+            |  --engine <e>               noop | whisper | llama | diffusion | transcribe | speech (required)
+            |  --model <path>             model file (every engine but noop)
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper, transcribe)
             |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
             |                             transcribe: transcribe | stream (default transcribe);
-            |                             llama: generate | speculative | embeddings (default generate)
+            |                             llama: generate | speculative | embeddings | parallel (default generate)
             |  --draft <path>             draft model file (llama, --workload speculative only)
+            |  --projector <path>         projector file (speech only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
             |  --threads <n>              CPU threads, 0 = automatic (default 0)
             |  --repetitions <n>          measured repetitions (default $DEFAULT_REPETITIONS)
@@ -180,6 +191,10 @@ internal data class BenchmarkOptions(
             val speculative = engine == BenchmarkEngine.LLAMA && llamaWorkload == LlamaWorkload.SPECULATIVE
             require(!speculative || !draft.isNullOrBlank()) { "--$DRAFT is required for --$WORKLOAD speculative" }
             require(speculative || draft == null) { "--$DRAFT is only for llama --$WORKLOAD speculative" }
+            val projector = values[PROJECTOR]
+            require((engine == BenchmarkEngine.SPEECH) == !projector.isNullOrBlank()) {
+                "--$PROJECTOR is required for speech and only for speech"
+            }
             val backendName = values[BACKEND] ?: ComputeBackend.CPU_ONLY.name
             val backend = requireNotNull(ComputeBackend.entries.firstOrNull { it.name == backendName }) {
                 "unknown backend '$backendName' (${ComputeBackend.entries.joinToString()})"
@@ -192,6 +207,7 @@ internal data class BenchmarkOptions(
                 workload = workload,
                 llamaWorkload = llamaWorkload,
                 draft = draft,
+                projector = projector,
                 backend = backend,
                 threads = values.int(THREADS, 0, 0..BackendConfig.MAX_CPU_THREADS),
                 repetitions = values.int(REPETITIONS, DEFAULT_REPETITIONS, 1..Int.MAX_VALUE),

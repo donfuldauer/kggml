@@ -94,6 +94,27 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * [SEQUENCES] different prompts, greedy, [MAX_TOKENS] tokens each: one `LlamaEngine.generate` call after the other,
+     * then all of them in one `generateBatch` call (#421), on the same engine and with full prefills. `invalid` when a
+     * repetition generates fewer than [MIN_GENERATED_TOKENS] tokens for a prompt.
+     */
+    data class LlamaParallel(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val SEQUENCES: Int = 4
+            const val MAX_TOKENS: Int = 64
+            const val MIN_GENERATED_TOKENS: Int = 32
+
+            /** How many numbers each prompt asks for: more than fit in [MAX_TOKENS]. */
+            private const val NUMBERS: Int = 200
+
+            /** Prompts that do not reach the end of the answer early, and part at their first words. */
+            fun prompts(): List<String> = List(SEQUENCES) { i ->
+                "${i + 1}. Count from ${i * NUMBERS + 1} to ${(i + 1) * NUMBERS}, separated by spaces:"
+            }
+        }
+    }
+
     /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
     data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -103,6 +124,17 @@ internal sealed interface BenchmarkScenario {
             const val SAMPLE_STEPS: Int = 1
             const val CFG_SCALE: Float = 1.0f
             const val SEED: Long = 42
+        }
+    }
+
+    /**
+     * `SpeechSynthesizer.speak` of [TEXT] with the model's default voice (text-to-speech, #414): two sentences, so the
+     * first audio arrives before the speech is complete.
+     */
+    data class SpeechSynthesize(override val id: String, val modelPath: String, val projectorPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val TEXT: String = "The quick brown fox jumps over the lazy dog near the river. It is a bright, cold day in April."
+            const val SEED: Int = 42
         }
     }
 
@@ -121,15 +153,7 @@ internal sealed interface BenchmarkScenario {
                         WhisperWorkload.STREAM_FIT_AUDIO -> WhisperStream(id, model(), audio, fitAudio = true)
                     }
                 }
-                BenchmarkEngine.LLAMA -> when (options.llamaWorkload) {
-                    LlamaWorkload.GENERATE -> LlamaGenerate(id, model())
-                    LlamaWorkload.SPECULATIVE -> LlamaSpeculative(
-                        id,
-                        model(),
-                        resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
-                    )
-                    LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model())
-                }
+                BenchmarkEngine.LLAMA -> llama(options, model(), resolve)
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
                 BenchmarkEngine.TRANSCRIBE -> TranscribeRun(
                     id,
@@ -137,6 +161,25 @@ internal sealed interface BenchmarkScenario {
                     resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" }),
                     stream = options.workload == WhisperWorkload.STREAM,
                 )
+                BenchmarkEngine.SPEECH -> SpeechSynthesize(
+                    id,
+                    model(),
+                    resolve(requireNotNull(options.projector) { "--${BenchmarkOptions.PROJECTOR} is required" }),
+                )
+            }
+        }
+
+        private fun llama(options: BenchmarkOptions, model: String, resolve: (String) -> String): BenchmarkScenario {
+            val id = options.scenarioId
+            return when (options.llamaWorkload) {
+                LlamaWorkload.GENERATE -> LlamaGenerate(id, model)
+                LlamaWorkload.SPECULATIVE -> LlamaSpeculative(
+                    id,
+                    model,
+                    resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
+                )
+                LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model)
+                LlamaWorkload.PARALLEL -> LlamaParallel(id, model)
             }
         }
     }

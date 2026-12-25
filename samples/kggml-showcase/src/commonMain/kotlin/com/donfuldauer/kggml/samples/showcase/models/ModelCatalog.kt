@@ -26,6 +26,10 @@ enum class ModelKind(val label: String) {
 
     /** whisper.cpp's Silero voice activity detection model, used by the Whisper Studio's Silero VAD toggle (#302). */
     VAD("Voice activity detection (whisper.cpp Silero VAD)"),
+
+    /** A text-to-speech model for `SpeechSynthesizer` (#414): the chat's "Speak" and voice conversation. */
+    TEXT_TO_SPEECH("Text-to-speech (llama.cpp + libmtmd)"),
+    TEXT_TO_SPEECH_PROJECTOR("Text-to-speech projector (libmtmd mmproj)"),
 }
 
 /**
@@ -66,7 +70,7 @@ sealed interface CatalogSource {
  * @property sha256 expected SHA-256 (64 hex digits). Every [CatalogSource.Hub] entry has one (the Hub's LFS digest at
  *   the pinned commit); only a [CatalogSource.Direct] entry may leave it `null`, which downloads unverified and the
  *   UI says so.
- * @property projectorId catalog id of the `mmproj` file a vision LLM needs.
+ * @property projectorId catalog id of the `mmproj` file a vision LLM or a text-to-speech model needs.
  * @property diffusionPreset settings a diffusion model is made for, applied when it is chosen.
  * @property attribution the credit the model's license requires wherever the app offers it (CC BY 4.0: title, author,
  *   license and source, and that the file was modified), shown on its Models tab entry; `null` when none is required.
@@ -240,6 +244,36 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         approxSizeBytes = 103_769_856L,
         license = "Apache-2.0",
         sha256 = "7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd",
+    ),
+    // Kokoro (#414): 54 voices, 24 kHz, faster than real time on a CPU; the projector holds most of the network.
+    CatalogModel(
+        id = "kokoro-82m-f32",
+        displayName = "Kokoro 82M (text-to-speech)",
+        kind = ModelKind.TEXT_TO_SPEECH,
+        source = hub(
+            repo = "ggml-org/Kokoro-82M-GGUF",
+            path = "Kokoro-82M-F32.gguf",
+            commit = "ed4a98eab16351c7d803ff011e88267a5b036666",
+        ),
+        fileName = "Kokoro-82M-F32.gguf",
+        approxSizeBytes = 61_774_240L,
+        license = "Apache-2.0",
+        sha256 = "be19298184f1a2577eb20e4689f1e2b315cbf474c39e113f192991fef3c85c6e",
+        projectorId = "kokoro-82m-mmproj-f16",
+    ),
+    CatalogModel(
+        id = "kokoro-82m-mmproj-f16",
+        displayName = "Kokoro 82M projector",
+        kind = ModelKind.TEXT_TO_SPEECH_PROJECTOR,
+        source = hub(
+            repo = "ggml-org/Kokoro-82M-GGUF",
+            path = "mmproj-Kokoro-82M-F16.gguf",
+            commit = "ed4a98eab16351c7d803ff011e88267a5b036666",
+        ),
+        fileName = "mmproj-Kokoro-82M-F16.gguf",
+        approxSizeBytes = 208_456_512L,
+        license = "Apache-2.0",
+        sha256 = "071d20f53b7c5d64b08a24bff5dfb77c2ea0df843a7c6c2356998a735ec6929d",
     ),
     // Distilled SD 2.1 (SD-Turbo): a usable 512x512 image in 1-4 steps without classifier-free guidance, i.e. 1-4
     // UNet passes instead of 40 for SD 1.5 at 20 steps with CFG. f16 weights with q8_0 matrices for stable-diffusion.cpp

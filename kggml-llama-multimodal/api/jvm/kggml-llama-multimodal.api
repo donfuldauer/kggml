@@ -4,3 +4,74 @@ public final class com/donfuldauer/kggml/llama/multimodal/LlamaMultimodal {
 	public final fun isInstalled ()Z
 }
 
+public final class com/donfuldauer/kggml/llama/multimodal/SpeakerReference {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference$Companion;
+	public static final field MAX_SECONDS I
+	public fun <init> ([FI)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSampleRate ()I
+	public final fun getSamples ()[F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/multimodal/SpeakerReference$Companion {
+}
+
+public final class com/donfuldauer/kggml/llama/multimodal/SpeechOptions {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;Ljava/lang/String;Ljava/lang/Integer;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;Ljava/lang/String;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun copy (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;Ljava/lang/String;Ljava/lang/Integer;)Lcom/donfuldauer/kggml/llama/multimodal/SpeechOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/multimodal/SpeechOptions;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;Ljava/lang/String;Ljava/lang/Integer;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/multimodal/SpeechOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getSeed ()Ljava/lang/Integer;
+	public final fun getSpeakerReference ()Lcom/donfuldauer/kggml/llama/multimodal/SpeakerReference;
+	public final fun getVoice ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/multimodal/SpeechSynthesizer : com/donfuldauer/kggml/core/InferenceEngine {
+	public final fun abortActiveSpeech ()Z
+	public fun close ()V
+	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
+	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
+	public final fun getModelPath ()Ljava/lang/String;
+	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;
+	public final fun getProjectorPath ()Ljava/lang/String;
+	public final fun getSampleRate ()I
+	public final fun getSupportedVoices ()Ljava/util/List;
+	public final fun getSupportsSpeakerReference ()Z
+	public fun isClosed ()Z
+	public final fun isSpeaking ()Z
+	public final fun speak (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeechOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun speak$default (Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizer;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/multimodal/SpeechOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class com/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerKt {
+	public static final fun SpeechSynthesizer (Ljava/lang/String;Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun SpeechSynthesizer$default (Ljava/lang/String;Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions {
+	public fun <init> ()V
+	public fun <init> (Z)V
+	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/multimodal/SpeechSynthesizerOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowBackendFallback ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

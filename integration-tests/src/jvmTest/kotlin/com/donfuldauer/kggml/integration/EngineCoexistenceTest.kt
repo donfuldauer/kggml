@@ -15,7 +15,9 @@ import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.TranscriptionResult
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
+import javax.management.ObjectName
 import kotlin.math.roundToLong
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -189,28 +191,39 @@ class EngineCoexistenceTest {
     fun repeatedOpenInferCloseCyclesKeepTheResidentSetBounded() = runBlocking {
         val status = File("/proc/self/status")
         suspend fun cycle() = coroutineScope {
-            val whisper = async(Dispatchers.Default) { whisperEngine().use { it.run(5) } }
-            val llama = async(Dispatchers.Default) { llamaEngine().use { it.run("ab z") } }
+            // closeAndAwait: close() returns before the engine thread has freed the native memory, which would count the
+            // engines still being released.
+            val whisper = async(Dispatchers.Default) {
+                val engine = whisperEngine()
+                try {
+                    engine.run(5)
+                } finally {
+                    engine.closeAndAwait()
+                }
+            }
+            val llama = async(Dispatchers.Default) {
+                val engine = llamaEngine()
+                try {
+                    engine.run("ab z")
+                } finally {
+                    engine.closeAndAwait()
+                }
+            }
             whisper.await()
             llama.await()
         }
         withTimeout(5.minutes) {
-            // Warm-up: allocator pools and malloc arenas, the ggml backend registry, JIT, and the JVM heap growing to its
-            // working size. That one-off growth depends on the host (cores, RAM) and is not a leak, so it is excluded.
+            // Warm-up: the ggml backend registry, JIT, and what earlier tests of this JVM leave to be released.
             repeat(WARM_UP_CYCLES) { cycle() }
             if (residentKb(status) == null) return@withTimeout // not Linux: nothing to measure
             val samples = List(MEASURED_CYCLES) {
                 cycle()
                 checkNotNull(residentKb(status))
             }
-            // A leak grows the resident set across the whole measured window; the allocator does not. After warm-up it
-            // can still oscillate with JVM GC sawtooths (gradual ramp over several cycles followed by a sharp drop,
-            // which biases the median of consecutive single-cycle deltas upward) or make a one-off allocator/arena step
-            // (tens of MB when glibc promotes a compute buffer into a heap arena) and then plateau. Taking the Theil-Sen
-            // slope (median of pairwise slopes) on each half of the measured window and checking their minimum eliminates
-            // GC sawtooth bias and absorbs any single one-off step (which can affect at most one half), while a genuine
-            // leak of ~1.5-2 MB per cycle (far less than one engine's model plus contexts) lifts both halves above the
-            // 1 MB/cycle bound. The total-growth backstop catches unbounded growth even if it only appears late.
+            // jvmTest runs this JVM with a pre-touched heap of fixed size (integration-tests/build.gradle.kts), and
+            // residentKb() trims malloc's free memory, so without a leak the resident set grows by some 20-60 KB per cycle
+            // and a leak of 512 KB per cycle measures as 550 KB (#555). The minimum of the slopes of both halves absorbs a
+            // one-off step, which affects at most one half; the total-growth bound catches growth that starts late.
             val slope = RssSlopeEstimator.sustainedSlopeKbPerCycle(samples)
             val totalKb = samples.last() - samples.first()
             val trace = "VmRSS per cycle in MB: " + samples.joinToString { (it / 1024).toString() }
@@ -230,18 +243,29 @@ class EngineCoexistenceTest {
         }
     }
 
+    /**
+     * The resident set after malloc returned its free memory to the system: free blocks would otherwise count as in use,
+     * and hide a leak that fills them. `null` when this is not Linux.
+     */
     private fun residentKb(status: File): Long? =
         if (!status.isFile) {
             null
         } else {
+            // glibc's malloc_trim(0), as `jcmd <pid> System.trim_native_heap` runs it (JDK 17.0.9 and later).
+            val _ = ManagementFactory.getPlatformMBeanServer().invoke(
+                ObjectName("com.sun.management:type=DiagnosticCommand"),
+                "systemTrimNativeHeap",
+                emptyArray(),
+                emptyArray(),
+            )
             status.readLines().firstOrNull { it.startsWith("VmRSS:") }?.filter(Char::isDigit)?.toLongOrNull()
         }
 
     private companion object {
-        const val WARM_UP_CYCLES = 5
-        const val MEASURED_CYCLES = 26
-        const val MAX_SLOPE_KB_PER_CYCLE = 1024L
-        const val MAX_TOTAL_GROWTH_KB = 96L * 1024
+        const val WARM_UP_CYCLES = 30
+        const val MEASURED_CYCLES = 30
+        const val MAX_SLOPE_KB_PER_CYCLE = 256L
+        const val MAX_TOTAL_GROWTH_KB = 32L * 1024
 
         val CPU = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2)
         val SMALL = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingContextLength = 64)

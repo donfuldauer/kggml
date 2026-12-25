@@ -107,7 +107,14 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(bench.validate_manifest(manifest), [])
         self.assertEqual(
             [m["id"] for m in bench.select_models(manifest, "ci", None)],
-            ["whisper-tiny-en-q8", "moonshine-streaming-tiny-q8", "llama-qwen05-q4km", "diffusion-sdxs-512"],
+            [
+                "whisper-tiny-en-q8",
+                "moonshine-streaming-tiny-q8",
+                "llama-qwen05-q4km",
+                "diffusion-sdxs-512",
+                "speech-kokoro-82m-f32",
+                "speech-kokoro-82m-mmproj-f16",
+            ],
         )
         self.assertEqual(len(bench.select_models(manifest, "extended", None)), len(manifest["models"]))
         self.assertEqual(
@@ -129,7 +136,9 @@ class ManifestTest(unittest.TestCase):
                 ("moonshine-streaming-tiny-q8-stream", "stream"),
                 ("llama-qwen05-q4km", None),
                 ("llama-qwen05-q4km-embeddings", "embeddings"),
+                ("llama-qwen05-q4km-parallel", "parallel"),
                 ("diffusion-sdxs-512", None),
+                ("speech-kokoro-82m-f32", None),
             ],
         )
         wanted = ["noop", "whisper-tiny-en-q8-stream-fit-audio", "whisper-tiny-en-q8-stream"]
@@ -168,6 +177,21 @@ class ManifestTest(unittest.TestCase):
                 broken = copy.deepcopy(manifest)
                 next(m for m in broken["models"] if m["id"] == model_id)["embeddings"] = value
                 self.assertTrue(any("embeddings must be true" in e for e in bench.validate_manifest(broken)))
+
+    def test_parallel_scenario_only_on_llama_entries_that_ask_for_it(self) -> None:
+        manifest = bench.load_manifest()
+        wanted = ["llama-qwen05-q4km-parallel"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual(
+            [(sid, m["id"], w) for sid, m, w in bench.plan_scenarios(selected, wanted)],
+            [("llama-qwen05-q4km-parallel", "llama-qwen05-q4km", "parallel")],
+        )
+        self.assertEqual(bench.metric_direction("batchedTokensPerSecond"), "higher")
+        for model_id, value in (("whisper-tiny-en-q8", True), ("llama-qwen05-q40", "yes")):
+            with self.subTest(model=model_id):
+                broken = copy.deepcopy(manifest)
+                next(m for m in broken["models"] if m["id"] == model_id)["parallel"] = value
+                self.assertTrue(any("parallel must be true" in e for e in bench.validate_manifest(broken)))
 
     def test_child_args_pass_the_workload(self) -> None:
         args = bench.child_args(
@@ -223,6 +247,39 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(args[args.index("--workload") + 1], "speculative")
         self.assertEqual(args[args.index("--draft") + 1], "d.gguf")
         self.assertNotIn("--draft", bench.child_args("l", "llama", "CPU_ONLY", Path("o.json"), Path("m.gguf"), None, 5))
+
+    def test_a_speech_scenario_brings_its_projector(self) -> None:
+        manifest = bench.load_manifest()
+        wanted = ["noop", "speech-kokoro-82m-f32"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual([m["id"] for m in selected], ["speech-kokoro-82m-f32", "speech-kokoro-82m-mmproj-f16"])
+        plan = bench.plan_scenarios(selected, wanted)
+        self.assertEqual([(sid, w) for sid, _, w in plan], [("speech-kokoro-82m-f32", None)])
+        self.assertEqual(bench.projector_id(plan[0][1]), "speech-kokoro-82m-mmproj-f16")
+        self.assertIsNone(bench.projector_id({"id": "l", "engine": "llama"}))
+        with self.assertRaises(bench.BenchmarkError):
+            bench.select_models(manifest, "ci", ["speech-kokoro-82m-mmproj-f16"])  # a file, not a scenario
+        args = bench.child_args(
+            "s", "speech", "CPU_ONLY", Path("o.json"), Path("m.gguf"), None, 5, projector=Path("p.gguf")
+        )
+        self.assertEqual(args[args.index("--projector") + 1], "p.gguf")
+
+    def test_rejects_invalid_projectors(self) -> None:
+        manifest = bench.load_manifest()
+        index = {m["id"]: i for i, m in enumerate(manifest["models"])}
+        speech, projector = index["speech-kokoro-82m-f32"], index["speech-kokoro-82m-mmproj-f16"]
+        cases: list[tuple[str, int, str, Any]] = [
+            ("must be the id of a speech-projector", speech, "projector", None),
+            ("must be the id of a speech-projector", speech, "projector", "llama-qwen05-q4km"),
+            ("must be in 'ci'", projector, "set", "extended"),
+            ("only for speech", index["llama-qwen05-q4km"], "projector", "speech-kokoro-82m-mmproj-f16"),
+        ]
+        for expected, i, key, value in cases:
+            with self.subTest(expected=expected, value=value):
+                broken = copy.deepcopy(manifest)
+                broken["models"][i][key] = value
+                errors = bench.validate_manifest(broken)
+                self.assertTrue(any(expected in e for e in errors), errors)
 
     def test_rejects_invalid_drafts(self) -> None:
         manifest = bench.load_manifest()
