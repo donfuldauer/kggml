@@ -281,6 +281,55 @@ val image = engine.generateImage(
   ([`native/README.md`](native/README.md#controlnet-and-canny-edges-419)), so its edges differ from `sd-cli --canny`.
 - **Cancellation** takes effect between steps, as without a control image.
 
+## Step caches
+
+A step cache reuses or predicts the model's output on some denoising steps instead of running the model (#423,
+`@ExperimentalKggmlApi`). The picture changes a little:
+
+```kotlin
+val mode = DiffusionCacheMode.SPECTRUM
+check(mode in engine.modelInfo.supportedCacheModes)
+engine.generate(DiffusionGenerationParams(prompt, sampleSteps = 20, seed = 42, cache = DiffusionCache(mode)))
+    .collect { event -> if (event is DiffusionEvent.Completed) println("${event.cachedSteps} steps skipped") }
+```
+
+| Mode | Models | How it works | `threshold` |
+| --- | --- | --- | --- |
+| `SPECTRUM` | UNet and DiT | After 4 full steps the model runs only every few steps, less often as the generation goes on; the others are predicted. The number of skipped steps depends only on the step count. | none |
+| `UCACHE` | UNet: SD 1.x, 2.x, XL | Reuses the last output while the estimated error stays below the threshold. | 1.0 |
+| `EASYCACHE` | DiT: SD 3.5, Flux, Z-Image, Qwen-Image, ... | Reuses the last output while the change estimated from the input stays below the threshold. | 0.2 |
+| `DBCACHE` | DiT | Reuses the last output while the input has changed by less than the threshold. | 0.08 |
+
+Measured with the `step-cache` workload of [`:benchmarks`](../benchmarks/README.md) at each mode's default settings:
+one 256x256 image, 20 Euler steps, `cfgScale = 5`, `CPU_ONLY` with 4 threads on a 4-core cloud VM (Intel Xeon, 2.10 GHz).
+The times include the text encoders and the VAE. PSNR compares the picture with the uncached one (higher = more alike).
+
+| Model | Mode | Steps skipped | Time | Speed-up | PSNR |
+| --- | --- | --- | --- | --- | --- |
+| SD 1.5 Q8_0 (2 runs) | none | 0 of 20 | 97 / 102 s | | |
+| | `UCACHE` | 9 of 20 | 55 / 63 s | 1.8x / 1.6x | 19.1 dB |
+| | `SPECTRUM` | 9 of 20 | 55 / 68 s | 1.8x / 1.5x | 21.8 dB |
+| SD 3.5 medium Q4_0, CLIP-L + CLIP-G (1 run) | none | 0 of 20 | 296 s | | |
+| | `EASYCACHE` | 9 of 20 | 180 s | 1.6x | 24.7 dB |
+| | `DBCACHE` | 4 of 20 | 248 s | 1.2x | 24.0 dB |
+| | `SPECTRUM` | 9 of 20 | 160 s | 1.8x | 23.1 dB |
+
+Speed on GPUs and phones has not been measured ([manual check](#manual-check-step-caches-423)).
+
+- **Recommended settings.** Start with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and 20 or more steps. When the picture
+  drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or use `UCACHE` / `EASYCACHE` with a lower
+  `threshold`. The right threshold depends on the model, sampler and step count, so check `cachedSteps`.
+- **Few-step models** (SD-Turbo, SDXS, LCM, Lightning) gain nothing: the first steps always run the model.
+- **Rejected requests.** A mode the model does not support, and `SPECTRUM` with the `EULER_CFG_PP` / `EULER_A_CFG_PP`
+  samplers, throw `InvalidInputException` before any work; stable-diffusion.cpp would silently sample without a cache.
+- **Samplers with two model runs per step** (`HEUN`, `DPM2`, `DPMPP_2S_A`, `RES_2S`): `EASYCACHE`, `UCACHE` and `DBCACHE` only
+  ever skip one of the two, so they gain less.
+- It combines with batches (each image has its own cache), LoRAs, image-to-image, previews, cancellation and
+  `keepTextEncoderOnCpu` / `keepVaeOnCpu`. With a ControlNet use `SPECTRUM`: a step the other modes skip still runs the
+  ControlNet.
+- **TaylorSeer and Cache-DiT**, stable-diffusion.cpp's two other modes, are not offered: at the pinned commit they do the same
+  as `DBCACHE` ([`native/README.md`](native/README.md#step-caches-423)).
+
 ## Backends
 
 `BackendConfig` is applied when the model is loaded:
