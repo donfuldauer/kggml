@@ -27,9 +27,9 @@ internal object KggmlDiffusionJni {
 
     /**
      * width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels,
-     * mask width / height / channels, preview_mode, preview_interval, preview_noisy.
+     * mask width / height / channels, preview_mode, preview_interval, preview_noisy, batch_count.
      */
-    const val GENERATE_INT_COUNT: Int = 16
+    const val GENERATE_INT_COUNT: Int = 17
 
     /** cfg_scale, distilled_guidance, strength. */
     const val GENERATE_FLOAT_COUNT: Int = 3
@@ -67,7 +67,7 @@ internal object KggmlDiffusionJni {
      * [loraWeights] are the request's LoRAs (#411), both null or of the same length. [listener] (may be null) is
      * called back on this thread for every progress point and every requested live preview (#410). On OK [outDims]
      * holds width, height, channels and `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before
-     * returning.
+     * returning. The images of a batch (batch_count > 1, #422) go to [listener] instead, one new array each.
      */
     @JvmStatic external fun nativeGenerate(
         handle: Long,
@@ -94,6 +94,9 @@ internal object KggmlDiffusionJni {
     /** Test hook: creates a model-less stub context (abort flag + simulated generation only). */
     @JvmStatic external fun nativeTestContextCreateStub(outHandle: LongArray): Int
 
+    /** Test hook: a context whose [nativeGenerate] runs stable-diffusion.cpp's `generate_image()` on a fake model (#422). */
+    @JvmStatic external fun nativeTestContextCreateImageModel(outHandle: LongArray): Int
+
     /** Test hook: makes a stub context accept (`1`) or reject (`0`) init images (#291). */
     @JvmStatic external fun nativeTestSetVaeEncoder(handle: Long, vaeEncoder: Int): Int
 
@@ -101,7 +104,8 @@ internal object KggmlDiffusionJni {
      * Test hook: the real generation machinery with [encodeTiles] VAE encode tiles, [steps] simulated steps and
      * [decodeTiles] VAE decode tiles (0 = no such phase), and a deterministic RGB8 gradient. [preview] = preview_mode,
      * preview_interval, preview_noisy (#410; `null` = none): the simulated steps then emit latent-resolution frames with
-     * pixel (x, y) = {step, x, y} through the real preview dispatch, scaled up to [width] x [height].
+     * pixel (x, y) = {step, x, y} through the real preview dispatch, scaled up to [width] x [height]. [batchCount] images
+     * (#422), the blue channel of image i raised by i.
      */
     @JvmStatic external fun nativeTestSimulateGenerate(
         handle: Long,
@@ -110,6 +114,7 @@ internal object KggmlDiffusionJni {
         decodeTiles: Int,
         width: Int,
         height: Int,
+        batchCount: Int,
         preview: IntArray?,
         listener: DiffusionProgressListener?,
         outDims: IntArray,

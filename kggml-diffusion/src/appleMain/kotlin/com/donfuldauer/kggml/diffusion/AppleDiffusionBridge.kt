@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.diffusion
 import cnames.structs.kggml_diffusion_context
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_abort_requested
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_abort
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_last_error
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_context_create
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_context_default_params
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_context_free
@@ -17,6 +18,7 @@ import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_free
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_view
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_last_error
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_lora
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_image_index
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_phase
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_register_vocab
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_request_abort
@@ -58,7 +60,7 @@ import kotlinx.cinterop.value
  * The generated RGB8 image is copied into a `ByteArray` and its native buffer is released with
  * `kggml_diffusion_image_free()` in a `finally`, so it never outlives the call. Progress reaches the
  * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path), and so do live
- * previews (#410), each frame copied once into a `ByteArray`. Every C entry
+ * previews (#410) and the images of a batch (#422), each copied once into a `ByteArray`. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The init /
  * mask pixels of an image-to-image request are pinned (`usePinned`, which does not block the GC) for the call and
  * read in place, never copied. The
@@ -168,9 +170,13 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.preview_mode = params.previewMode
             p.preview_interval = params.previewInterval
             p.preview_noisy = params.previewNoisy.toInt()
+            p.batch_count = params.count
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
-            val ref = listener?.let { StableRef.create(ProgressForward(context, it)) }
+            val forward = listener?.let { ProgressForward(context, it) }
+            val ref = forward?.let { StableRef.create(it) }
+            // The images of a batch (#422) too; without a listener kggml_diffusion_generate() rejects the batch.
+            p.image_cb = if (ref != null && params.count > 1) imageCallback else null
             // Live previews (#410) reach the same listener through the same StableRef; none without a listener.
             p.preview_cb = if (ref != null && params.previewMode != RawGenerateParams.PREVIEW_NONE) previewCallback else null
             try {
@@ -188,13 +194,22 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
                         ).toInt()
                     }
                 }
-                if (status != DiffusionStatus.OK) return@memScoped RawImageResult(status)
-                copyImage(image)
+                if (params.count > 1) batchResult(status, forward) else singleResult(status, image)
             } finally {
                 ref?.dispose()
                 kggml_diffusion_image_free(image.ptr) // no-op for a zeroed (failed) image
             }
         }
+
+    /** The result of a batch (#422), whose images [imageCallback] has already handed over. */
+    private fun batchResult(status: Int, forward: ProgressForward?): RawImageResult {
+        if (forward?.outOfMemory != true) return RawImageResult(status)
+        kggml_diffusion_clear_last_error() // the message of the abort that stopped the generation
+        return RawImageResult(DiffusionStatus.OUT_OF_MEMORY)
+    }
+
+    private fun singleResult(status: Int, image: kggml_diffusion_image): RawImageResult =
+        if (status == DiffusionStatus.OK) copyImage(image) else RawImageResult(status)
 
     /** Copies the RGB8 pixels of [image] into a `ByteArray` (the caller frees the native buffer). */
     private fun copyImage(image: kggml_diffusion_image): RawImageResult {
@@ -240,8 +255,11 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
     )
 }
 
-/** `user_data` of [progressCallback]: the listener plus the context to abort if it throws. */
-private class ProgressForward(val context: Long, val listener: DiffusionProgressListener)
+/** `user_data` of the callbacks: the listener plus the context to abort if it throws. */
+private class ProgressForward(val context: Long, val listener: DiffusionProgressListener) {
+    /** An image of a batch could not be copied (#422): the generation fails with OUT_OF_MEMORY. */
+    var outOfMemory: Boolean = false
+}
 
 /**
  * `kggml_diffusion_progress_callback` forwarding to the [DiffusionProgressListener] passed as a [StableRef] in
@@ -253,7 +271,13 @@ private val progressCallback = staticCFunction { step: Int, total: Int, secondsP
     val forward = userData?.asStableRef<ProgressForward>()?.get()
     if (forward != null) {
         try {
-            forward.listener.onProgress(kggml_diffusion_progress_phase(), step, total, secondsPerStep)
+            forward.listener.onProgress(
+                kggml_diffusion_progress_phase(),
+                step,
+                total,
+                secondsPerStep,
+                kggml_diffusion_progress_image_index(),
+            )
         } catch (_: Throwable) {
             kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
         }
@@ -276,19 +300,49 @@ private val previewCallback = staticCFunction {
     val forward = userData?.asStableRef<ProgressForward>()?.get()
     val view = frame?.pointed?.takeIf { it.channels.toInt() == PREVIEW_CHANNELS }
     // A frame that cannot be copied (e.g. no memory for it) is skipped; only a throwing listener aborts.
-    val pixels = view?.let { runCatching { copyPreviewPixels(it) }.getOrNull() }
+    val pixels = view?.let { runCatching { copyPixels(it) }.getOrNull() }
     if (forward != null && view != null && pixels != null) {
         try {
-            forward.listener.onPreview(step, total, view.width.toInt(), view.height.toInt(), pixels)
+            val imageIndex = kggml_diffusion_progress_image_index()
+            forward.listener.onPreview(step, total, view.width.toInt(), view.height.toInt(), pixels, imageIndex)
         } catch (_: Throwable) {
             kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
         }
     }
 }
 
-/** A copy of the RGB8 pixels of a borrowed preview frame, or `null` when it has none or is too large for a `ByteArray`. */
+/**
+ * `kggml_diffusion_image_callback` (#422) forwarding a copy of a finished image of a batch to the
+ * [DiffusionProgressListener] passed as a [StableRef] in `user_data`. A throwing listener latches an abort, like in
+ * [progressCallback]; unlike a preview, an image that cannot be copied fails the generation.
+ */
 @OptIn(ExperimentalForeignApi::class)
-private fun copyPreviewPixels(view: kggml_diffusion_image_view): ByteArray? {
+private val imageCallback = staticCFunction {
+        index: Int,
+        seed: Long,
+        image: CPointer<kggml_diffusion_image_view>?,
+        userData: COpaquePointer?,
+    ->
+    val forward = userData?.asStableRef<ProgressForward>()?.get()
+    val view = image?.pointed
+    if (forward != null && view != null) {
+        try {
+            val pixels = runCatching { copyPixels(view) }.getOrNull()
+            if (pixels != null) {
+                forward.listener.onImage(index, seed, view.width.toInt(), view.height.toInt(), pixels)
+            } else {
+                forward.outOfMemory = true
+                kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
+            }
+        } catch (_: Throwable) {
+            kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
+        }
+    }
+}
+
+/** A copy of the RGB8 pixels of a borrowed frame or image, or `null` when it has none or is too large for a `ByteArray`. */
+@OptIn(ExperimentalForeignApi::class)
+private fun copyPixels(view: kggml_diffusion_image_view): ByteArray? {
     val data = view.data ?: return null
     val size = view.width.toLong() * view.height.toLong() * PREVIEW_CHANNELS
     return if (size in 1..Int.MAX_VALUE) data.reinterpret<ByteVar>().readBytes(size.toInt()) else null

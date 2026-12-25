@@ -10,29 +10,32 @@ package com.donfuldauer.kggml.diffusion
  *
  * - maps the native phase ([phaseOf]; an unknown value is [DiffusionPhase.DENOISING]);
  * - clamps out-of-range values (`total < 0`, `step` outside `0..total`) instead of failing inside a native callback;
- * - drops exact repeats of the previous point within the same phase (a change of phase always starts a new sequence).
+ * - drops exact repeats of the previous point within the same phase and image (a change of phase, or of the image of a
+ *   batch, #422, always starts a new sequence).
  *
  * Not thread-safe: used by one generation on the engine thread.
  */
 internal class DiffusionProgressTracker {
-    /** Phase of the last reported point ([DiffusionPhase.DENOISING] before any). */
-    var phase: DiffusionPhase = DiffusionPhase.DENOISING
-        private set
+    /** The last point returned, without its timing. */
+    private var last: DiffusionEvent.Progress? = null
 
-    private var lastStep = -1
-    private var lastTotal = -1
+    /** Phase of the last reported point ([DiffusionPhase.DENOISING] before any). */
+    val phase: DiffusionPhase get() = last?.phase ?: DiffusionPhase.DENOISING
 
     /** Maps one raw progress point of native phase [nativePhase]; returns `null` for a repeat of the previous one. */
-    fun onProgress(nativePhase: Int, step: Int, totalSteps: Int, secondsPerStep: Float): DiffusionEvent.Progress? {
+    fun onProgress(
+        nativePhase: Int,
+        step: Int,
+        totalSteps: Int,
+        secondsPerStep: Float,
+        imageIndex: Int = 0,
+    ): DiffusionEvent.Progress? {
         val current = phaseOf(nativePhase)
         val total = totalSteps.coerceAtLeast(0)
-        val clamped = step.coerceIn(0, total)
-        if (current == phase && clamped == lastStep && total == lastTotal) return null
-        phase = current
-        lastStep = clamped
-        lastTotal = total
-        val seconds = if (secondsPerStep.isFinite() && secondsPerStep >= 0f) secondsPerStep else 0f
-        return DiffusionEvent.Progress(current, clamped, total, seconds)
+        val point = DiffusionEvent.Progress(current, step.coerceIn(0, total), total, 0f, imageIndex.coerceAtLeast(0))
+        if (point == last) return null
+        last = point
+        return point.copy(secondsPerStep = if (secondsPerStep.isFinite() && secondsPerStep >= 0f) secondsPerStep else 0f)
     }
 
     companion object {

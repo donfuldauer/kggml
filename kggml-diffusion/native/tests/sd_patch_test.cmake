@@ -1,4 +1,4 @@
-# CTest script (#304, #291, #410): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
+# CTest script (#304, #291, #410, #422): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/stable-diffusion.cpp defines kggml_sd_spatial_multiple() and opens the VAE encode / decode
 #   phase scopes (#291) as the first statement of encode_to_vae_latents() / decode_first_stage().
 # - Patching fails (configuring would fail) when a copy lacks any accessor kggml_sd_spatial_multiple() relies on, or
@@ -52,6 +52,9 @@ foreach(
     "bool is_noisy) {\n        kggml_sd_preview_scope kggml_preview;"
     "get_param_tensors_p(preview_vae, vae_mmap, \"tae\");"
     "if (preview_vae && preview_mode == PREVIEW_TAE) {"
+    "sd_batch.hpp"
+    "        kggml_sd_image_begin(b);"
+    "kggml_sd_image_ready(static_cast<int>(i), tensor_to_sd_image(image));"
 )
     string(FIND "${_patched}" "${_needle}" _position)
     if(_position EQUAL -1)
@@ -158,6 +161,39 @@ foreach(
     endif()
 endforeach()
 
+# #422: a copy without one of the patched batch sites makes the patch fail, naming #422.
+foreach(
+    _needle
+    "        LOG_INFO(\"generating image: %i/%i - seed %\" PRId64, b + 1, request.batch_count, cur_seed);"
+    "        sd::Tensor<float> image = sd_ctx->sd->decode_first_stage(final_latents[i]);"
+    "        decoded_images.push_back(std::move(image));"
+)
+    string(MAKE_C_IDENTIFIER "${_needle}" _name)
+    set(_src "${KGGML_SD_WORK_DIR}/src-${_name}")
+    file(MAKE_DIRECTORY "${_src}")
+    foreach(_file IN LISTS _files)
+        file(READ "${KGGML_SD_SRC_DIR}/${_file}" _content)
+        if(_file STREQUAL "stable-diffusion.cpp")
+            string(REPLACE "${_needle}" "kggml_renamed_by_test();" _content "${_content}")
+        endif()
+        file(WRITE "${_src}/${_file}" "${_content}")
+    endforeach()
+    execute_process(
+        COMMAND
+            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${_src}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/out-${_name}" -P
+            "${KGGML_SD_PATCH_SCRIPT}"
+        RESULT_VARIABLE _result
+        ERROR_VARIABLE _error
+    )
+    if(_result EQUAL 0)
+        message(FATAL_ERROR "patching succeeded although stable-diffusion.cpp lacks `${_needle}`")
+    endif()
+    string(FIND "${_error}" "(#422" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "patching without `${_needle}` failed for another reason: ${_error}")
+    endif()
+endforeach()
+
 # #411: the patched lora.hpp throws instead of asserting on a delta of the wrong size, and pmid.hpp is copied next to it.
 file(READ "${KGGML_SD_WORK_DIR}/ok/lora.hpp" _patched_lora)
 foreach(
@@ -211,4 +247,4 @@ if(_position EQUAL -1)
 endif()
 
 file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
-message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411): OK")
+message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411, #422): OK")

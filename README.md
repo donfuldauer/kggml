@@ -925,6 +925,20 @@ suspend fun stylized(loraPath: String): DiffusionImage =
     }
 ```
 
+`count` makes several variations in one call (from 0.7.0 on), encoding the prompt once; `generate` emits each one as
+`DiffusionEvent.ImageReady` when it is decoded, and `generateImages` returns them all:
+
+<!-- snippet: diffusion-batch -->
+```kotlin
+// Several images per call are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun variations(prompt: String): List<DiffusionImage> =
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+        // Image i uses seed + i, so any of them can be made again on its own.
+        engine.generateImages(DiffusionGenerationParams(prompt = prompt, seed = 42, count = 4))
+    }
+```
+
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once

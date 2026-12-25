@@ -276,6 +276,18 @@ typedef void (*kggml_diffusion_preview_callback)(int32_t step, int32_t total_ste
                                                  const kggml_diffusion_image_view * frame, int32_t is_noisy,
                                                  void * user_data);
 
+/** Most images one generation makes (kggml_diffusion_generate_params.batch_count, #422). */
+#define KGGML_DIFFUSION_MAX_BATCH 16
+
+/**
+ * Image callback (#422), invoked on the thread that called kggml_diffusion_generate(), only for THIS call, once per
+ * image of the batch as soon as its VAE decode finished: `index` is 0..batch_count - 1 in order, `seed` the seed that
+ * image was sampled with (the request's seed + index, resolved when it was random), `image` the borrowed RGB8 result,
+ * valid only during the callback (copy it out). Must not throw: a throwing callback is treated as an abort request.
+ */
+typedef void (*kggml_diffusion_image_callback)(int32_t index, int64_t seed, const kggml_diffusion_image_view * image,
+                                               void * user_data);
+
 typedef struct kggml_diffusion_generate_params {
     const char * prompt;          /* required, UTF-8 (may be "")                                               */
     const char * negative_prompt; /* NULL = ""                                                                  */
@@ -305,10 +317,15 @@ typedef struct kggml_diffusion_generate_params {
     int32_t preview_interval; /* a preview every this many denoising steps (1..10000), default 1        */
     int32_t preview_noisy;    /* 1 = preview the noisy input of a step, 0 = its denoised estimate (default) */
     kggml_diffusion_preview_callback preview_cb;
+    /* Batches (#422). `batch_count` images (1..KGGML_DIFFUSION_MAX_BATCH, default 1), image i sampled with seed + i.
+       With `image_cb` (NULL by default, required for batch_count > 1; receives kggml_diffusion_generate()'s user_data)
+       every image goes to the callback and *out_image stays zeroed. */
+    int32_t batch_count;
+    kggml_diffusion_image_callback image_cb;
 } kggml_diffusion_generate_params;
 
 /** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
-    strength 0.75, no LoRAs, no previews). */
+    strength 0.75, no LoRAs, no previews, one image). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
@@ -336,6 +353,14 @@ typedef void (*kggml_diffusion_progress_callback)(int32_t step, int32_t total_st
 KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void);
 
 /**
+ * Index (0..batch_count - 1) of the image the generation running on the calling thread is working on (#422). Meant for
+ * progress and preview callbacks: a batch samples every image first, then decodes them in the same order, so the index
+ * goes through 0..batch_count - 1 twice. The VAE encode of an init image reports 0. -1 when the calling thread runs no
+ * generation. Lock-free, never fails.
+ */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_image_index(void);
+
+/**
  * Abort callback (BackendConfig / coroutine cancellation): polled before generation starts and at every progress
  * point (each denoising step / VAE tile). Return non-zero to stop; kggml_diffusion_generate() then returns
  * KGGML_STATUS_CANCELLED. Invoked on the generating thread. Must not throw (a throwing callback aborts).
@@ -351,7 +376,7 @@ typedef struct kggml_diffusion_image {
 } kggml_diffusion_image;
 
 /**
- * Generates one image from `params` (generate_image). Without `init_image` this is txt2img. With `init_image` it is
+ * Generates one image, or a batch (below), from `params` (generate_image). Without `init_image` this is txt2img. With `init_image` it is
  * image-to-image: the init image is VAE-encoded, noised according to `strength` and denoised; the sampler then runs
  * floor(sample_steps * strength) + 1 steps for strength < 1 (sample_steps at 1). With `mask_image` too it is
  * inpainting: only the white (>= 128) region is repainted, the black (<= 127) region keeps the init image.
@@ -363,8 +388,8 @@ typedef struct kggml_diffusion_image {
  * the pinned commit, so the wrapper stops the sampler at its next progress point and unwinds it. The step that is
  * computing when the abort arrives finishes first.
  *
- * On KGGML_STATUS_OK `*out_image` holds the RGB8 result (free it with kggml_diffusion_image_free()); on any other
- * status it is zeroed. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL / out-of-range arguments, including a
+ * On KGGML_STATUS_OK `*out_image` holds the RGB8 result (free it with kggml_diffusion_image_free()), unless
+ * `params->image_cb` is set and received it; on any other status it is zeroed. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL / out-of-range arguments, including a
  * width / height that is not a multiple of the model's kggml_diffusion_context_info.spatial_multiple (checked before
  * any work, since stable-diffusion.cpp would otherwise round the size up and return a larger image), and for an
  * image-to-image request that is not well-formed: an init image on a context without the VAE encoder
@@ -377,6 +402,14 @@ typedef struct kggml_diffusion_image {
  * preview_interval outside [1, 10000] with previews on, and KGGML_DIFFUSION_PREVIEW_TAE on a context created without
  * taesd_path. A TAE / VAE preview decode is one graph (several with vae_tiling) and cannot be aborted midway.
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
+ *
+ * Batches (#422): `params->batch_count` images share one text encoding, one LoRA application and one VAE encode of the init
+ * image. All are sampled, then decoded one by one, each handed to `params->image_cb` right after its decode. An abort or
+ * a failure after the first images were delivered still ends the call with its error; the delivered images are complete.
+ * Without an init image, image i equals a single generation with seed + i; with one, a VAE that samples its encoding
+ * (SD 1.x / 2.x / XL) draws it once from the batch's first seed, so images after the first differ slightly from it.
+ * KGGML_STATUS_INVALID_ARGUMENT for a batch_count outside [1, KGGML_DIFFUSION_MAX_BATCH], more than one image without an
+ * image_cb, and a seed whose last seed + i would overflow.
  *
  * LoRAs (#411): every entry of `loras` is checked before any stable-diffusion.cpp work. KGGML_STATUS_INVALID_ARGUMENT
  * (the message names the file) for more than KGGML_DIFFUSION_MAX_LORAS entries, a NULL / empty path, a path given
