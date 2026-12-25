@@ -119,8 +119,11 @@ internal object TinyLlamaModel {
         return assembleGguf(kv, tensors)
     }
 
-    /** The tiny SentencePiece vocabulary with byte fallback ([VOCAB] tokens) and its special token KVs, in this order. */
-    fun spmVocab(kv: GgufKv, incompatible: Boolean = false) {
+    /**
+     * The tiny SentencePiece vocabulary with byte fallback ([VOCAB] tokens) and its special token KVs, in this order.
+     * With [pairSpecials] it separates sentence pairs the way BERT-style vocabularies do (EOS and SEP added).
+     */
+    fun spmVocab(kv: GgufKv, incompatible: Boolean = false, pairSpecials: Boolean = false) {
         val tokens = ArrayList<String>()
         val scores = ArrayList<Float>()
         val types = ArrayList<Int>()
@@ -156,7 +159,11 @@ internal object TinyLlamaModel {
         kv.u32("tokenizer.ggml.bos_token_id", BOS)
         kv.u32("tokenizer.ggml.eos_token_id", EOS)
         kv.bool("tokenizer.ggml.add_bos_token", true)
-        kv.bool("tokenizer.ggml.add_eos_token", false)
+        kv.bool("tokenizer.ggml.add_eos_token", pairSpecials)
+        if (pairSpecials) {
+            kv.u32("tokenizer.ggml.seperator_token_id", EOS) // sic, the key's spelling
+            kv.bool("tokenizer.ggml.add_sep_token", true)
+        }
     }
 
     /** A GGUF v3 file of [kv] and the [tensors], each tensor's data padded to the 32-byte alignment. */
@@ -218,6 +225,13 @@ internal class GgufKv {
     fun u32(name: String, value: Int) {
         key(name, TinyLlamaModel.GGUF_UINT32)
         out.u32(value)
+    }
+
+    fun strings(name: String, values: List<String>) {
+        key(name, TinyLlamaModel.GGUF_ARRAY)
+        out.u32(TinyLlamaModel.GGUF_STRING)
+        out.u64(values.size.toLong())
+        values.forEach(out::str)
     }
 
     fun f32(name: String, value: Float) {

@@ -565,6 +565,8 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getUsesGpu ()Z
 	public fun isClosed ()Z
 	public final fun isGenerating ()Z
+	public final fun rerank (Ljava/lang/String;Ljava/util/List;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun rerank$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun resetSpeculativeStats ()V
 	public final fun restoreSession ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun saveSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -674,8 +676,12 @@ public abstract interface class com/donfuldauer/kggml/llama/LlamaMedia {
 
 public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 	public fun <init> (Ljava/lang/String;IIIIJJIIZ)V
+	public fun <init> (Ljava/lang/String;IIIIJJIIZZLjava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;IIIIJJIIZZLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Z
+	public final fun component11 ()Z
+	public final fun component12 ()Ljava/util/List;
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()I
@@ -685,9 +691,12 @@ public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 	public final fun component8 ()I
 	public final fun component9 ()I
 	public final fun copy (Ljava/lang/String;IIIIJJIIZ)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public final fun copy (Ljava/lang/String;IIIIJJIIZZLjava/util/List;)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaModelInfo;Ljava/lang/String;IIIIJJIIZILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaModelInfo;Ljava/lang/String;IIIIJJIIZZLjava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBosToken ()I
+	public final fun getClassifierLabels ()Ljava/util/List;
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getEmbeddingSize ()I
 	public final fun getEosToken ()I
@@ -698,6 +707,7 @@ public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 	public final fun getTrainContextLength ()I
 	public final fun getVocabularySize ()I
 	public fun hashCode ()I
+	public final fun isReranker ()Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -788,6 +798,19 @@ public final class com/donfuldauer/kggml/llama/Mirostat$V2 : com/donfuldauer/kgg
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getEta ()F
 	public fun getTau ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/RerankResult {
+	public fun <init> (IF)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun copy (IF)Lcom/donfuldauer/kggml/llama/RerankResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/RerankResult;IFILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/RerankResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndex ()I
+	public final fun getScore ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

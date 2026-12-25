@@ -101,6 +101,14 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinRerankerFixturesAreByteIdenticalToTheNativeTestModels() {
+        fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUFs written by write_tiny_reranker_model() in kggml-llama/native/tests/tiny_model.cpp (#416).
+        assertEquals("1ccdaa7bcebf3f160d4dd2fe01f5aaa8b894dba991582c0e3f5251a75e3064f5", sha(TinyRerankerModel.bert()))
+        assertEquals("51a4c2558a6dae1a65079503cf4fd9c6e08dae7befdd5a8db75ccc4a31341936", sha(TinyRerankerModel.qwen3()))
+    }
+
+    @Test
     fun kotlinSpeechModelsAreByteIdenticalToTheNativeTestModels() {
         fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         // SHA-256 of the GGUFs written by kggml-llama/native/tests/tiny_tts_model.cpp (#414).

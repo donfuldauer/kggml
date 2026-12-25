@@ -143,14 +143,14 @@ kggml_status check_seq(const kggml_llama_context * context, int32_t seq_id) {
     return KGGML_STATUS_OK;
 }
 
-namespace {
-
 kggml_status check_model(const kggml_llama_model * model) noexcept {
     if (model == nullptr || model->model == nullptr || model->vocab == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
     }
     return KGGML_STATUS_OK;
 }
+
+namespace {
 
 kggml_status check_sampler(const kggml_llama_sampler * sampler) noexcept {
     if (sampler == nullptr || sampler->chain == nullptr) {
@@ -1491,8 +1491,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         }
         if (p.flash_attn < -1 || p.flash_attn > 1)
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
-        if (p.pooling < KGGML_LLAMA_POOLING_UNSPECIFIED || p.pooling > KGGML_LLAMA_POOLING_LAST) {
+        if (p.pooling < KGGML_LLAMA_POOLING_UNSPECIFIED || p.pooling > KGGML_LLAMA_POOLING_RANK) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown pooling " + std::to_string(p.pooling)).c_str());
+        }
+        if (p.pooling == KGGML_LLAMA_POOLING_RANK && !kggml::llama::is_reranker(model)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "pooling RANK needs a model with a classification head");
         }
         if (llama_model_n_layer(model->model) == 0 || llama_model_n_embd(model->model) == 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "model was loaded with vocab_only = 1 (no weights)");

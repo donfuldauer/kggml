@@ -102,13 +102,6 @@ internal object TinySpeechModels {
         }
     }
 
-    private fun GgufKv.strings(name: String, values: List<String>) {
-        key(name, TinyLlamaModel.GGUF_ARRAY)
-        out.u32(TinyLlamaModel.GGUF_STRING)
-        out.u64(values.size.toLong())
-        values.forEach(out::str)
-    }
-
     private fun GgufKv.vocab(model: String, v: Vocab) {
         str("tokenizer.ggml.model", model)
         str("tokenizer.ggml.pre", "default")

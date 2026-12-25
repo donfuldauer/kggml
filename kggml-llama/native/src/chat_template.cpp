@@ -330,13 +330,6 @@ kggml_status copy_out(const std::string & s, char * buffer, size_t capacity, siz
     return KGGML_STATUS_OK;
 }
 
-kggml_status check_model(const kggml_llama_model * model) {
-    if (model == nullptr || model->model == nullptr || model->vocab == nullptr) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
-    }
-    return KGGML_STATUS_OK;
-}
-
 } // namespace
 } // namespace kggml::llama
 

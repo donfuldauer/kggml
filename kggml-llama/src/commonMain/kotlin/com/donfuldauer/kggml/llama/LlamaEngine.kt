@@ -106,7 +106,7 @@ public suspend fun LlamaEngine(
  * A quantized [KvCacheConfig.valueType] needs flash attention: [BackendConfig.useFlashAttention] `null` lets llama.cpp
  * turn it on, and a device profile that would turn it off (see [BackendConfig.useDeviceProfile]) is not applied to
  * that setting. Every context the engine creates for generation uses [kvCache], also after a backend fallback; the
- * context of [LlamaEngine.embed] stays F16.
+ * contexts of [LlamaEngine.embed] and [LlamaEngine.rerank] stay F16.
  *
  * Experimental (#295): llama.cpp marks the KV cache types experimental.
  *
@@ -324,15 +324,18 @@ public class LlamaEngine internal constructor(
     // Native handles and session state: only touched on the executor thread.
     private var model: Long = 0L
     private var context: Long = 0L
-    private var embeddingContext: Long = 0L
-
-    /** Sequences one batch of [embeddingContext] can hold. */
-    private var embeddingSequences: Int = 0
     private var projector: Long = 0L
 
+    /** The context of [embed]. */
+    private val embeddingContext = LlamaPooledContext(contextConfig.embeddingPooling.nativeValue)
+
+    /** The context of [rerank] (#416). */
+    private val rankContext = LlamaPooledContext(POOLING_RANK)
+
     /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296); freed in [freeAll] after the contexts. */
-    private val loras =
-        LlamaLoras(options.loraAdapters, { longArrayOf(context, embeddingContext) }) { clearSessionOnThread(it).also { shifting.reset() } }
+    private val loras = LlamaLoras(options.loraAdapters, { longArrayOf(context, embeddingContext.handle, rankContext.handle) }) {
+        clearSessionOnThread(it).also { shifting.reset() }
+    }
 
     /** The draft model of [LlamaEngineOptions.draftModel] (#299); freed in [freeAll]. */
     private val draft = LlamaDraft(options.draftModel)
@@ -953,7 +956,7 @@ public class LlamaEngine internal constructor(
     public suspend fun embed(text: String, normalize: Boolean = true): FloatArray = serial {
         val bridge = bridges.get()
         val tokens = bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength)
-        val ctx = ensureEmbeddingContext(bridge, sequences = 1)
+        val ctx = ensureContext(bridge, embeddingContext, sequences = 1)
         bridge.check(bridge.memoryClear(ctx), "kggml_llama_memory_clear")
         val status = abortable(bridge, ctx) { bridge.decode(ctx, tokens, 0, tokens.size, 0, 0, true) }
         throwOnFailure(bridge, status, "kggml_llama_decode")
@@ -983,33 +986,75 @@ public class LlamaEngine internal constructor(
      */
     @ExperimentalKggmlApi
     public suspend fun embed(texts: List<String>, normalize: Boolean = true): List<FloatArray> = serial {
+        evaluate(embeddingContext, texts, normalize, "embedding") { bridge, index, text ->
+            bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
+        }
+    }
+
+    /**
+     * Scores how relevant each of [documents] is to [query] with a cross-encoder reranker model
+     * ([LlamaModelInfo.isReranker]; e.g. BGE, Jina or Qwen3 rerankers), which reads query and document together and is
+     * more accurate than comparing [embed] vectors, but slower: use it to reorder the best hits of a vector search.
+     *
+     * Query and document are put in the model's own rerank template if its file has one, otherwise in llama.cpp's
+     * default format, so the scores are those of llama.cpp's server. With a template, control tokens written in the
+     * texts (e.g. `<|im_end|>`) act as control tokens: remove them from untrusted text.
+     *
+     * Several documents are scored per `llama_decode()` call, at most [LlamaContextConfig.embeddingMaxSequences] and
+     * [LlamaContextConfig.embeddingContextLength] tokens together, on a context of their own (created on first use,
+     * separate from the generation session). All pairs are tokenized and checked before the first is scored.
+     * Cancellation and [abortActiveGeneration] stop the running batch and discard the finished ones.
+     *
+     * A classifier with several outputs ([LlamaModelInfo.classifierLabels]) ranks by its first one.
+     *
+     * Experimental: new in 0.7 (#416).
+     *
+     * @param topN return only the best [topN] documents, `null` for all. Every document is scored either way.
+     * @return the documents' indices and scores, most relevant first (equal scores in the order of [documents]); empty
+     *   for an empty list.
+     * @throws InvalidInputException if the model is not a reranker, [topN] is less than 1, or the query and a document
+     *   together have more tokens than [LlamaContextConfig.embeddingContextLength] or the model's
+     *   [LlamaModelInfo.trainContextLength]; the message names the document's index. Nothing is truncated.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun rerank(query: String, documents: List<String>, topN: Int? = null): List<RerankResult> = serial {
+        val limit = modelInfo.rerankLimit(contextConfig, topN)
+        val utf8Query = query.encodeToByteArray()
+        val values = evaluate(rankContext, documents, normalize = false, "reranking") { bridge, index, document ->
+            bridge.rerankTokens(model, utf8Query, document, index, limit)
+        }
+        rankedResults(values.map { it.first() }, topN)
+    }
+
+    /**
+     * Tokenizes all [texts] with [tokens], evaluates them in batches on [pooled] and returns the values of each, in
+     * order; [what] names the call when it is aborted.
+     */
+    private suspend inline fun evaluate(
+        pooled: LlamaPooledContext,
+        texts: List<String>,
+        normalize: Boolean,
+        what: String,
+        tokens: (NativeLlamaBridge, Int, String) -> IntArray,
+    ): List<FloatArray> {
         val bridge = bridges.get()
         val inputs = texts.mapIndexed { index, text ->
             currentCoroutineContext().ensureActive()
-            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while embedding")
-            bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
+            if (isClosed) throw InferenceCancelledException("LlamaEngine was closed while $what")
+            tokens(bridge, index, text)
         }
         val batches = embeddingBatches(inputs, contextConfig.embeddingContextLength, contextConfig.embeddingMaxSequences)
-        if (batches.isEmpty()) return@serial emptyList()
-        val single = batches.all { it.size == 1 }
-        val ctx = ensureEmbeddingContext(bridge, if (single) 1 else contextConfig.embeddingMaxSequences)
+        if (batches.isEmpty()) return emptyList()
+        val ctx = ensureContext(bridge, pooled, if (batches.all { it.size == 1 }) 1 else contextConfig.embeddingMaxSequences)
         // Armed over all batches: an abort that lands between two native decodes stops the next one.
-        abortable(bridge, ctx) {
-            batches.flatMap { batch ->
+        return abortable(bridge, ctx) {
+            val values = batches.flatMap { batch ->
                 val status = bridge.embedBatch(ctx, batch.concatenate(), IntArray(batch.size) { batch[it].size })
                 throwOnFailure(bridge, status, "kggml_llama_embed_batch")
-                batch.indices.map { sequence ->
-                    val result = bridge.embeddings(ctx, sequence, normalize)
-                    bridge.check(result.status, "kggml_llama_get_embeddings")
-                    result.values
-                }
-            }.also {
-                // No decode follows the last batch: an abort signalled while its vectors were read is seen here.
-                if (bridge.abortRequested(ctx)) {
-                    currentCoroutineContext().ensureActive() // a cancelled caller gets its own CancellationException
-                    throw InferenceCancelledException("embedding aborted")
-                }
+                bridge.sequenceValues(ctx, batch.size, normalize)
             }
+            bridge.throwIfAborted(ctx, what)
+            values
         }
     }
 
@@ -1118,7 +1163,8 @@ public class LlamaEngine internal constructor(
 
     /**
      * Sets the scale of every adapter of [LlamaEngineOptions.loraAdapters] (index-aligned with it; `0` disables an
-     * adapter without unloading it, negative values subtract it), on the generation context and the [embed] context.
+     * adapter without unloading it, negative values subtract it), on the generation context and the [embed] and
+     * [rerank] contexts.
      * Runs on the engine thread after queued work. When the set of active adapters or one of their scales changes, the
      * session (KV cache and token history) is cleared, because its keys and values were computed with the old weights:
      * the next [generate] evaluates its whole prompt. Setting the current scales again keeps the session.
@@ -1252,7 +1298,7 @@ public class LlamaEngine internal constructor(
             if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
             loras.load(bridge, newModel, requested)
             val template = bridge.modelChatTemplateOrNull(newModel, requested)
-            val info = raw.toModelInfo(bridge.modelDescription(newModel))
+            val info = raw.toModelInfo(bridge.modelDescription(newModel), bridge.classifier(newModel))
             val created = bridge.contextCreate(
                 newModel,
                 llamaContextParams(backendConfig, contextConfig, contextConfig.contextLength, contextConfig.batchSize, kvCacheConfig),
@@ -1310,25 +1356,18 @@ public class LlamaEngine internal constructor(
         llamaContextParams(backendConfig, contextConfig, length, contextConfig.batchSize, kvCacheConfig),
     )
 
-    /**
-     * The embedding context, created on first use and again when a batch needs more [sequences] than it holds: single
-     * texts do not pay for per-sequence state (recurrent models) that only `embed(texts)` uses.
-     */
-    private fun ensureEmbeddingContext(bridge: NativeLlamaBridge, sequences: Int): Long {
-        if (embeddingContext != 0L && embeddingSequences >= sequences) return embeddingContext
-        if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
-        embeddingContext = 0L
-        val length = contextConfig.embeddingContextLength
-        // A batch of `length` tokens never holds more sequences, and llama.cpp needs n_seq_max <= n_batch.
-        val params = llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null)
-            .copy(maxSequences = minOf(sequences, length))
-        // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
-        val created = bridge.contextCreate(model, params)
-        bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
-        embeddingContext = loras.adopt(bridge, created.handle) // a fine-tuned embedder's adapters apply too (#296)
-        embeddingSequences = sequences
-        return embeddingContext
-    }
+    /** The native context of [pooled] ([embeddingContext] or [rankContext]) for batches of up to [sequences] sequences. */
+    private fun ensureContext(bridge: NativeLlamaBridge, pooled: LlamaPooledContext, sequences: Int): Long =
+        pooled.ensure(bridge, sequences) {
+            // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
+            val length = contextConfig.embeddingContextLength
+            // A batch of `length` tokens never holds more sequences, and llama.cpp needs n_seq_max <= n_batch.
+            val params = llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null)
+                .copy(maxSequences = minOf(sequences, length), pooling = pooled.pooling)
+            val created = bridge.contextCreate(model, params)
+            bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
+            loras.adopt(bridge, created.handle) // a fine-tuned embedder's adapters apply too (#296)
+        }
 
     private fun freeAll() {
         // No abort may reach a context once it is freed (a generation suspended in `send` keeps the gate armed).
@@ -1339,13 +1378,13 @@ public class LlamaEngine internal constructor(
         logprobReader.clear()
         // Chat templates are created from the model: freed before it, like every other child object.
         chatTemplates.free(bridge)
-        if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
+        embeddingContext.free(bridge)
+        rankContext.free(bridge)
         if (context != 0L) bridge.contextFree(context)
         if (projector != 0L) bridge.mtmdFree(projector)
         loras.free(bridge) // after every context they were set on, before their model (#296)
         draft.freeModel(bridge)
         if (model != 0L) bridge.modelFree(model)
-        embeddingContext = 0L
         context = 0L
         projector = 0L
         model = 0L
@@ -1613,8 +1652,8 @@ private fun projectorParams(config: BackendConfig, options: LlamaEngineOptions, 
         warmup = false,
     )
 
-/** The public [LlamaModelInfo] of a `kggml_llama_model_get_info()` result and the model's [description]. */
-private fun RawModelInfo.toModelInfo(description: String): LlamaModelInfo = LlamaModelInfo(
+/** The public [LlamaModelInfo] of a `kggml_llama_model_get_info()` result, the model's [description] and [classifier]. */
+private fun RawModelInfo.toModelInfo(description: String, classifier: RawClassifier): LlamaModelInfo = LlamaModelInfo(
     description = description,
     vocabularySize = vocabularySize,
     trainContextLength = trainContextLength,
@@ -1625,6 +1664,8 @@ private fun RawModelInfo.toModelInfo(description: String): LlamaModelInfo = Llam
     bosToken = bos,
     eosToken = eos,
     hasEncoder = hasEncoder,
+    isReranker = classifier.reranker,
+    classifierLabels = classifier.labels,
 )
 
 /** The bytes of every array, in order, in one array. */

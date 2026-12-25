@@ -21,7 +21,8 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  * @property embeddingPooling how [LlamaEngine.embed] pools token embeddings into one vector.
  * @property embeddingContextLength context window of the embedding context created lazily by
  *   [LlamaEngine.embed]. Inputs must fit in one batch of this size, which the texts of one batch of
- *   `embed(texts)` share: a larger value batches more of them, for more memory.
+ *   `embed(texts)` share: a larger value batches more of them, for more memory. The context of [LlamaEngine.rerank]
+ *   has the same size: a query and one document must fit in it together.
  * @property maxOutputs most output rows (logits) one `llama_decode()` call of the generation context may compute
  *   (llama.cpp's `n_outputs_max`), or `null` (default) for [batchSize]. llama.cpp reserves `n_vocab x maxOutputs x 4`
  *   bytes of logits in the compute buffer, which for a large-vocabulary model at the default [batchSize] can be
@@ -39,7 +40,8 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  * @property embeddingMaxSequences most texts `LlamaEngine.embed(texts)` evaluates in one batch
  *   (`1..`[MAX_EMBEDDING_SEQUENCES]); together they also hold at most [embeddingContextLength] tokens. `1` evaluates
  *   them one by one. A recurrent or hybrid model (Mamba, RWKV, LFM2) allocates its state once per sequence, so lower it
- *   there. `embed(text)` alone never allocates more than one sequence. Experimental (#417), like [maxOutputs].
+ *   there. `embed(text)` alone never allocates more than one sequence. [LlamaEngine.rerank] scores up to as many
+ *   documents per batch. Experimental (#417), like [maxOutputs].
  * @property maxSequences most sequences [LlamaEngine.generateBatch] and [LlamaEngine.generateContinuations] generate at
  *   once (`1..`[MAX_SEQUENCES], default `1`); at most [batchSize], and at most [maxOutputs] when that is set. They share
  *   [contextLength], so raise it to give each its room: the KV cache does not grow with [maxSequences]. A recurrent or
@@ -460,6 +462,11 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
  * @property bosToken beginning-of-sequence token id, `-1` if the vocabulary has none.
  * @property eosToken end-of-sequence token id, `-1` if the vocabulary has none.
  * @property hasEncoder `true` for encoder-decoder models (e.g. T5).
+ * @property isReranker `true` if the model has a classification head, so [LlamaEngine.rerank] works: a cross-encoder
+ *   reranker, or another text classifier (llama.cpp does not tell them apart). Experimental (#416): reading it requires
+ *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or `copy` uses experimental API.
+ * @property classifierLabels the names of the head's outputs, when the model file has them (e.g. `yes`, `no` for Qwen3
+ *   rerankers), otherwise empty. Experimental, like [isReranker].
  */
 public data class LlamaModelInfo(
     val description: String,
@@ -472,6 +479,8 @@ public data class LlamaModelInfo(
     val bosToken: Int,
     val eosToken: Int,
     val hasEncoder: Boolean,
+    @IntroducedAt("0.7.0") @property:ExperimentalKggmlApi val isReranker: Boolean = false,
+    @IntroducedAt("0.7.0") @property:ExperimentalKggmlApi val classifierLabels: List<String> = emptyList(),
 )
 
 /**

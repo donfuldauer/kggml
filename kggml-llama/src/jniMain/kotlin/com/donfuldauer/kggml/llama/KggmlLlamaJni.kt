@@ -93,6 +93,13 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeTokenize(model: Long, text: ByteArray, addSpecial: Int, parseSpecial: Int, out: Array<IntArray?>): Int
 
+    @JvmStatic external fun nativeModelIsReranker(model: Long): Int
+
+    /** The classifier labels as UTF-8 bytes, `null` if they cannot be read. */
+    @JvmStatic external fun nativeClassifierLabels(model: Long): Array<ByteArray>?
+
+    @JvmStatic external fun nativeRerankTokenize(model: Long, query: ByteArray, document: ByteArray, out: Array<IntArray?>): Int
+
     @JvmStatic external fun nativeTokenToPiece(model: Long, token: Int, special: Int, out: Array<ByteArray?>): Int
 
     @JvmStatic external fun nativeContextCreate(model: Long, ints: IntArray, outHandle: LongArray): Int

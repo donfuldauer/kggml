@@ -177,6 +177,7 @@ typedef struct kggml_llama_context kggml_llama_context;
 #define KGGML_LLAMA_POOLING_MEAN        1
 #define KGGML_LLAMA_POOLING_CLS         2
 #define KGGML_LLAMA_POOLING_LAST        3
+#define KGGML_LLAMA_POOLING_RANK        4 /* rerankers only (kggml_llama_model_is_reranker(), #416) */
 
 /** ggml_type values for kggml_llama_context_params.type_k / type_v (the KV cache storage types, #295). */
 #define KGGML_LLAMA_KV_CACHE_F16  1
@@ -410,6 +411,38 @@ KGGML_LLAMA_API kggml_status kggml_llama_embed_batch(kggml_llama_context * conte
 KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * context, int32_t seq_id,
                                                         int32_t normalize, float * out, int32_t capacity,
                                                         int32_t * out_count);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Reranking (#416)                                                                                        */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * 1 if the model has a classification head llama.cpp can score a (query, document) pair with: a cross-encoder
+ * reranker, or another sequence classifier. 0 for every other model and for NULL. Only such a model accepts
+ * KGGML_LLAMA_POOLING_RANK. A pair is scored by evaluating the tokens of kggml_llama_rerank_tokenize() as one sequence
+ * of an embeddings = 1, pooling = KGGML_LLAMA_POOLING_RANK context (kggml_llama_embed_batch() takes several pairs);
+ * its relevance score is value 0 of kggml_llama_get_embeddings(), as in llama.cpp's server.
+ */
+KGGML_LLAMA_API int32_t kggml_llama_model_is_reranker(const kggml_llama_model * model);
+
+/** Number of output labels the model file names (GGUF `<arch>.classifier.output_labels`); 0 if none, or for NULL. */
+KGGML_LLAMA_API int32_t kggml_llama_model_n_classifier_labels(const kggml_llama_model * model);
+
+/** Label `index` as UTF-8, owned by `model`; NULL when out of range. */
+KGGML_LLAMA_API const char * kggml_llama_model_classifier_label(const kggml_llama_model * model, int32_t index);
+
+/**
+ * Tokenizes one (query, document) pair the way llama.cpp's server does. With a rerank template in the model file
+ * (`tokenizer.chat_template.rerank`), `{query}` and `{document}` are replaced in it and control tokens written as text
+ * are parsed, also those in the query and the document. Without one the tokens are
+ * [BOS] query [EOS] [SEP] document [EOS], each special token only if the vocabulary adds it (SEP stands in for a
+ * missing EOS), and the texts are never parsed for control tokens. BUFFER_TOO_SMALL protocol on `out_count`.
+ * KGGML_STATUS_INVALID_ARGUMENT for a model that is not a reranker or lacks a special token its vocabulary adds.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_rerank_tokenize(const kggml_llama_model * model, const char * query,
+                                                         size_t query_len, const char * document, size_t document_len,
+                                                         kggml_llama_token * out_tokens, int32_t capacity,
+                                                         int32_t * out_count);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* KV-cache state serialization (llama_state_* / llama_state_seq_*)                                       */

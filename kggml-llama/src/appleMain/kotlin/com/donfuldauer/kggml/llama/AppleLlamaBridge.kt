@@ -38,14 +38,18 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_shift
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_chat_template
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_classifier_label
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_desc
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_free
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_get_info
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_info
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_is_reranker
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_load
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_n_classifier_labels
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_request_abort
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_rerank_tokenize
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_accept
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_accept_tokens
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_create
@@ -254,6 +258,43 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
                     tokens.size,
                     count.ptr,
                 ).toInt()
+            }
+        }
+        var status = call()
+        if (status == LlamaStatus.BUFFER_TOO_SMALL && count.value > 0) {
+            tokens = IntArray(count.value)
+            status = call()
+        }
+        if (status != LlamaStatus.OK) RawTokensResult(status) else RawTokensResult(status, tokens.copyOf(count.value))
+    }
+
+    override fun classifier(model: Long): RawClassifier = RawClassifier(
+        reranker = kggml_llama_model_is_reranker(modelPtr(model)) != 0,
+        labels = List(kggml_llama_model_n_classifier_labels(modelPtr(model))) { index ->
+            kggml_llama_model_classifier_label(modelPtr(model), index)?.toKString().orEmpty()
+        },
+    )
+
+    override fun rerankTokenize(model: Long, query: ByteArray, document: ByteArray): RawTokensResult = memScoped {
+        // addressOf(0) needs an element; the lengths stay those of the texts.
+        val queryBytes = if (query.isEmpty()) ByteArray(1) else query
+        val documentBytes = if (document.isEmpty()) ByteArray(1) else document
+        val count = alloc<IntVar>()
+        var tokens = IntArray(query.size + document.size + 64)
+        fun call(): Int = queryBytes.usePinned { q ->
+            documentBytes.usePinned { d ->
+                tokens.usePinned { out ->
+                    kggml_llama_rerank_tokenize(
+                        modelPtr(model),
+                        q.addressOf(0),
+                        query.size.convert(),
+                        d.addressOf(0),
+                        document.size.convert(),
+                        out.addressOf(0),
+                        tokens.size,
+                        count.ptr,
+                    ).toInt()
+                }
             }
         }
         var status = call()

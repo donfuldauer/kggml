@@ -1,5 +1,9 @@
 package com.donfuldauer.kggml.llama
 
+import com.donfuldauer.kggml.core.InferenceCancelledException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 /**
  * Packs tokenized texts into the batches of [LlamaEngine.embed] (#417), keeping their order: consecutive [inputs] share a
  * batch while it holds at most [maxTokens] tokens and [maxSequences] texts. Each input has `1..maxTokens` tokens.
@@ -28,4 +32,18 @@ internal fun List<IntArray>.concatenate(): IntArray {
         offset + ids.size
     }
     return all
+}
+
+/** What the last batch of the context [ctx] gave for its [count] sequences, in order. */
+internal fun NativeLlamaBridge.sequenceValues(ctx: Long, count: Int, normalize: Boolean): List<FloatArray> = List(count) { sequence ->
+    val result = embeddings(ctx, sequence, normalize)
+    check(result.status, "kggml_llama_get_embeddings")
+    result.values
+}
+
+/** After the last batch, which no decode follows: sees an abort of [what] signalled while the values were read. */
+internal suspend fun NativeLlamaBridge.throwIfAborted(ctx: Long, what: String) {
+    if (!abortRequested(ctx)) return
+    currentCoroutineContext().ensureActive() // a cancelled caller gets its own CancellationException
+    throw InferenceCancelledException("$what aborted")
 }

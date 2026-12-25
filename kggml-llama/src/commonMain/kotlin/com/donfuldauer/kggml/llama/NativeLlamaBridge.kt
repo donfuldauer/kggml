@@ -54,6 +54,12 @@ internal interface NativeLlamaBridge {
     /** Raw UTF-8 bytes of [token]; may end in the middle of a multi-byte character. */
     fun tokenToPiece(model: Long, token: Int, special: Boolean): RawBytesResult
 
+    /** `kggml_llama_model_is_reranker()` and the labels of the model's classification head (#416). */
+    fun classifier(model: Long): RawClassifier
+
+    /** `kggml_llama_rerank_tokenize()`: UTF-8 [query] and [document] as one sequence in the model's pair format (#416). */
+    fun rerankTokenize(model: Long, query: ByteArray, document: ByteArray): RawTokensResult
+
     // ---- context ----
 
     fun contextCreate(model: Long, params: RawContextParams): RawHandleResult

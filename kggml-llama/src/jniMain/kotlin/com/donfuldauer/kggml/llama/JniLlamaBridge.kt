@@ -102,6 +102,17 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
         return RawTokensResult(status, if (status == LlamaStatus.OK) out[0] ?: IntArray(0) else IntArray(0))
     }
 
+    override fun classifier(model: Long): RawClassifier = RawClassifier(
+        reranker = KggmlLlamaJni.nativeModelIsReranker(model) != 0,
+        labels = KggmlLlamaJni.nativeClassifierLabels(model)?.map { it.decodeToString() }.orEmpty(),
+    )
+
+    override fun rerankTokenize(model: Long, query: ByteArray, document: ByteArray): RawTokensResult {
+        val out = arrayOfNulls<IntArray>(1)
+        val status = KggmlLlamaJni.nativeRerankTokenize(model, query, document, out)
+        return RawTokensResult(status, if (status == LlamaStatus.OK) out[0] ?: IntArray(0) else IntArray(0))
+    }
+
     override fun tokenToPiece(model: Long, token: Int, special: Boolean): RawBytesResult {
         val out = arrayOfNulls<ByteArray>(1)
         val status = KggmlLlamaJni.nativeTokenToPiece(model, token, special.toInt(), out)

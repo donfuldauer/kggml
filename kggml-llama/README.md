@@ -37,6 +37,7 @@ engine.close()
 | KV cache types (experimental, #295) | `LlamaEngine(modelPath, KvCacheConfig(keyType, valueType), …)`, `kvCacheConfig` | Store keys and values as F16 (default), `Q8_0` or `Q4_0` (llama.cpp `type_k` / `type_v`): about 1/2 or 1/4 of the F16 cache memory, so a longer context fits. See [KV cache types](#kv-cache-types). |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Batched embeddings (experimental, #417) | `embed(texts, normalize = true): List<FloatArray>`, `LlamaContextConfig.embeddingMaxSequences` | Several texts per `llama_decode()` call for indexing. See [Batched embeddings](#batched-embeddings). |
+| Reranking (experimental, #416) | `rerank(query, documents, topN = null): List<RerankResult>`, `LlamaModelInfo.isReranker`, `classifierLabels` | Relevance scores from a cross-encoder reranker GGUF, best document first. See [Reranking](#reranking). |
 | Parallel sequences (experimental, #421) | `LlamaContextConfig.maxSequences`, `generateBatch(prompts, options): Flow<BatchTokenEvent>`, `generateContinuations(prompt, count, options)`, `generateTextBatch()`, `generateTextContinuations()` | Several prompts, or several continuations of one, generated at once in one context: one `llama_decode()` call per step for all. See [Parallel sequences](#parallel-sequences). |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
@@ -329,6 +330,30 @@ as a sequence of its own. The vectors equal those of `embed(text)` up to floatin
   Qwen2.5-0.5B Q4_K_M took 1.13x less time in batches than one by one (6.5 instead of 5.8 texts/s, 4-core x86_64 cloud
   VM, median of 5). GPU backends have not been measured yet. The `:benchmarks` scenario `llama-qwen05-q4km-embeddings`
   measures both ways on your hardware ([benchmarks/README.md](../benchmarks/README.md)).
+
+## Reranking
+
+`rerank(query, documents)` (experimental, #416) scores how relevant each document is to a query with a cross-encoder
+reranker model and returns `RerankResult(index, score)`, best first; `topN` limits the list. A reranker reads query and
+document together, so it orders the hits of an embedding search better than the search itself, at the cost of one model
+evaluation per document: retrieve 20-100 candidates with `embed`, then rerank those.
+
+- **Models.** GGUFs with a classification head: BERT-style rerankers (bge-reranker, jina-reranker) and Qwen3-Reranker.
+  `modelInfo.isReranker` tells, and `rerank` on any other model throws `InvalidInputException`. Other text classifiers
+  have such a head too; they are ranked by their first output (`modelInfo.classifierLabels`). A Qwen3-Reranker GGUF must
+  contain the head (`cls.output.weight`), which conversions made with an old llama.cpp lack.
+- **Scores** are those of llama.cpp's server (`/v1/rerank`). Their scale is the model's: an unbounded logit for BGE,
+  -1 to 1 for Jina BERT v2, a probability for Qwen3. Compare scores of the same model only.
+- **Pair format.** The model file's rerank template (`tokenizer.chat_template.rerank`) if it has one, otherwise
+  llama.cpp's default (`<s> query </s></s> document </s>` for BERT-style vocabularies). With a template, control tokens
+  written in the texts act as control tokens, as in llama.cpp: strip them from untrusted text.
+- **Limits.** The query and one document must fit in `LlamaContextConfig.embeddingContextLength` (default 512 tokens) and
+  in the model's training context together; a longer pair fails the whole call with `InvalidInputException` naming the
+  document, before anything is scored. Nothing is truncated, so split long documents.
+- **Batches.** Documents share a batch like the texts of [`embed(texts)`](#batched-embeddings), up to
+  `embeddingContextLength` tokens and `embeddingMaxSequences` documents. The scores use a context of their own, which
+  leaves the generation session alone and takes memory next to the embedding context.
+- **Cancellation** works as for `embed(texts)`.
 
 ## Parallel sequences
 
@@ -730,3 +755,10 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     pass them as `LlamaVideo.Frames(frames, fps = 2f)`. *What happens in this video, in order?* must be answered with
     the events in the right order, and *At what second does ... happen?* roughly right with Qwen3-VL. Cancel a prompt
     with 60 frames once the encoding has started: it must stop within one pair's encode time.
+16. Reranking (#416): load bge-reranker-v2-m3 Q8_0 and Qwen3-Reranker-0.6B Q8_0 (converted with a current
+    `convert_hf_to_gguf.py`) with `LlamaContextConfig(embeddingContextLength = 2048)`, on desktop, an iPhone and Android,
+    with `BackendConfig.CPU` and with the GPU named explicitly (`GPU_METAL`; on Android and desktop Linux / Windows
+    `GPU_VULKAN` or `GPU_OPENCL` with its add-on; `DEFAULT` runs on the CPU on Android). A GPU run counts only when
+    `activeBackend` is the requested GPU. `rerank("What is a panda?", listOf("hi", "it is a bear", "The
+    giant panda is a bear species endemic to China."))` must put index 2 first, in the order and with about the scores of
+    `llama-server --rerank` on the same GGUF (`POST /v1/rerank`).
