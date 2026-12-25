@@ -24,6 +24,7 @@ import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioGate
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import com.donfuldauer.kggml.samples.showcase.whisper.recordClip
 import kotlin.math.sqrt
@@ -290,6 +291,7 @@ class LlmChatController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** The current date and time the clock tool of the tools demo (#408) reports. */
     now: () -> String = { kotlin.time.Clock.System.now().toString() },
+    private val audioGate: AudioGate = AudioGate(),
 ) : AutoCloseable {
     private val showcaseTools = ShowcaseTools(now)
 
@@ -502,8 +504,12 @@ class LlmChatController(
      * [MAX_AUDIO_CLIP_SECONDS] (it stops by itself there). The clip replaces an attached one.
      */
     fun startAudioRecording() {
-        val capture = audioCapture ?: return
-        if (closed || !mutableState.value.canRecordAudio) return
+        val capture = audioCapture
+        if (closed || !mutableState.value.canRecordAudio || capture == null) return
+        audioGate.acquire(AudioGate.CHAT_RECORDING)?.let { reason ->
+            mutableState.update { it.copy(error = reason) }
+            return
+        }
         val stop = CompletableDeferred<Unit>()
         recordingStop = stop
         mutableState.update { it.copy(recordingMs = 0, error = null) }
@@ -527,6 +533,7 @@ class LlmChatController(
                 mutableState.update { it.copy(recordingMs = null) }
             }
         }
+        val _ = recordingJob?.invokeOnCompletion { audioGate.release(AudioGate.CHAT_RECORDING) }
     }
 
     /** Stops the running recording; the clip recorded so far is attached. */

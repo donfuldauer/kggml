@@ -79,8 +79,9 @@ internal class VoiceTurn(
         if (!chat.ask(question)) {
             val reason = if (chat.state.value.hasModel) "it is busy or its template is invalid" else "choose a chat model first"
             state.update { it.copy(error = "The chat cannot answer now: $reason") }
-            // The question is not lost, unless the user is writing another one.
-            if (chat.state.value.draft.isBlank()) chat.setDraft(question)
+            // The question is not lost: it goes into the message field, below what the user is writing there.
+            val draft = chat.state.value.draft
+            chat.setDraft(if (draft.isBlank()) question else "$draft\n$question")
             return null
         }
         val result = try {
@@ -101,7 +102,7 @@ internal class VoiceTurn(
         val start = timeSource.markNow()
         var firstAudioSeconds = 0.0
         var samples = 0L
-        state.update { it.copy(stage = SpeechStage.SPEAKING, speakingMessage = message) }
+        state.update { it.copy(stage = SpeechStage.SPEAKING, speakingMessage = SpokenMessage(message, text)) }
         val audio = voice.speak(text, state.value.voice).onEach { chunk ->
             if (samples == 0L) firstAudioSeconds = start.elapsedNow().toDouble(DurationUnit.SECONDS)
             samples += chunk.size

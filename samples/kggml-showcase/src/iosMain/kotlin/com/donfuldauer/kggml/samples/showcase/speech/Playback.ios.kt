@@ -52,7 +52,8 @@ actual fun platformAudioPlayback(): AudioPlayback = AudioPlayback { audio, sampl
         val audioLength = (frames.toDouble() / sampleRate).toDuration(DurationUnit.SECONDS)
         lastPlayed?.let { played ->
             val heard = withTimeoutOrNull(audioLength + Session.MARGIN_SECONDS.seconds) { played.await() }
-            checkNotNull(heard) { "The audio output stopped before the end of the speech" }
+            // The callback also comes when the player is stopped, e.g. by a route change that stops the engine.
+            check(heard != null && engine.running) { "The audio output stopped before the end of the speech" }
         }
     } finally {
         player.stop()

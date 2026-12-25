@@ -9,9 +9,11 @@ import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatController
 import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioGate
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
+import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioController
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -39,6 +41,7 @@ class SpeechControllerTest {
         heard: String? = "What is Kggml?",
     ) {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        val gate = AudioGate()
         val residents = ResidentModels(1L shl 40, ManualMemoryPressureObserver())
         val microphone = FakeAudioCapture(CaptureFormat(48_000, 2))
         val transcribers = FakeTranscriberFactory { transcriber ->
@@ -51,6 +54,7 @@ class SpeechControllerTest {
             ioDispatcher = dispatcher,
             audioCapture = microphone,
             initialModelPath = "/m/llm.gguf",
+            audioGate = gate,
         )
         val controller = SpeechController(
             scope = CoroutineScope(dispatcher + Job()),
@@ -61,6 +65,7 @@ class SpeechControllerTest {
             residents = residents,
             ioDispatcher = dispatcher,
             audioCapture = microphone,
+            audioGate = gate,
         ).apply {
             useModel("/m/kokoro.gguf", "/m/mmproj-kokoro.gguf")
             setTranscriberPath("/m/ggml-tiny.bin")
@@ -98,12 +103,12 @@ class SpeechControllerTest {
         h.controller.speak(1, "one two")
         advanceUntilIdle()
         assertEquals(SpeechStage.SPEAKING, h.state.stage)
-        assertEquals(1, h.state.speakingMessage)
+        assertEquals(SpokenMessage(1, "one two"), h.state.speakingMessage)
         h.controller.speak(3, "other")
         h.controller.talk()
         advanceUntilIdle()
         assertEquals(1, h.playback.played.size)
-        assertEquals(1, h.state.speakingMessage)
+        assertEquals(SpokenMessage(1, "one two"), h.state.speakingMessage)
 
         h.controller.stop()
         advanceUntilIdle()
@@ -220,7 +225,7 @@ class SpeechControllerTest {
         assertEquals("half a message", h.chat.state.value.draft)
         assertTrue(h.chat.state.value.canRecordAudio)
 
-        h.chat.setModelPath("") // a refused question keeps them too
+        h.chat.setModelPath("") // a refused question is added below the message
         h.controller.talk()
         advanceUntilIdle()
         h.microphone.sendMs(500)
@@ -228,8 +233,50 @@ class SpeechControllerTest {
         h.controller.talk()
         advanceUntilIdle()
         assertContains(h.state.error.orEmpty(), "choose a chat model")
-        assertEquals("half a message", h.chat.state.value.draft)
+        assertEquals("half a message\nWhat is Kggml?", h.chat.state.value.draft)
         assertEquals(clip, h.chat.state.value.audio)
+    }
+
+    @Test
+    fun dictationAndSpeechNeverShareTheAudio() = runTest {
+        val h = Harness(this, playback = FakeAudioPlayback(hold = true))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val studio = WhisperStudioController(
+            scope = CoroutineScope(dispatcher + Job()),
+            factory = FakeTranscriberFactory(),
+            capture = FakeAudioCapture(),
+            readFile = { ByteArray(0) },
+            ioDispatcher = dispatcher,
+            initialModelPath = "/m/ggml-tiny.bin",
+            audioGate = h.gate,
+        )
+        h.controller.speak(1, "hello")
+        advanceUntilIdle()
+        studio.startLive()
+        assertFalse(studio.state.value.isBusy)
+        assertContains(studio.state.value.error.orEmpty(), "the chat's voice")
+
+        h.controller.stop()
+        advanceUntilIdle()
+        studio.startLive()
+        studio.cancel() // before the work has started: the audio is given back all the same
+        advanceUntilIdle()
+        assertFalse(studio.state.value.isBusy)
+        studio.startLive()
+        advanceUntilIdle()
+        assertTrue(studio.state.value.isBusy)
+        assertNull(studio.state.value.error)
+        h.controller.speak(1, "hello")
+        h.controller.talk()
+        assertEquals(SpeechStage.IDLE, h.state.stage)
+        assertContains(h.state.error.orEmpty(), "the Whisper Studio")
+
+        studio.cancel()
+        advanceUntilIdle()
+        h.controller.speak(1, "hello")
+        advanceUntilIdle()
+        assertEquals(SpeechStage.SPEAKING, h.state.stage)
+        assertNull(h.state.error)
     }
 
     @Test

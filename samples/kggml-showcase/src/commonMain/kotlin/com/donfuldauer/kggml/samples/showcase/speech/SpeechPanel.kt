@@ -29,7 +29,7 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 @Composable
 internal fun SpeakButton(index: Int, text: String, controller: SpeechController, recording: Boolean) {
     val state by controller.state.collectAsState()
-    val speaking = state.speakingMessage == index
+    val speaking = state.speakingMessage == SpokenMessage(index, text)
     TextButton(
         onClick = { if (speaking) controller.stop() else controller.speak(index, text) },
         enabled = speaking || (state.canSpeak && !recording),

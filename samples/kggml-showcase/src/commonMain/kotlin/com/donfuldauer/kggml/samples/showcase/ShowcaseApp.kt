@@ -68,6 +68,7 @@ import com.donfuldauer.kggml.samples.showcase.speech.SpeechVoiceFactory
 import com.donfuldauer.kggml.samples.showcase.speech.SynthesizerVoiceFactory
 import com.donfuldauer.kggml.samples.showcase.speech.platformAudioPlayback
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioGate
 import com.donfuldauer.kggml.samples.showcase.whisper.SpeechTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioController
@@ -154,6 +155,7 @@ fun ShowcaseApp(
     // Controllers are hoisted above the navigation so dictation, downloads and generations keep running while other
     // screens are shown.
     val scope = rememberCoroutineScope()
+    val audioGate = remember { AudioGate() }
     val whisperStudio = remember(whisperEnvironment, ioDispatcher) {
         WhisperStudioController(
             scope = scope,
@@ -164,6 +166,7 @@ fun ShowcaseApp(
             initialModelPath = whisperEnvironment.initialModelPath,
             backgroundStressSupported = whisperEnvironment.backgroundStressSupported,
             initialBackend = whisperEnvironment.initialBackend,
+            audioGate = audioGate,
         )
     }
     DisposableEffect(whisperStudio) { onDispose { whisperStudio.close() } }
@@ -189,6 +192,7 @@ fun ShowcaseApp(
             initialModelPath = llmEnvironment.initialModelPath,
             chatSeed = llmEnvironment.chatSeed,
             initialBackend = llmEnvironment.initialBackend,
+            audioGate = audioGate,
         )
     }
     DisposableEffect(llmChat) { onDispose { llmChat.close() } }
@@ -202,6 +206,7 @@ fun ShowcaseApp(
             residents = residents,
             ioDispatcher = ioDispatcher,
             audioCapture = llmEnvironment.audioCapture,
+            audioGate = audioGate,
         )
     }
     DisposableEffect(speech) { onDispose { speech.close() } }

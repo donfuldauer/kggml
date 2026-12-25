@@ -70,6 +70,21 @@ class SpeechUiTest : UiTestBase() {
     }
 
     @Test
+    fun theAnswerOfTheNextConversationIsNotTheOneBeingSpoken() = runComposeUiTest {
+        val fakes = fakes("ggml-tiny.bin", "kokoro.gguf", "mmproj-kokoro.gguf")
+        fakes.playback.hold = true
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        ask("Hello there")
+        click(SpeechTags.speak(1))
+        waitForText(SpeechTags.STAGE, "Speaking")
+        click(LlmChatTags.CLEAR)
+        onNodeWithTag(SpeechTags.speak(1)).assertDoesNotExist()
+        ask("Good morning")
+        onNodeWithTag(SpeechTags.speak(1)).assertTextEquals("Speak")
+        onNodeWithTag(SpeechTags.speak(1)).assertIsNotEnabled() // the old answer is still being spoken
+    }
+
+    @Test
     fun withoutAVoiceModelNothingCanBeSpoken() = runComposeUiTest {
         showFakeShowcase(fakes(), ShowcaseDestination.LLM_CHAT)
         ask("Hello there")

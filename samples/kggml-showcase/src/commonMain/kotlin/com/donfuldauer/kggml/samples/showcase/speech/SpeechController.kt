@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.samples.showcase.llm.LlmChatController
 import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioGate
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,9 @@ enum class SpeechStage(val label: String) {
     SPEAKING("Speaking…"),
 }
 
+/** A chat message being spoken: its number alone would also match a message of the next conversation. */
+data class SpokenMessage(val index: Int, val text: String)
+
 /** View state of the chat's voice features ("Speak" and the voice conversation). */
 data class SpeechState(
     /** The text-to-speech model and its projector (GGUF files). */
@@ -41,8 +45,8 @@ data class SpeechState(
     /** The chosen voice; `null` for the model's default. */
     val voice: String? = null,
     val stage: SpeechStage = SpeechStage.IDLE,
-    /** Index of the chat message being spoken, `null` when none is. */
-    val speakingMessage: Int? = null,
+    /** The chat message being spoken, `null` when none is. */
+    val speakingMessage: SpokenMessage? = null,
     /** Length of the question recorded so far in milliseconds. */
     val recordingMs: Long = 0,
     val micAvailable: Boolean = false,
@@ -73,6 +77,7 @@ class SpeechController(
     ioDispatcher: CoroutineDispatcher,
     private val audioCapture: AudioCapture? = null,
     timeSource: TimeSource = TimeSource.Monotonic,
+    private val audioGate: AudioGate = AudioGate(),
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(SpeechState(micAvailable = audioCapture != null))
     private val turn = VoiceTurn(mutableState, factory, playback, chat, transcriberFactory, residents, ioDispatcher, timeSource)
@@ -138,6 +143,10 @@ class SpeechController(
 
     private fun launchWork(initial: SpeechStage, block: suspend () -> Unit) {
         if (turn.isClosed) return
+        audioGate.acquire(AudioGate.SPEECH)?.let { reason ->
+            mutableState.update { it.copy(error = reason) }
+            return
+        }
         mutableState.update { it.copy(stage = initial, recordingMs = 0, status = null, error = null) }
         chat.setVoiceActive(true) // The chat's "Attach audio" shares the microphone and, on iOS, the audio session.
         val work = scope.launch {
@@ -154,6 +163,7 @@ class SpeechController(
         job = work
         // Not a `finally`: a stop() right after this call cancels the job before its body has started.
         val _ = work.invokeOnCompletion { cause ->
+            audioGate.release(AudioGate.SPEECH)
             chat.setVoiceActive(false)
             mutableState.update {
                 it.copy(stage = SpeechStage.IDLE, speakingMessage = null, status = if (cause != null) "Stopped" else it.status)

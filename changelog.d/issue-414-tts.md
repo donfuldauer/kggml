@@ -7,7 +7,7 @@
 
 ### Fixes
 
-- A chat template that builds a long list with `append()` no longer hits the template execution budget: every entry is
+- A chat template that builds a list with `append()` uses far less of the template execution budget: every entry is
   counted once instead of the whole list again for each one (#414).
 
 ### Internal

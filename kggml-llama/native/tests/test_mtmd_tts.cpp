@@ -298,6 +298,7 @@ TEST(MtmdTts, TextNormalisationIsMeteredBeforeItAllocates) {
              "') | length }}{{ tts_norm_scan(s, '" + std::string(60, '(') + ".+" + std::string(60, ')') +
              "') | length }}",
          "execution budget"},
+        {"rule names", "{{ tts_norm_scan('a' * 2048, [['r' * 60000, 'a']]) | length }}", "execution budget"},
         {"nesting", "{{ tts_norm_sub('a', '" + deep + "', 'b') }}", "nested too deeply"},
         {"rules",
          "{% set ns = namespace(r=[]) %}{% for i in range(20) %}{% set ns.r = ns.r + [['r', 'a' * 4000]] %}"

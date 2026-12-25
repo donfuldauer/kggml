@@ -337,6 +337,13 @@ static std::vector<std::pair<std::string, std::string>> tts_norm_rules_from_valu
         "        ${_b}::charge_bytes(end - start + sizeof(value_string_t));
         return mk_val<value_string>(string(text.substr(start, end - start), is_input));"
     )
+    _kggml_jinja_replace_once(_norm "${_f}"
+        "        auto obj = mk_val<value_object>();
+        obj->insert(\"rule\","
+        "        ${_b}::charge_bytes(seg.rule < 0 ? 0 : rule_srcs[seg.rule].first.size());
+        auto obj = mk_val<value_object>();
+        obj->insert(\"rule\","
+    )
     # replacements
     _kggml_jinja_replace_once(_norm "${_f}"
         "    std::vector<tts_norm_repl_piece> pieces;"
