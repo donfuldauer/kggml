@@ -153,16 +153,7 @@ internal sealed interface BenchmarkScenario {
                         WhisperWorkload.STREAM_FIT_AUDIO -> WhisperStream(id, model(), audio, fitAudio = true)
                     }
                 }
-                BenchmarkEngine.LLAMA -> when (options.llamaWorkload) {
-                    LlamaWorkload.GENERATE -> LlamaGenerate(id, model())
-                    LlamaWorkload.SPECULATIVE -> LlamaSpeculative(
-                        id,
-                        model(),
-                        resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
-                    )
-                    LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model())
-                    LlamaWorkload.PARALLEL -> LlamaParallel(id, model())
-                }
+                BenchmarkEngine.LLAMA -> llama(options, model(), resolve)
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
                 BenchmarkEngine.TRANSCRIBE -> TranscribeRun(
                     id,
@@ -175,6 +166,20 @@ internal sealed interface BenchmarkScenario {
                     model(),
                     resolve(requireNotNull(options.projector) { "--${BenchmarkOptions.PROJECTOR} is required" }),
                 )
+            }
+        }
+
+        private fun llama(options: BenchmarkOptions, model: String, resolve: (String) -> String): BenchmarkScenario {
+            val id = options.scenarioId
+            return when (options.llamaWorkload) {
+                LlamaWorkload.GENERATE -> LlamaGenerate(id, model)
+                LlamaWorkload.SPECULATIVE -> LlamaSpeculative(
+                    id,
+                    model,
+                    resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
+                )
+                LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model)
+                LlamaWorkload.PARALLEL -> LlamaParallel(id, model)
             }
         }
     }
