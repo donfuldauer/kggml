@@ -572,6 +572,24 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqShift)(JNIEnv *, jclass, jlong h
     });
 }
 
+/// kggml_llama_embed_batch() on `tokens` and `seq_lengths`, copied into native memory first (no critical region during
+/// the decode: #218).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeEmbedBatch)(JNIEnv * env, jclass, jlong handle, jintArray tokens,
+                                                   jintArray seq_lengths) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || seq_lengths == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        const jsize n_tokens = env->GetArrayLength(tokens);
+        const jsize n_seqs = env->GetArrayLength(seq_lengths);
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(n_tokens));
+        std::vector<int32_t> lengths(static_cast<size_t>(n_seqs));
+        if (n_tokens > 0) env->GetIntArrayRegion(tokens, 0, n_tokens, reinterpret_cast<jint *>(ids.data()));
+        if (n_seqs > 0) env->GetIntArrayRegion(seq_lengths, 0, n_seqs, reinterpret_cast<jint *>(lengths.data()));
+        return kggml_llama_embed_batch(from_handle<kggml_llama_context>(handle), ids.data(), n_tokens, lengths.data(),
+                                       n_seqs);
+    });
+}
+
 /// `out[0]` receives the (optionally L2-normalized) embedding of `seq_id` as a float[].
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize,
                                                       jobjectArray out) {

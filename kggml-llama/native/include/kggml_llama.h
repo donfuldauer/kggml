@@ -192,7 +192,10 @@ typedef struct kggml_llama_context_params {
     uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
     uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
     uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch (non-causal models: n_batch) */
-    uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1          */
+    uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1. They     */
+                             /* share n_ctx with embeddings = 1 (n_batch and n_ubatch are then rounded */
+                             /* up to a multiple of n_seq_max, n_ctx to at least n_batch) and split it */
+                             /* evenly otherwise                                                       */
     int32_t n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
     int32_t n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
     int32_t flash_attn;      /* -1 = auto (default), 0 = off, 1 = on                                  */
@@ -204,7 +207,8 @@ typedef struct kggml_llama_context_params {
                              /* != 0 (-1 turns flash attention on)                                    */
     uint32_t n_outputs_max;  /* max output rows (logits) per llama_decode() call, 0 = n_batch (default): */
                              /* sizes the compute buffer's n_vocab x rows logits. >= n_seq_max, and 0  */
-                             /* or >= n_batch with embeddings = 1 (every token is an output there)     */
+                             /* or >= n_batch with embeddings = 1 (every token is an output there; a   */
+                             /* cap below the n_batch rounded for n_seq_max > 1 is raised to it)       */
 } kggml_llama_context_params;
 
 /** Fills `params` with defaults. */
@@ -358,6 +362,21 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Embeddings                                                                                              */
 /* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Evaluates `n_seqs` independent token sequences in one batch of an embeddings = 1 context (#417), instead of one
+ * kggml_llama_decode() each. `tokens` holds the sequences back to back, sequence s (seq_id s, 0 .. n_seqs - 1) being the
+ * next seq_lengths[s] >= 1 tokens; `n_tokens` is their total. The context's memory is cleared first and every sequence
+ * starts at position 0. Read each vector with kggml_llama_get_embeddings(seq_id).
+ * Returns KGGML_STATUS_INVALID_ARGUMENT for more than n_seq_max sequences, more than n_batch tokens in all (or more
+ * than n_ubatch, unless the pooling is NONE or LAST), an empty sequence, out-of-vocabulary tokens or a context without
+ * embeddings = 1, and KGGML_STATUS_CANCELLED if an abort was requested before the call or interrupted it. An abort
+ * requested after llama.cpp's last poll does not undo the finished batch: the call returns KGGML_STATUS_OK and
+ * kggml_llama_abort_requested() reports the request. After a failure the memory may hold part of the batch: the next
+ * kggml_llama_embed_batch() clears it, before a kggml_llama_decode() call kggml_llama_memory_clear().
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_embed_batch(kggml_llama_context * context, const kggml_llama_token * tokens,
+                                                     int32_t n_tokens, const int32_t * seq_lengths, int32_t n_seqs);
 
 /**
  * Copies the embedding of sequence `seq_id` from the last decode of an embeddings = 1 context: the pooled

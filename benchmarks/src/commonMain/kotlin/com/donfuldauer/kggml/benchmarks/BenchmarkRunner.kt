@@ -17,6 +17,7 @@ import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
+import com.donfuldauer.kggml.llama.LlamaPooling
 import com.donfuldauer.kggml.llama.multimodal.SpeechOptions as SynthesisOptions
 import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizer
 import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizerOptions
@@ -30,6 +31,7 @@ import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
+import kotlin.math.sqrt
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -109,6 +111,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.WhisperStream -> whisperStream(scenario)
         is BenchmarkScenario.LlamaGenerate -> llama(scenario)
         is BenchmarkScenario.LlamaSpeculative -> llamaSpeculative(scenario)
+        is BenchmarkScenario.LlamaEmbeddings -> llamaEmbeddings(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
         is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
         is BenchmarkScenario.SpeechSynthesize -> speech(scenario)
@@ -486,6 +489,50 @@ internal class BenchmarkRunner(
         )
     }
 
+    /** The embeddings workload (#417): every text in a call of its own, then all of them in one `embed(texts)` call. */
+    @OptIn(ExperimentalKggmlApi::class) // LlamaEngine.embed(texts), LlamaContextConfig.embeddingMaxSequences (#417)
+    private suspend fun llamaEmbeddings(scenario: BenchmarkScenario.LlamaEmbeddings): Measurement {
+        val config = options.backendConfig
+        val contextConfig = llamaContextConfig().copy(embeddingPooling = LlamaPooling.MEAN)
+        val (engine, loads) = openMeasured {
+            LlamaEngine(scenario.modelPath, config, contextConfig, LlamaEngineOptions(allowBackendFallback = false))
+        }
+        return engine.closing {
+            val texts = BenchmarkScenario.LlamaEmbeddings.texts()
+
+            suspend fun textsPerSecond(embed: suspend () -> List<FloatArray>): Pair<List<Double>, List<FloatArray>> {
+                repeat(options.warmup) { val _ = embed() }
+                var vectors = emptyList<FloatArray>()
+                val rates = List(options.repetitions) {
+                    val mark = timeSource.markNow()
+                    vectors = embed()
+                    texts.size / mark.elapsedNow().toDouble(DurationUnit.SECONDS)
+                }
+                return rates to vectors
+            }
+            val (single, singleVectors) = textsPerSecond { texts.map { engine.embed(it) } }
+            val (batched, batchedVectors) = textsPerSecond { engine.embed(texts) }
+            val cosine = singleVectors.zip(batchedVectors).minOf { (a, b) -> cosine(a, b) }
+            Measurement(
+                backend = engine.backendSection(options.backend),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    "singleTextsPerSecond" to single,
+                    "batchedTextsPerSecond" to batched,
+                    "batchedSpeedup" to speedups(single, batched),
+                ),
+                details = mapOf(
+                    "texts" to JsonPrimitive(texts.size),
+                    "tokens" to JsonPrimitive(texts.sumOf { engine.tokenize(it, addSpecial = true).size }),
+                    "embeddingContextLength" to JsonPrimitive(contextConfig.embeddingContextLength),
+                    "embeddingMaxSequences" to JsonPrimitive(contextConfig.embeddingMaxSequences),
+                    "minCosineSimilarity" to JsonPrimitive(cosine),
+                ),
+                valid = cosine >= BenchmarkScenario.LlamaEmbeddings.MIN_COSINE,
+            )
+        }
+    }
+
     /** One generation's timing. [firstTokenMs] is `null` when no token was generated. */
     private class Generation(val firstTokenMs: Double?, val lastTokenMs: Double?, val tokens: Int, val text: String? = null) {
         /** (n - 1) tokens over the time between the first and the last one; `null` below two tokens. */
@@ -641,9 +688,9 @@ internal class BenchmarkRunner(
             .mapValues { MetricSummary.of(it.value) }
 
         /**
-         * Speedup samples of the speculative workload: each rate [withDraft] over the rate [withoutDraft] of the same
-         * repetition index (the two engines run one after the other). Pairs with a non-positive rate are skipped;
-         * extra samples on either side are ignored.
+         * Speedup samples of the speculative workload (and, batched over single, of the embeddings workload): each rate
+         * [withDraft] over the rate [withoutDraft] of the same repetition index (the two run one after the other). Pairs
+         * with a non-positive rate are skipped; extra samples on either side are ignored.
          */
         fun speedups(withoutDraft: List<Double>, withDraft: List<Double>): List<Double> = withoutDraft.zip(withDraft)
             .filter { (plain, speculative) -> plain > 0.0 && speculative > 0.0 }
@@ -655,6 +702,12 @@ internal class BenchmarkRunner(
          */
         fun outputsMatch(withoutDraft: List<String?>, withDraft: List<String?>): Boolean =
             withoutDraft.isNotEmpty() && withoutDraft.none { it == null } && withoutDraft == withDraft
+
+        /** The cosine similarity of [a] and [b], `0` when it is undefined (a zero vector): the report holds no NaN. */
+        fun cosine(a: FloatArray, b: FloatArray): Double {
+            fun dot(x: FloatArray, y: FloatArray) = x.indices.sumOf { x[it].toDouble() * y[it] }
+            return (dot(a, b) / (sqrt(dot(a, a)) * sqrt(dot(b, b)))).takeIf { it.isFinite() } ?: 0.0
+        }
 
         /** The thread count an engine runs with: its explicit setting, or the runtime's choice for automatic. */
         fun resolvedThreads(config: BackendConfig): Int =
@@ -671,6 +724,7 @@ internal class BenchmarkRunner(
                 is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.TranscribeRun -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
+                is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
                 is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
                 is BenchmarkScenario.SpeechSynthesize -> listOf(scenario.modelPath, scenario.projectorPath)

@@ -624,6 +624,21 @@ val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by
 engine.close()
 ```
 
+To embed many texts, e.g. to index a document collection, pass them as one list: `embed(texts)` evaluates several per
+batch, for a higher throughput than one call per text (how much depends on the backend and the texts' length:
+[module README](kggml-llama/README.md#batched-embeddings)).
+
+<!-- snippet: llama-embed-batch -->
+```kotlin
+// Batched embeddings are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun index(passages: List<String>): List<FloatArray> = LlamaEngine(
+    modelPath = modelPath, // an embedding GGUF; its own pooling is used unless embeddingPooling says otherwise
+    // One batch holds up to 2048 tokens and 64 passages; a single passage may use all 2048.
+    contextConfig = LlamaContextConfig(embeddingContextLength = 2048, embeddingMaxSequences = 64),
+).use { engine -> engine.embed(passages) } // one L2-normalized vector per passage, in order
+```
+
 `generate` passes the prompt to the model as given. To talk to an instruct model, use `chat` instead: it formats the
 conversation with the chat template stored in the model's GGUF, stops at the end of the model's turn and reuses the KV
 cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see

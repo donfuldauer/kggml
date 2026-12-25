@@ -73,6 +73,27 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * [TEXTS] passages of [PromptBuilder.PARAGRAPH] embedded one by one with `LlamaEngine.embed(text)` and then in
+     * batches with `embed(texts)` (#417), mean pooling and the default batch limits. `invalid` when a batched vector's
+     * cosine similarity to its single one is below [MIN_COSINE].
+     */
+    data class LlamaEmbeddings(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val TEXTS: Int = 32
+            const val WORDS_PER_TEXT: Int = 16
+            const val MIN_COSINE: Double = 0.99
+
+            /** The passages: consecutive runs of [WORDS_PER_TEXT] words, starting over at the paragraph's end. */
+            fun texts(): List<String> {
+                val words = PromptBuilder.PARAGRAPH.split(' ')
+                return List(TEXTS) { text ->
+                    List(WORDS_PER_TEXT) { words[(text * WORDS_PER_TEXT + it) % words.size] }.joinToString(" ")
+                }
+            }
+        }
+    }
+
     /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
     data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -118,6 +139,7 @@ internal sealed interface BenchmarkScenario {
                         model(),
                         resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
                     )
+                    LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model())
                 }
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
                 BenchmarkEngine.TRANSCRIBE -> TranscribeRun(

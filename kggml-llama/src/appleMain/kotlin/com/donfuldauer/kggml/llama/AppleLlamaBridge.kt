@@ -23,6 +23,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_n_ctx
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_set_loras
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_decode
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_embed_batch
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_get_embeddings
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_logit_bias
@@ -361,6 +362,21 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
 
     override fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int =
         kggml_llama_memory_seq_shift(contextPtr(context), seqId, nKeep, nDiscard).toInt()
+
+    override fun embedBatch(context: Long, tokens: IntArray, sequenceLengths: IntArray): Int {
+        if (tokens.isEmpty() || sequenceLengths.isEmpty()) return LlamaStatus.INVALID_ARGUMENT
+        return tokens.usePinned { ids ->
+            sequenceLengths.usePinned { lengths ->
+                kggml_llama_embed_batch(
+                    contextPtr(context),
+                    ids.addressOf(0),
+                    tokens.size,
+                    lengths.addressOf(0),
+                    sequenceLengths.size,
+                ).toInt()
+            }
+        }
+    }
 
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult = memScoped {
         val count = alloc<IntVar>()

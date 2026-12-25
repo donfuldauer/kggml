@@ -339,6 +339,9 @@ abstract class NativeLlamaEngineContract {
         cpuEngine().use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
     }
 
+    @Test
+    fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
+
     /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test
     fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }

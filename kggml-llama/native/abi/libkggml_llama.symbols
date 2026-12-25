@@ -26,6 +26,7 @@ kggml_llama_context_free
 kggml_llama_context_n_ctx
 kggml_llama_context_set_loras
 kggml_llama_decode
+kggml_llama_embed_batch
 kggml_llama_get_embeddings
 kggml_llama_get_logits
 kggml_llama_last_error

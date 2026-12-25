@@ -468,3 +468,6 @@ when it has been run; a failed check becomes a new issue.
   [`kggml-llama-multimodal/README.md` ("Text-to-speech on devices")](../kggml-llama-multimodal/README.md#text-to-speech-on-devices)
 - [ ] [#414] Showcase voice conversation (microphone, Whisper, chat, speech) on Android, iPhone and desktop —
   [`samples/kggml-showcase/README.md` ("Speak and voice conversation on devices")](../samples/kggml-showcase/README.md#speak-and-voice-conversation-on-devices)
+- [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
+  `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
+  [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")

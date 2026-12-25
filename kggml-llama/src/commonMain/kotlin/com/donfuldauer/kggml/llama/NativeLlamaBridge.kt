@@ -87,6 +87,12 @@ internal interface NativeLlamaBridge {
     /** Removes positions `[nKeep, nKeep + nDiscard)` of [seqId] and moves the later ones down (`kggml_llama_memory_seq_shift`). */
     fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int
 
+    /**
+     * `kggml_llama_embed_batch()`: clears [context]'s memory and evaluates `sequenceLengths.size` sequences in one batch,
+     * sequence `i` being the next `sequenceLengths[i]` of [tokens]; read each vector with [embeddings] (`seqId = i`).
+     */
+    fun embedBatch(context: Long, tokens: IntArray, sequenceLengths: IntArray): Int
+
     fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult
 
     /** Serialized KV-cache state of [seqId] (`< 0` = whole context). */

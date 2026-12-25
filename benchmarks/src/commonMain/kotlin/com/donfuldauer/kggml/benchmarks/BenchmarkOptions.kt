@@ -45,6 +45,9 @@ internal enum class LlamaWorkload(val id: String) {
      * greedy and sampled: report-only, never judged by the regression comparison.
      */
     SPECULATIVE("speculative"),
+
+    /** The same texts through `LlamaEngine.embed(text)` one by one and through `embed(texts)` in batches (#417). */
+    EMBEDDINGS("embeddings"),
 }
 
 /**
@@ -124,7 +127,7 @@ internal data class BenchmarkOptions(
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper, transcribe)
             |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
             |                             transcribe: transcribe | stream (default transcribe);
-            |                             llama: generate | speculative (default generate)
+            |                             llama: generate | speculative | embeddings (default generate)
             |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --projector <path>         projector file (speech only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
