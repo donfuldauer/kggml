@@ -44,6 +44,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
             params.weightType,
             params.loraApplyMode,
             params.taePreviewOnly.toInt(),
+            params.keepControlNetOnCpu.toInt(),
         )
         check(ints.size == KggmlDiffusionJni.CONTEXT_PARAM_COUNT) { "context params out of sync with the JNI layer" }
         val out = LongArray(1)
@@ -94,16 +95,31 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[PREVIEW_OFFSET + 1] = params.previewInterval
         ints[PREVIEW_OFFSET + 2] = params.previewNoisy.toInt()
         ints[COUNT_OFFSET] = params.count
-        val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength)
+        params.controlImage?.copyDimensionsInto(ints, CONTROL_DIMS_OFFSET)
+        val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength, params.controlStrength)
         val loraPaths = params.loras.takeIf { it.isNotEmpty() }?.map { it.path.encodeToByteArray() }?.toTypedArray()
         val loraWeights = params.loras.takeIf { it.isNotEmpty() }?.map { it.weight }?.toFloatArray()
         return imageResult { dims, pixels ->
             // The caller's pixel arrays as they are: the native side copies them (GetByteArrayRegion) before the call.
             KggmlDiffusionJni.nativeGenerate(
                 context, params.prompt.encodeToByteArray(), params.negativePrompt.encodeToByteArray(), ints, floats,
-                params.seed, params.initImage?.pixels, params.mask?.pixels, loraPaths, loraWeights, listener, dims, pixels,
+                params.seed, params.initImage?.pixels, params.mask?.pixels, params.controlImage?.pixels, loraPaths, loraWeights,
+                listener, dims, pixels,
             )
         }
+    }
+
+    override fun cannyEdges(image: RawImageInput, params: RawCannyParams, out: ByteArray): Int {
+        val floats = floatArrayOf(params.highThreshold, params.lowThreshold, params.weak, params.strong)
+        return KggmlDiffusionJni.nativeCannyEdges(
+            image.pixels,
+            image.width,
+            image.height,
+            image.channels,
+            floats,
+            params.inverse,
+            out,
+        )
     }
 
     private fun version(which: Int): String = KggmlDiffusionJni.nativeVersionString(which).orEmpty()
@@ -128,6 +144,9 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
         /** Index of batch_count in the generate ints (#422). */
         private const val COUNT_OFFSET = 16
+
+        /** Index of the control image's width / height / channels in the generate ints (#419). */
+        private const val CONTROL_DIMS_OFFSET = 17
 
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {

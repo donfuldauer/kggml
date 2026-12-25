@@ -92,6 +92,15 @@
 # decode when the generation has an image callback (the returned array then holds no pixels), so a batch delivers its
 # images one by one and never holds more than one decoded image. Without an image callback every result is as before.
 #
+# #419: ControlNets (src/sd_control.hpp). control.hpp is patched too: its copy gets the ControlNet's width from
+# kggml_sd_control_channels() (320; smaller in tests) and ends with src/sd_control.inl. init() builds the ControlNet from the
+# file's own tensor map and throws ControlNetMismatch for one that does not fit the model; a failed ControlNet compute
+# throws instead of silently continuing without the control image; the control image is VAE-encoded only for the models
+# that read its latent. Upstream's preprocess_canny() (preprocessing.hpp, which only util.cpp includes) suppressed
+# non-maxima along the edge instead of across it and dropped vertical edges from bright to dark, left the faintest
+# gradients in its result, found edges in the rounding errors of a flat image, marked every pixel of a black one and kept
+# a line 3 px from the right and bottom borders.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -489,6 +498,152 @@ ${_content}"
     )
 endfunction()
 
+# #419: the ControlNet's width, and the loading helpers at the end of control.hpp.
+function(_kggml_sd_patch_control_net content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+        "    int model_channels  = 320;\n"
+        "    int model_channels  = kggml_sd_control_channels();  // kggml #419\n"
+        "#419 control.hpp model_channels"
+    )
+    cmake_path(SET _kggml_sd_control NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_control")
+    _kggml_sd_replace_once(_content
+        "#endif  // __CONTROL_HPP__"
+        "#include \"${_kggml_sd_control}.inl\"  // kggml #419\n\n#endif  // __CONTROL_HPP__"
+        "#419 control.hpp end"
+    )
+    set(${content_var}
+        "// kggml #419: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_control}.hpp\"
+${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
+# #419: init() loads a ControlNet that fits the model or throws, and a failed ControlNet compute throws.
+function(_kggml_sd_patch_control content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[                control_net = std::make_shared<ControlNet>(backend_for(SDBackendModule::CONTROL_NET),
+                                                           params_backend_for(SDBackendModule::CONTROL_NET),
+                                                           tensor_storage_map,
+                                                           version);
+]=]
+[=[                control_net = kggml_sd_create_control_net(backend_for(SDBackendModule::CONTROL_NET),  // kggml #419
+                                                          params_backend_for(SDBackendModule::CONTROL_NET),
+                                                          sd_ctx_params->control_net_path,
+                                                          version);
+]=]
+        "#419 ControlNet creation"
+    )
+    _kggml_sd_replace_once(_content
+[=[                if (!control_net->load_from_file(SAFE_STR(sd_ctx_params->control_net_path), n_threads)) {
+                    ggml_free(ctx);
+                    return false;
+                }
+]=]
+[=[                kggml_sd_load_control_net(*control_net, sd_ctx_params->control_net_path, n_threads);  // kggml #419
+]=]
+        "#419 ControlNet loading"
+    )
+    _kggml_sd_replace_once(_content
+[=[            LOG_ERROR("controlnet compute failed");
+            return;
+]=]
+[=[            throw std::runtime_error("the ControlNet failed (a graph compute failed)");  // kggml #419
+]=]
+        "#419 ControlNet compute failure"
+    )
+    _kggml_sd_replace_once(_content
+        "    if (!control_image_tensor.empty() && !sd_ctx->sd->vae_decode_only) {\n"
+        "    // kggml #419: only these models read control_latent.
+    if (!control_image_tensor.empty() && !sd_ctx->sd->vae_decode_only &&
+        (sd_version_is_control(sd_ctx->sd->version) || sd_ctx->sd->version == VERSION_FLEX_2)) {\n"
+        "#419 control image VAE encode"
+    )
+    set(${content_var} "${_content}" PARENT_SCOPE)
+endfunction()
+
+# #419: corrects preprocess_canny()'s non-maximum suppression, thresholds and border.
+function(_kggml_sd_patch_canny content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[            if ((0 >= angle && angle < 22.5f) || (157.5f >= angle && angle <= 180.0f)) {
+                q = preprocessing_get_4d(G, ix, iy + 1, 0, 0);
+                r = preprocessing_get_4d(G, ix, iy - 1, 0, 0);
+            } else if (22.5f >= angle && angle < 67.5f) {
+                q = preprocessing_get_4d(G, ix + 1, iy - 1, 0, 0);
+                r = preprocessing_get_4d(G, ix - 1, iy + 1, 0, 0);
+            } else if (67.5f >= angle && angle < 112.5f) {
+                q = preprocessing_get_4d(G, ix + 1, iy, 0, 0);
+                r = preprocessing_get_4d(G, ix - 1, iy, 0, 0);
+            } else if (112.5f >= angle && angle < 157.5f) {
+                q = preprocessing_get_4d(G, ix - 1, iy - 1, 0, 0);
+                r = preprocessing_get_4d(G, ix + 1, iy + 1, 0, 0);
+            }
+]=]
+[=[            // kggml #419: the two neighbours across the edge; iY points up (kY), so 45 degrees is up and right.
+            if (angle < 22.5f || angle >= 157.5f) {
+                q = preprocessing_get_4d(G, ix + 1, iy, 0, 0);
+                r = preprocessing_get_4d(G, ix - 1, iy, 0, 0);
+            } else if (angle < 67.5f) {
+                q = preprocessing_get_4d(G, ix + 1, iy - 1, 0, 0);
+                r = preprocessing_get_4d(G, ix - 1, iy + 1, 0, 0);
+            } else if (angle < 112.5f) {
+                q = preprocessing_get_4d(G, ix, iy + 1, 0, 0);
+                r = preprocessing_get_4d(G, ix, iy - 1, 0, 0);
+            } else {
+                q = preprocessing_get_4d(G, ix - 1, iy - 1, 0, 0);
+                r = preprocessing_get_4d(G, ix + 1, iy + 1, 0, 0);
+            }
+]=]
+        "#419 Canny non-maximum suppression"
+    )
+    _kggml_sd_replace_once(_content
+        "(cur >= q && cur >= r) ? cur : 0.0f"
+        "(cur > q && cur >= r) ? cur : 0.0f"
+        "#419 Canny plateau of two equal gradients"
+    )
+    _kggml_sd_replace_once(_content
+[=[    normalize_tensor(&G);
+    sd::Tensor<float> theta = tensor_arctan2(iX, iY);
+]=]
+[=[    // kggml #419: rounding errors must neither count as edges of a flat image nor decide between equal gradients
+    // (they differ between CPUs). 1/1024 is a sixteenth of the gradient between two neighbouring 8-bit values.
+    for (int64_t i = 0; i < G.numel(); ++i) {
+        G[i] = std::round(G[i] * 1024.0f) / 1024.0f;
+    }
+    normalize_tensor(&G);
+    sd::Tensor<float> theta = tensor_arctan2(iX, iY);
+]=]
+        "#419 Canny gradient rounding"
+    )
+    _kggml_sd_replace_once(_content
+[=[        if (img_v >= ht) {
+            (*img)[i] = strong;
+        } else if (img_v <= ht && img_v >= lt) {
+            (*img)[i] = weak;
+        }
+]=]
+[=[        if (img_v <= 0.0f || img_v < lt) {  // kggml #419: upstream kept these gradients in the result
+            (*img)[i] = 0.0f;
+        } else {
+            (*img)[i] = img_v >= ht ? strong : weak;
+        }
+]=]
+        "#419 Canny thresholds"
+    )
+    _kggml_sd_replace_once(_content
+        "if (!(ix >= 3 && ix <= img->shape()[0] - 3 && iy >= 3 && iy <= img->shape()[1] - 3)) {"
+        "if (!(ix >= 3 && ix < img->shape()[0] - 3 && iy >= 3 && iy < img->shape()[1] - 3)) {  // kggml #419"
+        "#419 Canny border"
+    )
+    set(${content_var}
+        "// kggml #419: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)\n${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
 # Keeps curr_lora_state in step with the weights when merging LoRAs fails, and skips LoRAs that did not change.
 function(_kggml_sd_patch_lora_merge content_var)
     set(_content "${${content_var}}")
@@ -661,6 +816,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_patch_phases(_sd)
     _kggml_sd_patch_previews(_sd)
     _kggml_sd_patch_batch(_sd)
+    _kggml_sd_patch_control(_sd)
     _kggml_sd_replace_once(_sd
         "        ggml_log_set(ggml_log_callback_default, nullptr);\n"
         "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"
@@ -674,12 +830,26 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
 
     _kggml_sd_write_if_changed("${out_dir}/lora.hpp" "${_kggml_sd_lora_hpp}")
 
+    file(READ "${src_dir}/control.hpp" _control)
+    _kggml_sd_patch_control_net(_control)
+    _kggml_sd_write_if_changed("${out_dir}/control.hpp" "${_control}")
+
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` / `"lora.hpp"` (#411) resolve to
     # this directory.
     foreach(_header diffusion_model.hpp hidream_o1.hpp pmid.hpp)
         file(READ "${src_dir}/${_header}" _content)
         _kggml_sd_write_if_changed("${out_dir}/${_header}" "${_content}")
     endforeach()
+endfunction()
+
+# #419: writes the corrected preprocessing.hpp (preprocess_canny()) and, so that its quoted include finds it, a verbatim
+# util.cpp next to it. Apart from kggml_patch_stable_diffusion(): :kggml-upscaler has a util.cpp of its own (#292).
+function(kggml_patch_sd_preprocessing src_dir out_dir)
+    file(READ "${src_dir}/preprocessing.hpp" _preprocessing)
+    _kggml_sd_patch_canny(_preprocessing)
+    _kggml_sd_write_if_changed("${out_dir}/preprocessing.hpp" "${_preprocessing}")
+    file(READ "${src_dir}/util.cpp" _util)
+    _kggml_sd_write_if_changed("${out_dir}/util.cpp" "${_util}")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
@@ -690,4 +860,5 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
         )
     endif()
     kggml_patch_stable_diffusion("${KGGML_SD_SRC_DIR}" "${KGGML_SD_OUT_DIR}")
+    kggml_patch_sd_preprocessing("${KGGML_SD_SRC_DIR}" "${KGGML_SD_OUT_DIR}")
 endif()

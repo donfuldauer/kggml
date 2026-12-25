@@ -144,7 +144,7 @@ class DiffusionEdgeCaseTest {
         val e = assertFailsWith<IllegalArgumentException> {
             RawContextParams(paths.drop(1), 0, 0, 0, true, false, false, false, false, true, -1)
         }
-        assertEquals("expected 8 paths, got 7", e.message)
+        assertEquals("expected 9 paths, got 8", e.message)
     }
 
     // ---- bridge helpers ------------------------------------------------------------------------------

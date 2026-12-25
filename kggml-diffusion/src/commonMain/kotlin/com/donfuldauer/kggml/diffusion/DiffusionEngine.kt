@@ -240,7 +240,8 @@ public class DiffusionEngine internal constructor(
      *   [DiffusionGenerationParams.height] is not a multiple of the loaded model's [DiffusionModelInfo.dimensionMultiple]
      *   (64 for SD 1.x / 2.x / XL), before any native work.
      * @throws InvalidInputException immediately if [DiffusionGenerationParams.preview] asks for
-     *   [DiffusionPreviewMode.TAESD] previews and the engine was loaded without [DiffusionModelFiles.taesdPath].
+     *   [DiffusionPreviewMode.TAESD] previews and the engine was loaded without [DiffusionModelFiles.taesdPath], or
+     *   [DiffusionGenerationParams.control] is set and it was loaded without [DiffusionModelFiles.controlNetPath].
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
         checkGenerate(params)
@@ -266,7 +267,8 @@ public class DiffusionEngine internal constructor(
      * @throws IllegalArgumentException immediately if the init image is not exactly [DiffusionGenerationParams.width] x
      *   [DiffusionGenerationParams.height], or the size is not a multiple of [DiffusionModelInfo.dimensionMultiple].
      * @throws InvalidInputException immediately for [DiffusionPreviewMode.TAESD] previews without a
-     *   [DiffusionModelFiles.taesdPath] (see [generate]).
+     *   [DiffusionModelFiles.taesdPath], or a [DiffusionGenerationParams.control] without a
+     *   [DiffusionModelFiles.controlNetPath] (see [generate]).
      */
     @ExperimentalKggmlApi
     public fun generate(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams): Flow<DiffusionEvent> {
@@ -293,6 +295,11 @@ public class DiffusionEngine internal constructor(
         if (params.preview?.mode == DiffusionPreviewMode.TAESD && model.taesdPath.isNullOrEmpty()) {
             throw InvalidInputException(
                 "DiffusionPreviewMode.TAESD previews need a TAESD model: load the engine with DiffusionModelFiles(taesdPath = ...)",
+            )
+        }
+        if (params.control != null && model.controlNetPath.isNullOrEmpty()) {
+            throw InvalidInputException(
+                "a control image needs a ControlNet: load the engine with DiffusionModelFiles(controlNetPath = ...)",
             )
         }
     }
@@ -502,6 +509,7 @@ public class DiffusionEngine internal constructor(
         weightType = options.weightType,
         loraApplyMode = options.loraApplyMode.nativeValue,
         taePreviewOnly = options.previewTaesdOnly && !model.taesdPath.isNullOrEmpty(),
+        keepControlNetOnCpu = options.keepControlNetOnCpu,
     )
 
     private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend, fallback: BackendFallbackTracker) {
@@ -749,4 +757,6 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     previewInterval = preview?.everySteps ?: 1,
     previewNoisy = preview?.denoised == false,
     count = count,
+    controlImage = control?.let { RawImageInput.of(it.image) },
+    controlStrength = control?.strength ?: DiffusionControl.DEFAULT_STRENGTH,
 )

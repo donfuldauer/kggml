@@ -54,6 +54,9 @@ struct kggml_diffusion_context {
     /// Created with a taesd_path: KGGML_DIFFUSION_PREVIEW_TAE previews are accepted (#410).
     bool has_taesd = false;
 
+    /// Created with a control_net_path: control images are accepted (#419).
+    bool has_control_net = false;
+
     /// Spatial multiple of a test stub (no model, #304): the multiple-of-8 lower bound every model shares.
     int32_t stub_spatial_multiple = 8;
 

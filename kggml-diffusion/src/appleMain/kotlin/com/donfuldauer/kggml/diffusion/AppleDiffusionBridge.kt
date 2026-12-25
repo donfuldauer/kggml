@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.diffusion
 
 import cnames.structs.kggml_diffusion_context
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_abort_requested
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_canny_edges
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_abort
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_last_error
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_context_create
@@ -40,6 +41,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.asStableRef
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
@@ -62,7 +64,7 @@ import kotlinx.cinterop.value
  * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path), and so do live
  * previews (#410) and the images of a batch (#422), each copied once into a `ByteArray`. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The init /
- * mask pixels of an image-to-image request are pinned (`usePinned`, which does not block the GC) for the call and
+ * mask pixels of an image-to-image request and a control image (#419) are pinned (`usePinned`, which does not block the GC) for the call and
  * read in place, never copied. The
  * library is linked dynamically (`KggmlDiffusion.framework`), so there is nothing to load at runtime.
  */
@@ -93,6 +95,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         p.clip_g_path = paths[5]
         p.t5xxl_path = paths[6]
         p.llm_path = paths[7]
+        p.control_net_path = paths[8]
         p.backend = params.backend
         p.gpu_device = params.gpuDevice
         p.n_threads = params.threads
@@ -105,6 +108,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         p.weight_type = params.weightType
         p.lora_apply_mode = params.loraApplyMode
         p.tae_preview_only = params.taePreviewOnly.toInt()
+        p.keep_control_net_on_cpu = params.keepControlNetOnCpu.toInt()
         val out = alloc<CPointerVar<kggml_diffusion_context>>()
         val status = kggml_diffusion_context_create(p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == DiffusionStatus.OK) out.value.toLong() else 0L)
@@ -171,6 +175,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.preview_interval = params.previewInterval
             p.preview_noisy = params.previewNoisy.toInt()
             p.batch_count = params.count
+            p.control_strength = params.controlStrength
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
             val forward = listener?.let { ProgressForward(context, it) }
@@ -182,16 +187,19 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             try {
                 val status = withPinned(params.initImage) { init ->
                     withPinned(params.mask) { mask ->
-                        init?.let { p.init_image.describe(params.initImage, it) }
-                        mask?.let { p.mask_image.describe(params.mask, it) }
-                        kggml_diffusion_generate(
-                            contextPtr(context),
-                            p.ptr,
-                            if (ref != null) progressCallback else null,
-                            null,
-                            ref?.asCPointer(),
-                            image.ptr,
-                        ).toInt()
+                        withPinned(params.controlImage) { control ->
+                            init?.let { p.init_image.describe(params.initImage, it) }
+                            mask?.let { p.mask_image.describe(params.mask, it) }
+                            control?.let { p.control_image.describe(params.controlImage, it) }
+                            kggml_diffusion_generate(
+                                contextPtr(context),
+                                p.ptr,
+                                if (ref != null) progressCallback else null,
+                                null,
+                                ref?.asCPointer(),
+                                image.ptr,
+                            ).toInt()
+                        }
                     }
                 }
                 if (params.count > 1) batchResult(status, forward) else singleResult(status, image)
@@ -200,6 +208,25 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
                 kggml_diffusion_image_free(image.ptr) // no-op for a zeroed (failed) image
             }
         }
+
+    override fun cannyEdges(image: RawImageInput, params: RawCannyParams, out: ByteArray): Int = memScoped {
+        val view = alloc<kggml_diffusion_image_view>()
+        image.pixels.usePinned { pixels ->
+            out.usePinned { target ->
+                view.describe(image, pixels)
+                kggml_diffusion_canny_edges(
+                    view.ptr,
+                    params.highThreshold,
+                    params.lowThreshold,
+                    params.weak,
+                    params.strong,
+                    params.inverse.toInt(),
+                    target.addressOf(0).reinterpret(),
+                    out.size.convert(),
+                ).toInt()
+            }
+        }
+    }
 
     /** The result of a batch (#422), whose images [imageCallback] has already handed over. */
     private fun batchResult(status: Int, forward: ProgressForward?): RawImageResult {

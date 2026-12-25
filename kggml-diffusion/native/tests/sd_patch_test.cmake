@@ -1,4 +1,4 @@
-# CTest script (#304, #291, #410, #422): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
+# CTest script (#304, #291, #410, #411, #419, #422): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/stable-diffusion.cpp defines kggml_sd_spatial_multiple() and opens the VAE encode / decode
 #   phase scopes (#291) as the first statement of encode_to_vae_latents() / decode_first_stage().
 # - Patching fails (configuring would fail) when a copy lacks any accessor kggml_sd_spatial_multiple() relies on, or
@@ -55,6 +55,10 @@ foreach(
     "sd_batch.hpp"
     "        kggml_sd_image_begin(b);"
     "kggml_sd_image_ready(static_cast<int>(i), tensor_to_sd_image(image));"
+    "control_net = kggml_sd_create_control_net("
+    "kggml_sd_load_control_net(*control_net, sd_ctx_params->control_net_path, n_threads);"
+    "throw std::runtime_error(\"the ControlNet failed (a graph compute failed)\");"
+    "(sd_version_is_control(sd_ctx->sd->version) || sd_ctx->sd->version == VERSION_FLEX_2)) {"
 )
     string(FIND "${_patched}" "${_needle}" _position)
     if(_position EQUAL -1)
@@ -246,5 +250,58 @@ if(_position EQUAL -1)
     message(FATAL_ERROR "patching without the lora.hpp assert failed for another reason: ${_error}")
 endif()
 
+# #419: control.hpp and preprocessing.hpp are patched too, and util.cpp is copied next to the latter.
+file(READ "${KGGML_SD_WORK_DIR}/ok/control.hpp" _patched_control)
+file(READ "${KGGML_SD_WORK_DIR}/ok/preprocessing.hpp" _patched_preprocessing)
+string(FIND "${_patched_control}" "model_channels  = kggml_sd_control_channels();" _width)
+string(FIND "${_patched_control}" "sd_control.inl" _helpers)
+string(FIND "${_patched_preprocessing}" "if (angle < 22.5f || angle >= 157.5f) {" _canny)
+if(_width EQUAL -1 OR _helpers EQUAL -1 OR _canny EQUAL -1)
+    message(FATAL_ERROR "the patched control.hpp or preprocessing.hpp lacks a #419 change")
+endif()
+if(NOT EXISTS "${KGGML_SD_WORK_DIR}/ok/util.cpp")
+    message(FATAL_ERROR "util.cpp was not copied next to the patched preprocessing.hpp")
+endif()
+
+# #419: a copy without one of the patched ControlNet or Canny sites makes the patch fail, naming #419.
+set(_index 0)
+foreach(
+    _needle
+    "control_net = std::make_shared<ControlNet>("
+    "if (!control_net->load_from_file("
+    "LOG_ERROR(\"controlnet compute failed\")"
+    "if (!control_image_tensor.empty() && !sd_ctx->sd->vae_decode_only) {"
+    "int model_channels  = 320"
+    "#endif  // __CONTROL_HPP__"
+    "if ((0 >= angle && angle < 22.5f)"
+    "(cur >= q && cur >= r) ? cur : 0.0f"
+    "    normalize_tensor(&G)"
+    "if (img_v >= ht) {"
+    "ix <= img->shape()[0] - 3"
+)
+    math(EXPR _index "${_index} + 1")
+    set(_src "${KGGML_SD_WORK_DIR}/src-419-${_index}")
+    file(MAKE_DIRECTORY "${_src}")
+    foreach(_file IN LISTS _files ITEMS model.cpp control.hpp preprocessing.hpp util.cpp)
+        file(READ "${KGGML_SD_SRC_DIR}/${_file}" _content)
+        string(REPLACE "${_needle}" "kggml_renamed_by_test" _content "${_content}")
+        file(WRITE "${_src}/${_file}" "${_content}")
+    endforeach()
+    execute_process(
+        COMMAND
+            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${_src}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/out-419" -P
+            "${KGGML_SD_PATCH_SCRIPT}"
+        RESULT_VARIABLE _result
+        ERROR_VARIABLE _error
+    )
+    if(_result EQUAL 0)
+        message(FATAL_ERROR "patching succeeded although stable-diffusion.cpp lacks `${_needle}`")
+    endif()
+    string(FIND "${_error}" "(#419" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "patching without `${_needle}` failed for another reason: ${_error}")
+    endif()
+endforeach()
+
 file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
-message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411, #422): OK")
+message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411, #419, #422): OK")

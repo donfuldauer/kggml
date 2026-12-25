@@ -80,7 +80,7 @@ class DiffusionEngineTest {
         openTestEngine(bridge, config, options = options, model = model).use { engine ->
             val raw = bridge.creates.items.single()
             assertEquals(
-                listOf(null, "/m/flux.gguf", "/m/ae.safetensors", null, "/m/clip_l.safetensors", null, "/m/t5.gguf", null),
+                listOf(null, "/m/flux.gguf", "/m/ae.safetensors", null, "/m/clip_l.safetensors", null, "/m/t5.gguf", null, null),
                 raw.paths,
             )
             assertEquals(DiffusionBackendKind.CPU, raw.backend)

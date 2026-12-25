@@ -58,6 +58,7 @@ engine.close()
 | `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
 | `DiffusionPreview` / `DiffusionEvent.Preview` | Live previews while denoising (experimental, [below](#live-previews)): `DiffusionGenerationParams(preview = DiffusionPreview(...))` adds `Preview(step, totalSteps, image)` events before the step's `Progress`. |
 | `DiffusionEvent.ImageReady` / `generateImages(params, onProgress)` | Several images per call (experimental, [below](#several-images-per-call)): `DiffusionGenerationParams(count = n)` emits one `ImageReady(index, seed, image)` per image, and `Completed.images` / `generateImages` hold all of them. |
+| `DiffusionControl` / `DiffusionImages.cannyEdges` | ControlNet (experimental, [below](#controlnet)): `DiffusionModelFiles(controlNetPath = …)` loads one, `DiffusionGenerationParams(control = DiffusionControl(image, strength))` makes a picture follow the control image. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. Also the input of image-to-image: an RGB init image and a 1-channel mask. |
 | `DiffusionPhase` | `DENOISING` (sampler steps), `VAE_TILES` (tiles of a tiled VAE decode, after the steps), `VAE_ENCODE_TILES` (experimental: tiles of the tiled VAE encode of an image-to-image request, before the steps). The phase comes from native code (`kggml_diffusion_progress_phase()`). |
 | `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
@@ -108,8 +109,8 @@ suspend fun refine(modelPath: String, photo: DiffusionImage, mask: DiffusionImag
 - **Zero-copy.** The init / mask pixel arrays are passed to native code as they are: pinned for the call on iOS and
   macOS, copied once into native memory by the JNI layer (a pinned array must not be held across inference on ART).
   Do not modify them until the generation has finished.
-- **Out of scope.** Reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2), ControlNet control
-  images, PhotoMaker, hires fix and encoded (PNG / JPEG) input. Decode pictures with the platform's image APIs into a
+- **Out of scope.** Reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2),
+  PhotoMaker, hires fix and encoded (PNG / JPEG) input. Decode pictures with the platform's image APIs into a
   `DiffusionImage` first.
 
 ## LoRA adapters
@@ -239,6 +240,46 @@ val images: List<DiffusionImage> = engine.generateImages(params)
 - Cancellation stops the batch at the next step, tile or image. Images already received are complete; an abort during
   image 2 of 4 leaves the flow with an `Error` and no `Completed`.
 
+## ControlNet
+
+A ControlNet makes the picture follow the structure of a control image (#419, `@ExperimentalKggmlApi`):
+
+```kotlin
+val files = DiffusionModelFiles(modelPath = sd15, controlNetPath = cannyControlNet)
+val engine = DiffusionEngine(files, BackendConfig.DEFAULT)
+val edges = DiffusionImages.cannyEdges(photo) // on a background dispatcher
+val image = engine.generateImage(
+    DiffusionGenerationParams(
+        prompt = "a watercolor painting",
+        width = photo.width,
+        height = photo.height,
+        control = DiffusionControl(edges, strength = 0.9f),
+    ),
+)
+```
+
+- **The file.** `controlNetPath` takes one ControlNet in the original (ldm / ControlNet 1.x) layout, `.safetensors`,
+  `.gguf` or `.ckpt`, made for the model's family: SD 1.x for SD 1.x, 2.x for 2.x, XL for XL. ControlNets in the
+  diffusers layout (tensors named `controlnet_cond_embedding.*`, which is how most SDXL ones are published), ControlNets
+  of DiT models (Flux, SD3) and distilled UNets are not supported. A file that is missing, unreadable or does not fit
+  the model fails the load with a `ModelLoadException` naming it.
+- **The control image** is RGB and shows what the ControlNet was trained on: white edges on black for Canny, a depth map,
+  a pose skeleton, a scribble. Kggml only makes Canny edges itself. An image of another size than the request is
+  **stretched** to `width` x `height` with nearest-neighbour sampling (stable-diffusion.cpp): nothing is cropped, another
+  aspect ratio is distorted and thin lines can break up, so best give it at the size of the request.
+- **Strength** is finite and `>= 0`, `0.9` by default. `0` gives exactly the picture without a control image.
+- It combines with image-to-image, LoRAs, previews and batches. A `control` on an engine without a `controlNetPath` throws
+  `InvalidInputException` before any native work.
+- **Cost.** The ControlNet stays loaded with the engine (about 360M parameters for SD 1.x, roughly 700 MB in f16) and runs
+  once per model evaluation, about half as much work again as the model; generations without a `control` do not run it.
+  `DiffusionEngineOptions(keepControlNetOnCpu = true)` keeps it out of GPU memory, and is slower.
+- **Canny edges.** `DiffusionImages.cannyEdges(image, highThreshold, lowThreshold, weak, strong, inverse)` needs no engine
+  and runs on the calling thread. The thresholds are relative to the strongest gradient of the image, and its border
+  counts as one (a bright picture ends abruptly there), so faint edges in a bright picture need lower thresholds. The
+  outer 3 pixels never hold an edge. Kggml corrects several defects of stable-diffusion.cpp's version
+  ([`native/README.md`](native/README.md#controlnet-and-canny-edges-419)), so its edges differ from `sd-cli --canny`.
+- **Cancellation** takes effect between steps, as without a control image.
+
 ## Backends
 
 `BackendConfig` is applied when the model is loaded:
@@ -321,7 +362,8 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   latched abort, image hand-over and `kggml_diffusion_image_free` path): progress and RGB8 pixels across JNI,
   mid-generation cancellation and `abortActiveGeneration` at the native step, close during a generation, concurrent
   engines, a throwing progress listener, batches (`count`, #422: also through stable-diffusion.cpp's real
-  `generate_image()` on a fake model, image `i` compared with a single generation of `seed + i`), invalid JNI arguments, and the native live-context count returning to its
+  `generate_image()` on a fake model, image `i` compared with a single generation of `seed + i`), a ControlNet (#419: a tiny generated one, its real network
+  next to the fake model: strength 0 equals no control), invalid JNI arguments, and the native live-context count returning to its
   baseline. It needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.
 - `androidHostTest`: the Android binding degrades into a typed `NativeFailureException` on the host JVM, and the Kotlin
@@ -427,6 +469,17 @@ With an SD 1.5 checkpoint, on the desktop, an Android phone and an iPhone:
 2. `generateImage` with `seed = 43` gives the picture of image 1.
 3. Cancel during the decodes, after the first `ImageReady`: the generation ends within one VAE decode, the received
    picture is intact, and the next generation works.
+
+### Manual check: ControlNet (#419)
+
+With an SD 1.5 checkpoint and `control_v11p_sd15_canny` (original layout), on the desktop, an Android phone and an iPhone:
+
+1. Take a 512x512 photo with a clear subject, `DiffusionImages.cannyEdges(photo)` shows its outlines in white on black.
+2. Generate with `control = DiffusionControl(edges)` and a prompt for another style: the new picture follows the outlines.
+   With `strength = 0f` it is the same picture as without `control`.
+3. On a GPU backend, once more with `keepControlNetOnCpu = true`: a similar picture, less GPU memory, slower steps.
+4. In the showcase's Diffusion Image Studio, set the ControlNet file, draw a sketch with a finger and generate (a scribble
+   ControlNet follows it best); then **Use the result's edges** and generate with another prompt.
 
 ### Manual check: OpenCL on an Adreno phone
 

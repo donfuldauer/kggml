@@ -2,11 +2,15 @@
 // stable-diffusion.cpp's src/stable-diffusion.cpp by cmake/kggml-sd-patch.cmake in KGGML_DIFFUSION_TEST_HOOKS builds.
 // Not compiled on its own.
 
+#include "kggml_diffusion_testing.h"
+
 #include "ggml-backend.h"
 #include "ggml.h"
+#include "gguf.h"
 
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -54,7 +58,14 @@ struct FakeDiffusionModel : public DiffusionModel {
     std::string get_desc() override { return "kggml-test"; }
     sd::Tensor<float> compute(int, const DiffusionParams & params) override {
         holds_compute_buffer = true;
-        return *params.x * 0.1f;
+        sd::Tensor<float> out = *params.x * 0.1f;
+        if (params.controls != nullptr && !params.controls->empty()) { // #419: [w, h, 32, 1] of the first zero conv
+            const sd::Tensor<float> & control = params.controls->front();
+            for (int64_t i = 0; i < out.numel(); ++i) {
+                out[i] += control[i] * params.control_strength;
+            }
+        }
+        return out;
     }
     void alloc_params_buffer() override {}
     void free_params_buffer() override {}
@@ -81,7 +92,7 @@ struct ZeroTaesd : public TinyImageAutoEncoder {
 struct ConstantConditioner : public Conditioner {
     SDCondition get_learned_condition(int, const ConditionerParams &) override {
         SDCondition cond;
-        cond.c_crossattn = sd::Tensor<float>({4, 1}, std::vector<float>(4, 1.0f));
+        cond.c_crossattn = sd::Tensor<float>({768, 1}, std::vector<float>(768, 1.0f)); // SD 1.x's width
         return cond;
     }
     void alloc_params_buffer() override {}
@@ -171,19 +182,97 @@ std::vector<float> kggml_sd_test_model_weight(const sd_ctx_t * sd_ctx) {
 
 void kggml_sd_test_model_apply_loras(sd_ctx_t * sd_ctx, const sd_lora_t * loras, uint32_t lora_count,
                                      bool fail_compute) {
+    struct Reset {
+        sd_ctx_t * sd_ctx;
+        ~Reset() { kggml_sd_test_model_fail_computes(sd_ctx, false); }
+    } reset{sd_ctx};
+    kggml_sd_test_model_fail_computes(sd_ctx, fail_compute);
+    sd_ctx->sd->apply_loras(loras, lora_count);
+}
+
+void kggml_sd_test_model_fail_computes(sd_ctx_t * sd_ctx, bool fail_all) {
     ggml_backend_t backend = sd_ctx->sd->backend_for(SDBackendModule::DIFFUSION);
     auto set_abort_callback = reinterpret_cast<ggml_backend_set_abort_callback_t>(ggml_backend_reg_get_proc_address(
         ggml_backend_dev_backend_reg(ggml_backend_get_device(backend)), "ggml_backend_set_abort_callback"));
     if (set_abort_callback == nullptr) throw std::runtime_error("the CPU backend has no abort callback");
-    struct ResetAbortCallback {
-        ggml_backend_set_abort_callback_t set;
-        ggml_backend_t backend;
-        ~ResetAbortCallback() { set(backend, nullptr, nullptr); }
-    } reset{set_abort_callback, backend};
-    if (fail_compute) {
-        set_abort_callback(backend, [](void *) { return true; }, nullptr);
+    const ggml_abort_callback fail = [](void *) { return true; };
+    set_abort_callback(backend, fail_all ? fail : nullptr, nullptr);
+}
+
+namespace {
+
+/// Makes the ControlNets created in its lifetime tiny (#419): 32 base channels, or the 64 one SD 2.x attention head has.
+struct TinyControlNets {
+    explicit TinyControlNets(bool sd2) { kggml_sd_test_control_channels = sd2 ? 64 : 32; }
+    ~TinyControlNets() { kggml_sd_test_control_channels = kggml::diffusion::kControlNetChannels; }
+};
+
+} // namespace
+
+void kggml_sd_test_write_control_net(const char * path, int32_t variant) {
+    const bool sd2 = variant == KGGML_DIFFUSION_TEST_CONTROL_NET_SD2;
+    const TinyControlNets tiny(sd2);
+    const SDVersion version = sd2 ? VERSION_SD2 : VERSION_SD1;
+    std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(
+        ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr), ggml_backend_free);
+    if (!backend) throw std::runtime_error("no CPU backend");
+    auto net = std::make_unique<ControlNet>(backend.get(), backend.get(), String2TensorStorage{}, version);
+    std::map<std::string, ggml_tensor *> tensors;
+    net->get_param_tensors(tensors, "");
+    if (sd2) { // again, with the linear projections of the published SD 2.x ControlNets
+        String2TensorStorage linear;
+        for (const auto & entry : tensors) {
+            if (ends_with(entry.first, "proj_out.weight")) {
+                TensorStorage storage;
+                storage.name = entry.first;
+                storage.type = GGML_TYPE_F32;
+                storage.n_dims = 2;
+                linear[entry.first] = storage;
+            }
+        }
+        net = std::make_unique<ControlNet>(backend.get(), backend.get(), linear, version);
+        tensors.clear();
+        net->get_param_tensors(tensors, "");
     }
-    sd_ctx->sd->apply_loras(loras, lora_count);
+    if (!net->alloc_params_buffer()) throw std::bad_alloc();
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf(gguf_init_empty(), gguf_free);
+    uint32_t s = 0x6B676D6Cu;
+    for (const auto & [name, tensor] : tensors) {
+        std::vector<float> values(static_cast<size_t>(ggml_nelements(tensor)));
+        for (float & v : values) {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            v = (static_cast<float>(s & 0xFFFFu) / 65535.0f - 0.5f) * 0.5f;
+        }
+        std::vector<uint8_t> data(ggml_nbytes(tensor));
+        ggml_quantize_chunk(tensor->type, values.data(), data.data(), 0, 1, ggml_nelements(tensor), nullptr);
+        ggml_backend_tensor_set(tensor, data.data(), 0, data.size());
+        if (variant == KGGML_DIFFUSION_TEST_CONTROL_NET_MISSING_TENSOR && starts_with(name, "middle_block_out.")) {
+            continue;
+        }
+        const bool diffusers = variant == KGGML_DIFFUSION_TEST_CONTROL_NET_DIFFUSERS && starts_with(name, "input_hint_block.0.");
+        // "control_model.": the prefix of the published SD 1.x files.
+        ggml_set_name(tensor, ((diffusers ? "controlnet_cond_embedding.conv_in." : "control_model.") + name).c_str());
+        gguf_add_tensor(gguf.get(), tensor);
+    }
+    gguf_set_val_str(gguf.get(), "general.architecture", "kggml-test-control-net");
+    if (!gguf_write_to_file(gguf.get(), path, false)) {
+        throw std::runtime_error(std::string("cannot write ") + path);
+    }
+}
+
+void kggml_sd_test_model_load_control_net(sd_ctx_t * sd_ctx, const char * path, int32_t model) {
+    const TinyControlNets tiny(model == KGGML_DIFFUSION_TEST_MODEL_SD2);
+    StableDiffusionGGML & sd = *sd_ctx->sd;
+    SDVersion version = VERSION_SD1;
+    if (model == KGGML_DIFFUSION_TEST_MODEL_SD2) version = VERSION_SD2;
+    if (model == KGGML_DIFFUSION_TEST_MODEL_SD1_TINY) version = VERSION_SD1_TINY_UNET;
+    if (model == KGGML_DIFFUSION_TEST_MODEL_FLUX) version = VERSION_FLUX;
+    auto control_net = kggml_sd_create_control_net(sd.backend_for(SDBackendModule::CONTROL_NET),
+                                                   sd.params_backend_for(SDBackendModule::CONTROL_NET), path, version);
+    kggml_sd_load_control_net(*control_net, path, sd.n_threads);
+    sd.control_net = control_net;
 }
 
 void kggml_sd_test_model_run(sd_ctx_t * sd_ctx, int32_t phase) {

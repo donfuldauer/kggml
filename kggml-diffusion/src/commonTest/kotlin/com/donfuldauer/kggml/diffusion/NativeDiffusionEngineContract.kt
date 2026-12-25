@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -80,6 +81,38 @@ abstract class NativeDiffusionEngineContract {
     fun missingComponentFilesFailTyped() = nativeTest {
         val model = DiffusionModelFiles(diffusionModelPath = garbagePath + ".missing", vaePath = garbagePath + ".vae")
         assertFailsWith<ModelLoadException> { DiffusionEngine(model, BackendConfig.CPU) }
+    }
+
+    @Test
+    fun aMissingControlNetFailsTheLoadNamingIt() = nativeTest {
+        val controlNet = garbagePath + ".control"
+        val model = DiffusionModelFiles(modelPath = garbagePath, controlNetPath = controlNet)
+        val e = assertFailsWith<ModelLoadException> { DiffusionEngine(model, BackendConfig.CPU) }
+        assertTrue(e.message!!.contains("ControlNet file '$controlNet'"), e.message)
+    }
+
+    @Test
+    fun cannyEdgesTracesASquare() {
+        val size = 24
+        val white = 6 until 18
+        val pixels = ByteArray(size * size * 3) { i ->
+            if (i / 3 % size in white && i / 3 / size in white) 255.toByte() else 0
+        }
+        val image = DiffusionImage(size, size, 3, pixels.copyOf())
+        val edges = DiffusionImages.cannyEdges(image)
+        // The same golden image as the CTest suite (DiffusionCanny.GoldenSquare).
+        val rows = (0 until size).map { y ->
+            (0 until size).joinToString("") { x -> if (edges.pixels[edges.offsetOf(x, y)] == 255.toByte()) "#" else "." }
+        }
+        val side = "......#...........#....."
+        val corner = "......#..........#......"
+        val expected = List(6) { ".".repeat(size) } + "......############......" + List(2) { corner } + List(6) { side } +
+            List(2) { corner } + "......###......###......" + ".........######........." + List(5) { ".".repeat(size) }
+        assertEquals(expected, rows)
+        assertContentEquals(pixels, image.pixels)
+        assertEquals(edges, DiffusionImages.cannyEdges(image))
+        val inverse = DiffusionImages.cannyEdges(image, inverse = true)
+        assertContentEquals(ByteArray(edges.pixels.size) { (255 - edges.pixels[it]).toByte() }, inverse.pixels)
     }
 
     @Test

@@ -1,3 +1,18 @@
+public final class com/donfuldauer/kggml/diffusion/DiffusionControl {
+	public static final field Companion Lcom/donfuldauer/kggml/diffusion/DiffusionControl$Companion;
+	public static final field DEFAULT_STRENGTH F
+	public fun <init> (Lcom/donfuldauer/kggml/diffusion/DiffusionImage;F)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/diffusion/DiffusionImage;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getImage ()Lcom/donfuldauer/kggml/diffusion/DiffusionImage;
+	public final fun getStrength ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/diffusion/DiffusionControl$Companion {
+}
+
 public final class com/donfuldauer/kggml/diffusion/DiffusionEngine : com/donfuldauer/kggml/core/InferenceEngine {
 	public static final field Companion Lcom/donfuldauer/kggml/diffusion/DiffusionEngine$Companion;
 	public final fun abortActiveGeneration ()Z
@@ -46,6 +61,8 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionEngineOptions {
 	public synthetic fun <init> (IZZZIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;Z)V
 	public synthetic fun <init> (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZZ)V
+	public synthetic fun <init> (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Z
 	public final fun component3 ()Z
@@ -54,16 +71,20 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionEngineOptions {
 	public final fun component6 ()Z
 	public final fun component7 ()Lcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;
 	public final fun component8 ()Z
+	public final fun component9 ()Z
 	public final fun copy (IZZZI)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public final fun copy (IZZZIZ)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public final fun copy (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;Z)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
+	public final fun copy (IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZZ)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;IZZZIILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;IZZZIZILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;IZZZIZLcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;ZZILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAllowBackendFallback ()Z
 	public final fun getGpuDevice ()I
 	public final fun getImageToImage ()Z
+	public final fun getKeepControlNetOnCpu ()Z
 	public final fun getKeepTextEncoderOnCpu ()Z
 	public final fun getKeepVaeOnCpu ()Z
 	public final fun getLoraApplyMode ()Lcom/donfuldauer/kggml/diffusion/DiffusionLoraApplyMode;
@@ -182,8 +203,8 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionGenerationParams {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZ)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;)V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;I)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILcom/donfuldauer/kggml/diffusion/DiffusionControl;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILcom/donfuldauer/kggml/diffusion/DiffusionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;
@@ -192,6 +213,7 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionGenerationParams {
 	public final fun component13 ()Ljava/util/List;
 	public final fun component14 ()Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;
 	public final fun component15 ()I
+	public final fun component16 ()Lcom/donfuldauer/kggml/diffusion/DiffusionControl;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()I
 	public final fun component4 ()I
@@ -202,13 +224,14 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionGenerationParams {
 	public final fun component9 ()Lcom/donfuldauer/kggml/diffusion/DiffusionSampler;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZ)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;I)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILcom/donfuldauer/kggml/diffusion/DiffusionControl;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;IILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILcom/donfuldauer/kggml/diffusion/DiffusionControl;ILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Ljava/lang/String;Ljava/lang/String;IIIFFJLcom/donfuldauer/kggml/diffusion/DiffusionSampler;Lcom/donfuldauer/kggml/diffusion/DiffusionScheduler;IZLjava/util/List;Lcom/donfuldauer/kggml/diffusion/DiffusionPreview;ILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCfgScale ()F
 	public final fun getClipSkip ()I
+	public final fun getControl ()Lcom/donfuldauer/kggml/diffusion/DiffusionControl;
 	public final fun getCount ()I
 	public final fun getDistilledGuidance ()F
 	public final fun getHeight ()I
@@ -256,6 +279,15 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionImageToImageParams {
 public final class com/donfuldauer/kggml/diffusion/DiffusionImageToImageParams$Companion {
 }
 
+public final class com/donfuldauer/kggml/diffusion/DiffusionImages {
+	public static final field DEFAULT_CANNY_STRONG F
+	public static final field DEFAULT_CANNY_THRESHOLD F
+	public static final field DEFAULT_CANNY_WEAK F
+	public static final field INSTANCE Lcom/donfuldauer/kggml/diffusion/DiffusionImages;
+	public final fun cannyEdges (Lcom/donfuldauer/kggml/diffusion/DiffusionImage;FFFFZ)Lcom/donfuldauer/kggml/diffusion/DiffusionImage;
+	public static synthetic fun cannyEdges$default (Lcom/donfuldauer/kggml/diffusion/DiffusionImages;Lcom/donfuldauer/kggml/diffusion/DiffusionImage;FFFFZILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionImage;
+}
+
 public final class com/donfuldauer/kggml/diffusion/DiffusionLora {
 	public static final field Companion Lcom/donfuldauer/kggml/diffusion/DiffusionLora$Companion;
 	public static final field MAX_FILE_BYTES J
@@ -288,6 +320,8 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionModelFiles {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
@@ -296,11 +330,15 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionModelFiles {
 	public final fun component6 ()Ljava/lang/String;
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClipGPath ()Ljava/lang/String;
 	public final fun getClipLPath ()Ljava/lang/String;
+	public final fun getControlNetPath ()Ljava/lang/String;
 	public final fun getDiffusionModelPath ()Ljava/lang/String;
 	public final fun getLlmPath ()Ljava/lang/String;
 	public final fun getModelPath ()Ljava/lang/String;

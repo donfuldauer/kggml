@@ -19,6 +19,15 @@ sd_ctx_t * kggml_sd_test_model_create(int32_t weight_type);
 /// VAE whose decode enlarges the first three latent channels 8 times, so the image depends on the seed.
 void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx);
 
+/// kggml_diffusion_test_write_control_net() (#419).
+void kggml_sd_test_write_control_net(const char * path, int32_t variant);
+
+/// kggml_diffusion_test_load_control_net() (#419): the ControlNet loading of StableDiffusionGGML::init().
+void kggml_sd_test_model_load_control_net(sd_ctx_t * sd_ctx, const char * path, int32_t model);
+
+/// Makes every graph compute of the diffusion backend fail (GGML_STATUS_ABORTED) or work again.
+void kggml_sd_test_model_fail_computes(sd_ctx_t * sd_ctx, bool fail_all);
+
 /// The weight's 2048 values, dequantized.
 std::vector<float> kggml_sd_test_model_weight(const sd_ctx_t * sd_ctx);
 

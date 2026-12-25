@@ -93,13 +93,29 @@ class FakeImageGenerator(
 fun fakeImage(width: Int, height: Int, seed: Long): DiffusionImage =
     DiffusionImage(width, height, 3, ByteArray(width * height * 3) { i -> ((i + seed) % 251).toByte() })
 
+/** What [FakeImageGeneratorFactory.edgesOf] returns: every byte inverted. */
+fun fakeEdges(image: DiffusionImage): DiffusionImage =
+    DiffusionImage(image.width, image.height, 3, ByteArray(image.pixels.size) { (255 - image.pixels[it]).toByte() })
+
 class FakeImageGeneratorFactory(
     var failure: Throwable? = null,
     private val configure: (FakeImageGenerator) -> Unit = {},
 ) : ImageGeneratorFactory {
     val opened = mutableListOf<FakeImageGenerator>()
 
-    override suspend fun open(modelPath: String, config: BackendConfig): ImageGenerator {
+    /** The `controlNetPath` of each [open]. */
+    val controlNets = mutableListOf<String?>()
+
+    /** Thrown by [edgesOf] when set. */
+    var edgesFailure: Throwable? = null
+
+    override fun edgesOf(image: DiffusionImage): DiffusionImage {
+        edgesFailure?.let { throw it }
+        return fakeEdges(image)
+    }
+
+    override suspend fun open(modelPath: String, config: BackendConfig, controlNetPath: String?): ImageGenerator {
+        controlNets += controlNetPath
         failure?.let { throw it }
         return FakeImageGenerator(modelPath, config).also(configure).also { opened += it }
     }

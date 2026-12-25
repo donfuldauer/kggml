@@ -155,6 +155,16 @@ typedef struct kggml_diffusion_context_params {
      * kggml_diffusion_context_default_params(): fields appended here are defaulted there.
      */
     int32_t tae_preview_only;
+    /**
+     * ControlNet (#419). `control_net_path`: UTF-8 path of a ControlNet for this model in the original layout (ldm /
+     * ComfyUI, `.safetensors`, `.ckpt`, `.pth` or `.gguf`; the diffusers layout is not supported), NULL = none
+     * (default). Only full SD 1.x / 2.x / SDXL UNets take one, of their own generation; anything else is
+     * KGGML_STATUS_MODEL_LOAD_FAILED. Generations then accept a kggml_diffusion_generate_params.control_image.
+     */
+    const char * control_net_path;
+    /** 1 = the ControlNet's weights and compute stay on the CPU while the rest uses the GPU, 0 (default) = same backend
+        as the model. No effect on a CPU context or without `control_net_path`. */
+    int32_t keep_control_net_on_cpu;
 } kggml_diffusion_context_params;
 
 /* LoRA apply modes (kggml_diffusion_context_params.lora_apply_mode, stable-diffusion.cpp lora_apply_mode_t). */
@@ -322,10 +332,16 @@ typedef struct kggml_diffusion_generate_params {
        every image goes to the callback and *out_image stays zeroed. */
     int32_t batch_count;
     kggml_diffusion_image_callback image_cb;
+    /* ControlNet (#419). `control_image` (data NULL = none, the default): RGB8 (3 channels) of any size, stretched to
+       width x height with nearest-neighbour sampling; needs a context created with control_net_path.
+       `control_strength`: how strongly the ControlNet steers every step, finite and >= 0, default 0.9; 0 = exactly as
+       without a control image. */
+    kggml_diffusion_image_view control_image;
+    float control_strength;
 } kggml_diffusion_generate_params;
 
 /** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
-    strength 0.75, no LoRAs, no previews, one image). */
+    strength 0.75, no LoRAs, no previews, one image, no control image). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
@@ -411,6 +427,11 @@ typedef struct kggml_diffusion_image {
  * KGGML_STATUS_INVALID_ARGUMENT for a batch_count outside [1, KGGML_DIFFUSION_MAX_BATCH], more than one image without an
  * image_cb, and a seed whose last seed + i would overflow.
  *
+ * ControlNet (#419): with `control_image` the context's ControlNet runs once per model evaluation next to the model and
+ * steers it towards the image's structure; it combines with everything above. KGGML_STATUS_INVALID_ARGUMENT for a control
+ * image on a context without control_net_path, one that is empty or not 3 channels, and a control_strength that is
+ * negative or not finite.
+ *
  * LoRAs (#411): every entry of `loras` is checked before any stable-diffusion.cpp work. KGGML_STATUS_INVALID_ARGUMENT
  * (the message names the file) for more than KGGML_DIFFUSION_MAX_LORAS entries, a NULL / empty path, a path given
  * twice, a weight that is not finite, and a file that does not exist, is a directory, cannot be read, is empty or is
@@ -427,6 +448,23 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
                                                           kggml_diffusion_progress_callback progress_cb,
                                                           kggml_diffusion_abort_callback abort_cb, void * user_data,
                                                           kggml_diffusion_image * out_image);
+
+/**
+ * Canny edge detection (#419), e.g. to make the control image of a Canny ControlNet from a photo: writes the edges of
+ * the RGB8 `image` (3 channels) to `out_pixels` as an RGB8 image of the same size (`out_size` must be width * height * 3
+ * bytes; it may be `image->data` itself). White lines on black, with `inverse` != 0 black lines on white; the outer 3
+ * pixels are always background. `high_threshold` (0..1) is the gradient, relative to the strongest one in the image,
+ * from which a pixel is an edge; `low_threshold` (0..1), relative to the high one, the gradient from which it is an edge
+ * only next to such a pixel. `strong` is the brightness of the edges and `weak` marks the undecided pixels while
+ * computing: 0 < weak < strong <= 1. The usual values are 0.08, 0.08, weak 0.8, strong 1.
+ *
+ * Plain CPU code, needs no context, deterministic, any thread. Takes about 40 bytes of memory per pixel. Returns
+ * KGGML_STATUS_INVALID_ARGUMENT for a NULL, empty or non-RGB image, a wrong `out_size` or an out-of-range parameter.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_canny_edges(const kggml_diffusion_image_view * image,
+                                                             float high_threshold, float low_threshold, float weak,
+                                                             float strong, int32_t inverse, uint8_t * out_pixels,
+                                                             size_t out_size);
 
 /** Frees `image->data` and zeroes `*image`. NULL and already-freed (zeroed) images are no-ops. */
 KGGML_DIFFUSION_API void kggml_diffusion_image_free(kggml_diffusion_image * image);
