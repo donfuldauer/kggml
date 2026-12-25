@@ -1940,7 +1940,8 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_canny_edges(const kggml_diffusi
         if (!in_unit_range(high_threshold) || !in_unit_range(low_threshold)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "high_threshold and low_threshold must be in [0, 1]");
         }
-        if (!(weak > 0.0f && weak < strong && strong <= 1.0f)) {
+        const bool ordered = weak > 0.0f && weak < strong && strong <= 1.0f; // false for NaN
+        if (!ordered) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "weak and strong must satisfy 0 < weak < strong <= 1");
         }
         // Upstream works in place, and writes the pixels only once everything is computed.
