@@ -23,15 +23,14 @@ using Tokens = std::vector<llama_token>;
 /// `text` as tokens, without the special tokens the vocabulary adds. False if the count overflows int32.
 bool append_tokens(const llama_vocab * vocab, std::string_view text, bool parse_special, Tokens & out) {
     if (text.empty()) return true;
-    const auto length = static_cast<int32_t>(text.size());
     Tokens tokens(text.size() + 8); // a token covers at least one byte: usually enough
-    int32_t n = llama_tokenize(vocab, text.data(), length, tokens.data(), static_cast<int32_t>(tokens.size()), false,
-                               parse_special);
+    int32_t n = llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()), tokens.data(),
+                               static_cast<int32_t>(tokens.size()), false, parse_special);
     if (n == INT32_MIN) return false;
     if (n < 0) {
         tokens.resize(static_cast<size_t>(-n));
-        n = llama_tokenize(vocab, text.data(), length, tokens.data(), static_cast<int32_t>(tokens.size()), false,
-                           parse_special);
+        n = llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()), tokens.data(),
+                           static_cast<int32_t>(tokens.size()), false, parse_special);
         if (n < 0) return false;
     }
     out.insert(out.end(), tokens.begin(), tokens.begin() + n);
