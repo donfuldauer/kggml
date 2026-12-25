@@ -294,10 +294,7 @@ jobs:
           key: ci-linux
 
       - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./.github/actions/setup-jdk
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -794,10 +791,7 @@ jobs:
           max-size: 3G
 
       - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./.github/actions/setup-jdk
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -1170,10 +1164,7 @@ jobs:
         run: git submodule update --init
 
       - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./.github/actions/setup-jdk
 
       # Everything the native build needs (Visual Studio C++ x64; for the windows-arm64 cross-compiles also ARM64 tools +
       # clang, and for the desktop Vulkan add-on the pinned Vulkan SDK, issue #92).
