@@ -22,7 +22,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Task | Upstream library | Kggml module |
 | --- | --- | --- |
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
-| Text generation, structured output, embeddings, image and audio understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images and audio) | `kggml-llama` (+ `kggml-llama-multimodal` for images and audio) |
+| Text generation, structured output, embeddings, image, audio and video understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images, audio and video) | `kggml-llama` (+ `kggml-llama-multimodal` for images, audio and video) |
 | Text-to-speech | [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `libmtmd` (Kokoro, Pocket TTS) | `kggml-llama` + `kggml-llama-multimodal` |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
@@ -73,7 +73,7 @@ flowchart TD
     W["kggml-whisper<br/>whisper.cpp"]
     T["kggml-transcribe<br/>transcribe.cpp: Moonshine streaming<br/>optional"]
     L["kggml-llama<br/>llama.cpp"]
-    LM["kggml-llama-multimodal<br/>libmtmd: image and audio input, speech<br/>optional add-on"]
+    LM["kggml-llama-multimodal<br/>libmtmd: image, audio and video input, speech<br/>optional add-on"]
     LA["kggml-llama-agent<br/>chat parser: reasoning, tool calls<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
@@ -103,7 +103,7 @@ flowchart TD
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
-| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models, and text-to-speech (`SpeechSynthesizer`, from 0.7.0 on). Add it and call `LlamaMultimodal.install()` once (from 0.6.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image, video and audio input of vision- and audio-language models, and text-to-speech (`SpeechSynthesizer`, from 0.7.0 on). Add it and call `LlamaMultimodal.install()` once (from 0.6.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.6.0 on; earlier releases had them in `kggml-diffusion`). |
@@ -173,7 +173,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-transcribe") // optional: Moonshine streaming speech-to-text (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
-        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.6.0 on)
+        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images, audio and video for multimodal models (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.6.0 on)
@@ -810,9 +810,11 @@ suspend fun fastReply(modelPath: String, draftPath: String, prompt: String): Str
   `generate(prompt, images, options)`;
 - audio-language models (Qwen2-Audio, Qwen2.5-Omni, Ultravox, Voxtral, ...; same add-on): attach in-memory
   `LlamaAudio.Pcm` / `LlamaAudio.Pcm16` samples (any rate and channel count) or `LlamaAudio.Encoded` WAV / MP3 / FLAC
-  files, alone or mixed with images (`generate(prompt, media, options)`).
+  files, alone or mixed with images (`generate(prompt, media, options)`);
+- video for vision-language models (same add-on, from 0.7.0 on): attach the frames your app has decoded as
+  `LlamaVideo.Frames` (Qwen3-VL, Qwen2.5-VL, ...).
 
-Experimental: vision and audio input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
+Experimental: vision, audio and video input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
 with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):
 
 <!-- snippet: llama-vision -->
@@ -849,6 +851,27 @@ suspend fun summarize(samples: ShortArray): String {
         // 44.1 kHz stereo 16-bit PCM, e.g. from a recorder: converted to mono at engine.audioSampleRate in memory.
         val clip = LlamaAudio.Pcm16(samples, sampleRate = 44_100, channels = 2)
         engine.generateText("Summarize this recording.", listOf(clip), GenerationOptions(maxTokens = 128)).text
+    }
+}
+```
+
+Vision-language models take a video as the frames your app has decoded, up to 768 of them
+([sampling and token cost](kggml-llama/README.md#video), #420, from 0.7.0 on):
+
+<!-- snippet: llama-video -->
+```kotlin
+// Video input is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun narrate(frames: List<LlamaImage.Rgb>): String {
+    LlamaMultimodal.install() // video needs the kggml-llama-multimodal add-on, registered once per process
+    return LlamaEngine(
+        modelPath = modelPath, // a vision-language GGUF trained on video, e.g. Qwen3-VL
+        contextConfig = LlamaContextConfig(contextLength = 8192), // every pair of frames costs an image's tokens
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
+    ).use { engine ->
+        // RGB frames from the platform's video decoder, scaled down, 2 per second of video.
+        val video = LlamaVideo.Frames(frames, fps = 2f)
+        engine.generateText("What happens in this video?", listOf(video), GenerationOptions(maxTokens = 128)).text
     }
 }
 ```

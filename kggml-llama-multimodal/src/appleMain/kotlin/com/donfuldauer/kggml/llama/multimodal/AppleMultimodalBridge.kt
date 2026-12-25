@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
 import com.donfuldauer.kggml.llama.LlamaMultimodalMedia
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
 import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
+import com.donfuldauer.kggml.llama.LlamaMultimodalVideo
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_media
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_check_engine
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_chunks_free
@@ -27,12 +28,15 @@ import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_last_err
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_params
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_tokenize_media
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_version
+import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_video
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.Pinned
+import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -41,6 +45,9 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pin
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
@@ -48,8 +55,8 @@ import kotlinx.cinterop.value
 
 /**
  * [LlamaMultimodalBridge] calling the `kggml_llama_mtmd.h` C ABI directly through Kotlin/Native cinterop. The add-on's
- * archive is linked statically with the app (nothing to load at run time). Media arrays (image bytes,
- * audio samples) are pinned (`pin()`, zero-copy) for [tokenize] only; libmtmd copies, decodes or converts them into the
+ * archive is linked statically with the app (nothing to load at run time). Media arrays (image bytes, audio samples,
+ * video frames) are pinned (`pin()`, zero-copy) for [tokenize] only; libmtmd copies, decodes or converts them into the
  * chunks.
  */
 @OptIn(ExperimentalForeignApi::class)
@@ -97,16 +104,21 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
         parseSpecial: Boolean,
     ): LlamaMultimodalHandle {
         // Every array is pinned (zero-copy) for this call only; libmtmd copies / decodes / converts it into the chunks.
-        val pins = ArrayList<PinnedMedia?>(media.size)
+        val pins = ArrayList<PinnedMedia>(media.size)
         try {
-            for (item in media) pins += PinnedMedia.of(item.data)
             return memScoped {
                 val descs = if (media.isEmpty()) null else allocArray<kggml_llama_media>(media.size)
                 media.forEachIndexed { i, item ->
                     val d = descs!![i]
-                    val pinned = pins[i]
-                    d.data = pinned?.address
-                    d.size = (pinned?.byteSize ?: 0L).convert()
+                    val data = item.data
+                    if (data is LlamaMultimodalVideo) {
+                        d.data = videoOf(data, pins).ptr
+                        d.size = sizeOf<kggml_llama_video>().convert()
+                    } else {
+                        val pinned = pins.pinned(data)
+                        d.data = pinned?.address
+                        d.size = (pinned?.byteSize ?: 0L).convert()
+                    }
                     d.kind = item.kind
                     d.width = item.width.coerceAtLeast(0).toUInt()
                     d.height = item.height.coerceAtLeast(0).toUInt()
@@ -126,7 +138,7 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
                 LlamaMultimodalHandle(status, if (status == MTMD_STATUS_OK) out.value.toLong() else 0L)
             }
         } finally {
-            pins.forEach { it?.unpin() }
+            pins.forEach { it.unpin() }
         }
     }
 
@@ -159,6 +171,21 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
             ).toInt()
             LlamaMultimodalEval(status, next.value)
         }
+
+    /** `kggml_llama_video` of [video] in this scope, each frame pinned into [pins]. */
+    private fun MemScope.videoOf(video: LlamaMultimodalVideo, pins: MutableList<PinnedMedia>): kggml_llama_video {
+        val frames = allocArray<CPointerVar<UByteVar>>(video.frames.size)
+        video.frames.forEachIndexed { i, frame -> frames[i] = pins.pinned(frame)?.address?.reinterpret() }
+        val desc = alloc<kggml_llama_video>()
+        desc.frames = frames
+        desc.frame_size = (video.frames.firstOrNull()?.size ?: 0).convert()
+        desc.n_frames = video.frames.size
+        desc.fps = video.fps
+        return desc
+    }
+
+    /** Pins [data] ([PinnedMedia.of]) and records it in this list, to be unpinned after the call. */
+    private fun MutableList<PinnedMedia>.pinned(data: Any): PinnedMedia? = PinnedMedia.of(data)?.also { this += it }
 
     /** Checks the linked engine (`kggml_llama_mtmd_check_engine`) and returns this bridge. */
     fun checked(): AppleMultimodalBridge = apply { requireEngineMatch(kggml_llama_mtmd_check_engine().toInt(), ::lastError) }

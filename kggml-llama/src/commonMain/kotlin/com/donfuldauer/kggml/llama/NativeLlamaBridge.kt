@@ -16,8 +16,9 @@ import kotlin.concurrent.atomics.AtomicReference
  *
  * Token arrays are handed to [decode] **zero-copy**: the JNI bridge pins them with `GetPrimitiveArrayCritical`,
  * the iOS bridge with `usePinned`, and llama.cpp reads them in place. Text crosses as UTF-8 bytes. Media arrays
- * (image bytes, audio samples) of [mtmdTokenize] are pinned (iOS) or copied natively (JNI), only for that call (libmtmd
- * wraps / decodes / converts them in memory into the preprocessed chunks); nothing is ever written to a temporary file.
+ * (image bytes, audio samples, video frames) of [mtmdTokenize] are pinned (iOS) or copied natively (JNI), only for that
+ * call (libmtmd wraps / decodes / converts them in memory into the preprocessed chunks); nothing is ever written to a
+ * temporary file.
  *
  * Contract: [lastError] must be called on the same thread, immediately after the failing call (the native
  * diagnostic message is thread-local). Every method taking a handle except [requestAbort] and [abortRequested]
@@ -194,7 +195,7 @@ internal interface NativeLlamaBridge {
      */
     fun mtmdDefaultMarker(): String = multimodal()?.defaultMarker() ?: DEFAULT_MEDIA_MARKER
 
-    /** Splits [prompt] at its media markers and preprocesses [media] (images, audio) in memory into a chunks handle. */
+    /** Splits [prompt] at its media markers and preprocesses [media] in memory into a chunks handle. */
     fun mtmdTokenize(mtmd: Long, prompt: String, media: List<RawMedia>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
         val converted = media.map { LlamaMultimodalMedia(it.kind, it.width, it.height, it.sampleRate, it.channels, it.data) }
         val tokenized = requireMultimodal().tokenize(mtmd, prompt, converted, addSpecial, parseSpecial)

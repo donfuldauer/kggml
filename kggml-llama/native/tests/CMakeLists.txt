@@ -70,6 +70,7 @@ add_executable(
     test_mtmd.cpp
     test_mtmd_audio.cpp
     test_mtmd_tts.cpp
+    test_mtmd_video.cpp
     tiny_model.cpp
     tiny_tts_model.cpp
 )

@@ -86,6 +86,10 @@ const std::string & tiny_mmproj_path();
 /// process.
 const std::string & tiny_gemma3_mmproj_path();
 
+/// Path of the tiny vision projector with a Qwen3-VL merger (test-only, not ported): 2x2 patches of 14 pixels per
+/// token, two video frames per chunk, 2 frames per second and "<X.X seconds>" timestamps. Generated once per process.
+const std::string & tiny_qwen3vl_mmproj_path();
+
 /// The `tokenizer.chat_template` of the tiny chat model (tiny_chat_model_path()): a Jinja template that renders the
 /// BOS text, "<role> <content></s>" per message and "assistant " as the generation prompt. Exercises the renderer's
 /// BOS stripping (the vocabulary adds BOS) and "</s>" as a parsed control / end-of-generation token.

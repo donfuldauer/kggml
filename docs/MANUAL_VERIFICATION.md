@@ -472,3 +472,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
   `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
   [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")
+- [ ] [#420] Video input with Qwen3-VL 2B and Qwen2.5-VL 3B on desktop, an iPhone and Android: the events of a short
+  clip are described in the right order, and cancelling stops within one pair of frames —
+  [`kggml-llama/README.md` ("Manual verification", step 15)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

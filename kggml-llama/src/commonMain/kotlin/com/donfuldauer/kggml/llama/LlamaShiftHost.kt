@@ -49,7 +49,7 @@ internal suspend fun LlamaEngine.throwNativeError(status: Int, error: InferenceE
 /**
  * Tokenizes a multimodal prompt (media preprocessed in memory) with [projector] and returns the chunks handle. Each
  * media item is checked against what [loaded]'s projector accepts first, so the native side never sees an image
- * without vision or a clip without audio input.
+ * or video without vision or a clip without audio input.
  */
 internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: LoadedModelView, prompt: PromptInput): Long {
     if (projector == 0L) {
@@ -68,6 +68,8 @@ private fun mediaRejection(media: List<LlamaMedia>, loaded: LoadedModelView): St
         when {
             item is LlamaImage && !loaded.supportsVision -> "media $index is an image, but the loaded projector does not accept images"
             item is LlamaAudio && !loaded.supportsAudio -> "media $index is an audio clip, but the loaded projector does not accept audio"
+            item is LlamaVideo && !loaded.supportsVision ->
+                "media $index is a video, but the loaded projector does not accept video"
             else -> null
         }
     }

@@ -21,6 +21,7 @@ import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
+import com.donfuldauer.kggml.llama.LlamaVideo
 import com.donfuldauer.kggml.llama.agent.LlamaAgent
 import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import com.donfuldauer.kggml.llama.multimodal.SpeechOptions
@@ -113,6 +114,26 @@ internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: S
     }
     // snippet:end llama-audio
     println(summarize(pcm))
+}
+
+internal suspend fun llamaVideo(modelPath: String, projectorPath: String, decoded: List<LlamaImage.Rgb>) {
+    // snippet:start llama-video
+    // Video input is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun narrate(frames: List<LlamaImage.Rgb>): String {
+        LlamaMultimodal.install() // video needs the kggml-llama-multimodal add-on, registered once per process
+        return LlamaEngine(
+            modelPath = modelPath, // a vision-language GGUF trained on video, e.g. Qwen3-VL
+            contextConfig = LlamaContextConfig(contextLength = 8192), // every pair of frames costs an image's tokens
+            options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
+        ).use { engine ->
+            // RGB frames from the platform's video decoder, scaled down, 2 per second of video.
+            val video = LlamaVideo.Frames(frames, fps = 2f)
+            engine.generateText("What happens in this video?", listOf(video), GenerationOptions(maxTokens = 128)).text
+        }
+    }
+    // snippet:end llama-video
+    println(narrate(decoded))
 }
 
 internal suspend fun llamaSpeech(modelPath: String, projectorPath: String) {
