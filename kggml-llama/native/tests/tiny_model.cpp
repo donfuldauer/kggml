@@ -505,12 +505,19 @@ std::string write_tiny_audio_mmproj_file() {
     return path;
 }
 
-/// The tiny vision projector; with `omni` (tiny_omni_mmproj_path()) plus the tiny audio encoder, with `gemma3`
-/// (tiny_gemma3_mmproj_path()) the Gemma 3 projector instead of the MLP.
-std::string write_tiny_mmproj(bool omni = false, bool gemma3 = false) {
-    const std::string path = temp_path(omni     ? "kggml-llama-tiny-omni-mmproj-"
-                                       : gemma3 ? "kggml-llama-tiny-gemma3-mmproj-"
-                                                : "kggml-llama-tiny-mmproj-",
+enum class TinyVision { kMlp, kOmni, kGemma3, kQwen3vl };
+
+/// The tiny vision projector; kOmni (tiny_omni_mmproj_path()) adds the tiny audio encoder, kGemma3
+/// (tiny_gemma3_mmproj_path()) and kQwen3vl (tiny_qwen3vl_mmproj_path()) replace the MLP projector with their own.
+
+std::string write_tiny_mmproj(TinyVision variant = TinyVision::kMlp) {
+    const bool omni = variant == TinyVision::kOmni;
+    const bool gemma3 = variant == TinyVision::kGemma3;
+    const bool qwen3vl = variant == TinyVision::kQwen3vl;
+    const std::string path = temp_path(omni      ? "kggml-llama-tiny-omni-mmproj-"
+                                       : gemma3  ? "kggml-llama-tiny-gemma3-mmproj-"
+                                       : qwen3vl ? "kggml-llama-tiny-qwen3vl-mmproj-"
+                                                 : "kggml-llama-tiny-mmproj-",
                                        ".gguf");
     constexpr int32_t kVEmbd = 16;
     constexpr int32_t kVFf = 32;
@@ -526,7 +533,10 @@ std::string write_tiny_mmproj(bool omni = false, bool gemma3 = false) {
     gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
     gguf_set_val_bool(gguf, "clip.has_vision_encoder", true);
     // Mixed modalities name their projector per modality: one clip.projector_type would apply to both.
-    gguf_set_val_str(gguf, omni ? "clip.vision.projector_type" : "clip.projector_type", gemma3 ? "gemma3" : "mlp");
+    gguf_set_val_str(gguf, omni ? "clip.vision.projector_type" : "clip.projector_type",
+                     gemma3    ? "gemma3"
+                     : qwen3vl ? "qwen3vl_merger"
+                               : "mlp");
     if (gemma3) gguf_set_val_u32(gguf, "clip.vision.projector.scale_factor", 1); // no pooling: one token per patch
     gguf_set_val_u32(gguf, "clip.vision.image_size", kTinyMmprojImageSize);
     gguf_set_val_u32(gguf, "clip.vision.patch_size", kPatch);
@@ -555,14 +565,25 @@ std::string write_tiny_mmproj(bool omni = false, bool gemma3 = false) {
     };
     // conv2d kernel [KW, KH, C_in, C_out]
     tensor("v.patch_embd.weight", kPatch, kPatch, 3, kVEmbd, 0.0f);
+    if (qwen3vl) {
+        tensor("v.patch_embd.weight.1", kPatch, kPatch, 3, kVEmbd, 0.0f); // the second frame of a pair
+        tensor("v.patch_embd.bias", kVEmbd, 1, 1, 1, 0.0f);
+    }
     tensor("v.position_embd.weight", kVEmbd, kPatches, 1, 1, 0.0f);
     for (int il = 0; il < kVLayers; ++il) {
         const std::string b = "v.blk." + std::to_string(il) + ".";
         tensor(b + "ln1.weight", kVEmbd, 1, 1, 1, 1.0f);
         tensor(b + "ln1.bias", kVEmbd, 1, 1, 1, 0.0f);
-        for (const char * m : {"attn_q", "attn_k", "attn_v", "attn_out"}) {
-            tensor(b + m + ".weight", kVEmbd, kVEmbd, 1, 1, 0.0f);
-            tensor(b + m + ".bias", kVEmbd, 1, 1, 1, 0.0f);
+        if (qwen3vl) {
+            tensor(b + "attn_qkv.weight", kVEmbd, 3 * kVEmbd, 1, 1, 0.0f);
+            tensor(b + "attn_qkv.bias", 3 * kVEmbd, 1, 1, 1, 0.0f);
+            tensor(b + "attn_out.weight", kVEmbd, kVEmbd, 1, 1, 0.0f);
+            tensor(b + "attn_out.bias", kVEmbd, 1, 1, 1, 0.0f);
+        } else {
+            for (const char * m : {"attn_q", "attn_k", "attn_v", "attn_out"}) {
+                tensor(b + m + ".weight", kVEmbd, kVEmbd, 1, 1, 0.0f);
+                tensor(b + m + ".bias", kVEmbd, 1, 1, 1, 0.0f);
+            }
         }
         tensor(b + "ln2.weight", kVEmbd, 1, 1, 1, 1.0f);
         tensor(b + "ln2.bias", kVEmbd, 1, 1, 1, 0.0f);
@@ -575,7 +596,7 @@ std::string write_tiny_mmproj(bool omni = false, bool gemma3 = false) {
         tensor("mm.input_projection.weight", kTinyEmbd, kVEmbd, 1, 1, 0.0f);
         tensor("mm.soft_emb_norm.weight", kVEmbd, 1, 1, 1, 1.0f);
     } else {
-        tensor("mm.0.weight", kVEmbd, kTinyEmbd, 1, 1, 0.0f);
+        tensor("mm.0.weight", qwen3vl ? 4 * kVEmbd : kVEmbd, kTinyEmbd, 1, 1, 0.0f); // Qwen merges 2x2 patches
         tensor("mm.0.bias", kTinyEmbd, 1, 1, 1, 0.0f);
         tensor("mm.2.weight", kTinyEmbd, kTinyEmbd, 1, 1, 0.0f);
         tensor("mm.2.bias", kTinyEmbd, 1, 1, 1, 0.0f);
@@ -693,7 +714,12 @@ const std::string & tiny_mmproj_path() {
 }
 
 const std::string & tiny_gemma3_mmproj_path() {
-    static const std::string path = write_tiny_mmproj(false, true);
+    static const std::string path = write_tiny_mmproj(TinyVision::kGemma3);
+    return path;
+}
+
+const std::string & tiny_qwen3vl_mmproj_path() {
+    static const std::string path = write_tiny_mmproj(TinyVision::kQwen3vl);
     return path;
 }
 
@@ -703,7 +729,7 @@ const std::string & tiny_audio_mmproj_path() {
 }
 
 const std::string & tiny_omni_mmproj_path() {
-    static const std::string path = write_tiny_mmproj(true);
+    static const std::string path = write_tiny_mmproj(TinyVision::kOmni);
     return path;
 }
 

@@ -1,7 +1,7 @@
 # kggml-llama-multimodal
 
 Optional, experimental add-on of [`kggml-llama`](../kggml-llama/README.md) (#450): libmtmd, llama.cpp's projector
-runtime, which gives vision-language models their image input and audio-language models their audio input (#297), and
+runtime, which gives vision-language models their image and video input (#420) and audio-language models their audio input (#297), and
 text-to-speech with [`SpeechSynthesizer`](#text-to-speech) (#414, from 0.7.0 on).
 It lives in its own native library so that text-only apps do not ship it: per Android ABI it is 2.50 MB (`arm64-v8a`) / 2.79 MB (`x86_64`) stripped, and `kggml-llama`
 without it is 4.97 / 5.38 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
@@ -29,7 +29,9 @@ fun describe(modelPath: String, projectorPath: String, photo: ByteArray): String
 
 Everything else about images (markers, image sizes, sessions, cancellation) is documented in
 [`kggml-llama/README.md`, "Images (VLM)"](../kggml-llama/README.md#images-vlm), and audio clips (`LlamaAudio`: PCM
-formats, conversion, the 30 s chunk cost) in [`kggml-llama/README.md`, "Audio"](../kggml-llama/README.md#audio).
+formats, conversion, the 30 s chunk cost) in [`kggml-llama/README.md`, "Audio"](../kggml-llama/README.md#audio), and
+video (`LlamaVideo.Frames`, from 0.7.0 on: frame sampling, frame cap, token cost) in
+[`kggml-llama/README.md`, "Video"](../kggml-llama/README.md#video).
 
 - **Without the add-on**, an engine created with `LlamaEngineOptions.projectorPath` fails before loading the model with
   an `InvalidInputException` that names `com.donfuldauer:kggml-llama-multimodal` and `LlamaMultimodal.install()`.

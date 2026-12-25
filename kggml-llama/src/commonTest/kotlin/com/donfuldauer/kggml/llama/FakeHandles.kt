@@ -62,6 +62,9 @@ internal fun fakeMediaTokens(item: RawMedia): Int? = with(FakeLlamaBridge) {
         RawMedia.KIND_AUDIO_PCM_F32 -> audioTokens((item.data as FloatArray).size.toLong() / item.channels, item.sampleRate)
         RawMedia.KIND_AUDIO_PCM_S16 -> audioTokens((item.data as ShortArray).size.toLong() / item.channels, item.sampleRate)
         RawMedia.KIND_AUDIO_ENCODED -> AUDIO_TOKENS.takeIf { (item.data as ByteArray).startsWith(AUDIO_MAGIC) }
+        RawMedia.KIND_VIDEO_RGB -> (item.data as LlamaMultimodalVideo).frames
+            .takeIf { frames -> frames.all { it.size == item.width * item.height * 3 } }
+            ?.let { (it.size + 1) / 2 * IMAGE_TOKENS }
         else -> null
     }
 }

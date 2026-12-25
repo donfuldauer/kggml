@@ -61,7 +61,7 @@ KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_clear_last_error(void);
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_check_engine(void);
 
 /* ------------------------------------------------------------------------------------------------------ */
-/* Multimodal (libmtmd): in-memory images and audio                                                        */
+/* Multimodal (libmtmd): in-memory images, audio and video frames                                          */
 /* ------------------------------------------------------------------------------------------------------ */
 
 typedef struct kggml_llama_mtmd kggml_llama_mtmd;
@@ -106,7 +106,7 @@ KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd);
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
                                                             int32_t * out_audio, int32_t * out_audio_sample_rate);
 
-/** The media marker ("<__media__>") that tokenizing replaces by each media item (image or clip), in order. Static. */
+/** The media marker ("<__media__>") that tokenizing replaces by each media item (image, clip, video), in order. Static. */
 KGGML_LLAMA_MTMD_API const char * kggml_llama_mtmd_default_marker(void);
 
 #define KGGML_LLAMA_IMAGE_RGB     0 /* raw packed RGB888, width * height * 3 bytes            */
@@ -162,6 +162,7 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * m
 #define KGGML_LLAMA_MEDIA_AUDIO_PCM_F32 2 /* interleaved float PCM in [-1, 1], data = float[size / 4]               */
 #define KGGML_LLAMA_MEDIA_AUDIO_PCM_S16 3 /* interleaved signed 16-bit PCM (scaled by 1 / 32768), int16_t[size / 2] */
 #define KGGML_LLAMA_MEDIA_AUDIO_ENCODED 4 /* a complete WAV / MP3 / FLAC file, decoded in memory (miniaudio)        */
+#define KGGML_LLAMA_MEDIA_VIDEO_RGB     5 /* data = one kggml_llama_video: the RGB888 frames of one video (#420)    */
 
 /* PCM clips: sample_rate in [KGGML_LLAMA_MIN_AUDIO_RATE, KGGML_LLAMA_MAX_AUDIO_RATE] Hz, 1 to
  * KGGML_LLAMA_MAX_AUDIO_CHANNELS interleaved channels. */
@@ -175,21 +176,38 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * m
 #define KGGML_LLAMA_MAX_AUDIO_SECONDS          3600
 #define KGGML_LLAMA_MAX_AUDIO_SAMPLES_PER_BYTE 256
 
-/** One media item of a multimodal prompt: an image or an audio clip. */
+/* A video has at most KGGML_LLAMA_MAX_VIDEO_FRAMES frames, or fewer when the loaded model samples fewer from any video
+ * (its own maximum), and between KGGML_LLAMA_MIN_VIDEO_FPS and KGGML_LLAMA_MAX_VIDEO_FPS frames per second. */
+#define KGGML_LLAMA_MAX_VIDEO_FRAMES 768
+#define KGGML_LLAMA_MIN_VIDEO_FPS    0.001f
+#define KGGML_LLAMA_MAX_VIDEO_FPS    1000.0f
+
+/**
+ * The frames of one video (KGGML_LLAMA_MEDIA_VIDEO_RGB): `n_frames` packed RGB888 buffers of `frame_size` bytes each,
+ * all of the media item's width * height, in presentation order and evenly spaced at `fps` frames per second.
+ */
+typedef struct kggml_llama_video {
+    const uint8_t * const * frames; /* n_frames buffers, read only during the call           */
+    size_t frame_size;              /* bytes per frame: width * height * 3                   */
+    int32_t n_frames;               /* 1..KGGML_LLAMA_MAX_VIDEO_FRAMES (or the model's cap)  */
+    float fps;                      /* KGGML_LLAMA_MIN_VIDEO_FPS..KGGML_LLAMA_MAX_VIDEO_FPS  */
+} kggml_llama_video;
+
+/** One media item of a multimodal prompt: an image, an audio clip or a video. */
 typedef struct kggml_llama_media {
     const void * data;   /* the buffer, read only during the call; PCM must be aligned for its sample type */
-    size_t size;         /* bytes                                                                          */
+    size_t size;         /* bytes; VIDEO_RGB: sizeof(kggml_llama_video)                                    */
     int32_t kind;        /* KGGML_LLAMA_MEDIA_*                                                            */
-    uint32_t width;      /* IMAGE_RGB only                                                                 */
-    uint32_t height;     /* IMAGE_RGB only                                                                 */
+    uint32_t width;      /* IMAGE_RGB and VIDEO_RGB (of every frame) only                                  */
+    uint32_t height;     /* IMAGE_RGB and VIDEO_RGB (of every frame) only                                  */
     int32_t sample_rate; /* AUDIO_PCM_* only, KGGML_LLAMA_MIN_AUDIO_RATE..KGGML_LLAMA_MAX_AUDIO_RATE        */
     int32_t channels;    /* AUDIO_PCM_* only, 1..KGGML_LLAMA_MAX_AUDIO_CHANNELS                            */
 } kggml_llama_media;
 
 /**
- * First half of kggml_llama_mtmd_eval() for mixed images and audio clips: splits `prompt` at its media markers (one per
- * item, in order) and preprocesses `media` in memory, never writing a temporary file. `parse_special` = 1 parses
- * control tokens written as text.
+ * First half of kggml_llama_mtmd_eval() for mixed images, audio clips and videos: splits `prompt` at its media markers
+ * (one per item, in order) and preprocesses `media` in memory, never writing a temporary file. `parse_special` = 1
+ * parses control tokens written as text.
  *
  * Images are wrapped (RGB) or decoded (PNG / JPEG / BMP / GIF / ...). Audio becomes mono float PCM at the projector's
  * rate (kggml_llama_mtmd_get_caps()): a mono F32 clip already at that rate is copied once; any other PCM is converted
@@ -198,12 +216,20 @@ typedef struct kggml_llama_media {
  * splits a clip into chunks of the encoder's window (30 s for Whisper-style encoders): every started window is one
  * full encoder pass and adds the projector's per-window tokens, so even a short clip costs a whole window.
  *
+ * A video (VIDEO_RGB, a projector with vision) goes through libmtmd's video input with the caller's frames in place of
+ * a decoder: a model with a sampling rate of its own (Qwen3-VL, LFM3-VL: 2 frames per second) picks its frames from the
+ * given ones and scales them to its video frame size, any other model gets every frame; the frames get the model's
+ * timestamp text, and models with a temporal merge (Qwen-VL) encode two consecutive frames as one chunk with the tokens
+ * of one image. A video counts as one media item and has no soundtrack (pass that as an audio item).
+ *
  * Every capability and size check runs before libmtmd sees the input. KGGML_STATUS_INVALID_ARGUMENT, with a last error
  * naming "media <i>", for: NULL or empty data; an unknown kind; an image on a projector without vision or a clip on
  * one without usable audio input (kggml_llama_mtmd_get_caps() `out_audio` = 0); a malformed RGB size; an undecodable
  * image or clip; audio bytes as IMAGE_ENCODED; bytes that are not WAV / MP3 / FLAC as AUDIO_ENCODED; a rate or channel
  * count out of range; a PCM size that is not a multiple of sample size * channels; fewer than 2 samples after
- * conversion; and a marker / media count mismatch.
+ * conversion; a video without frames, with more than the model's or KGGML_LLAMA_MAX_VIDEO_FRAMES frames (the message
+ * names the cap), with a NULL frame, a malformed frame size or an fps out of range; and a marker / media count
+ * mismatch.
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tokenize_media(kggml_llama_mtmd * mtmd, const char * prompt,
                                                                   const kggml_llama_media * media, int32_t n_media,
@@ -215,8 +241,8 @@ KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks *
 
 /**
  * Sizes of tokenized chunks: total tokens (text + image / audio embeddings), KV positions they occupy (smaller than the
- * token count for M-RoPE models) and the number of media items (images and clips) they were tokenized with. Every out
- * pointer may be NULL.
+ * token count for M-RoPE models) and the number of media items (images, clips, videos) they were tokenized with. Every
+ * out pointer may be NULL.
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
                                                                int32_t * out_n_tokens, int32_t * out_n_pos,

@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase.whisper
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.whisper.WhisperBackgroundFallback
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.observeAppLifecycle
 import kotlin.coroutines.resume
@@ -46,4 +48,17 @@ actual fun platformBackgroundFallback(
     engine: WhisperEngine,
     scope: CoroutineScope,
     onError: (Throwable) -> Unit,
-): AutoCloseable? = engine.observeAppLifecycle(scope, onError = onError)
+): BackgroundFallback? = LifecycleFallback(WhisperBackgroundFallback(engine, scope, onError = onError))
+
+/** [fallback] following the `UIApplication` lifecycle. */
+@OptIn(ExperimentalKggmlApi::class) // awaitReady and the controller's observeAppLifecycle (#554)
+private class LifecycleFallback(private val fallback: WhisperBackgroundFallback) : BackgroundFallback {
+    private val observer = fallback.observeAppLifecycle()
+
+    override suspend fun awaitReady() = fallback.awaitReady()
+
+    override fun close() {
+        observer.close()
+        fallback.close()
+    }
+}

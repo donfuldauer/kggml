@@ -37,8 +37,8 @@ public interface LlamaMultimodalBridge {
     public fun defaultMarker(): String
 
     /**
-     * `kggml_llama_mtmd_tokenize_media()`: splits [prompt] at its markers and preprocesses [media] (images, audio) in
-     * memory.
+     * `kggml_llama_mtmd_tokenize_media()`: splits [prompt] at its markers and preprocesses [media] (images, audio,
+     * video) in memory.
      */
     public fun tokenize(
         mtmd: Long,
@@ -112,7 +112,7 @@ public class LlamaMultimodalCaps(
  * @property status the `kggml_status`.
  * @property tokens text tokens plus media embeddings.
  * @property positions KV-cache positions the chunks occupy.
- * @property media the number of media chunks (images and audio).
+ * @property media the number of media items (images, clips and videos).
  */
 @InternalKggmlApi
 public class LlamaMultimodalChunksInfo(
@@ -145,12 +145,12 @@ public class LlamaMultimodalEval(public val status: Int, public val nextPosition
  * `kggml_llama_media`: [data] is read in place by the bridges (pinned or copied natively only for the call).
  *
  * @property kind one of the `KIND_*` constants.
- * @property width pixels per row ([KIND_IMAGE_RGB] only).
- * @property height rows ([KIND_IMAGE_RGB] only).
+ * @property width pixels per row ([KIND_IMAGE_RGB] and [KIND_VIDEO_RGB] only).
+ * @property height rows ([KIND_IMAGE_RGB] and [KIND_VIDEO_RGB] only).
  * @property sampleRate samples per second ([KIND_AUDIO_PCM_F32] / [KIND_AUDIO_PCM_S16] only).
  * @property channels interleaved channels ([KIND_AUDIO_PCM_F32] / [KIND_AUDIO_PCM_S16] only).
- * @property data a `ByteArray` (images, encoded audio), a `FloatArray` ([KIND_AUDIO_PCM_F32]) or a `ShortArray`
- *   ([KIND_AUDIO_PCM_S16]).
+ * @property data a `ByteArray` (images, encoded audio), a `FloatArray` ([KIND_AUDIO_PCM_F32]), a `ShortArray`
+ *   ([KIND_AUDIO_PCM_S16]) or a [LlamaMultimodalVideo] ([KIND_VIDEO_RGB]).
  */
 @InternalKggmlApi
 public class LlamaMultimodalMedia(
@@ -181,6 +181,23 @@ public class LlamaMultimodalMedia(
 
         /** WAV / MP3 / FLAC bytes (`KGGML_LLAMA_MEDIA_AUDIO_ENCODED`). */
         public const val KIND_AUDIO_ENCODED: Int = 4
+
+        /** The raw RGB888 frames of one video (`KGGML_LLAMA_MEDIA_VIDEO_RGB`). */
+        public const val KIND_VIDEO_RGB: Int = 5
+    }
+}
+
+/**
+ * `kggml_llama_video`: the data of a [LlamaMultimodalMedia.KIND_VIDEO_RGB] item.
+ *
+ * @property frames the packed RGB888 pixels of each frame, all of the same size.
+ * @property fps frames per second.
+ */
+@InternalKggmlApi
+public class LlamaMultimodalVideo(public val frames: List<ByteArray>, public val fps: Float) {
+    init {
+        // The bridges pass one frame size for all of them.
+        require(frames.all { it.size == frames.first().size }) { "all frames must have the same size" }
     }
 }
 
@@ -232,7 +249,8 @@ public object LlamaAddons {
 
     /** The error of a projector, or a media prompt, without the multimodal add-on. */
     internal fun multimodalMissing(): InvalidInputException = InvalidInputException(
-        "images, audio and LlamaEngineOptions.projectorPath need the multimodal add-on: add $MULTIMODAL_COORDINATE and call " +
+        "images, audio, video and LlamaEngineOptions.projectorPath need the multimodal add-on: " +
+            "add $MULTIMODAL_COORDINATE and call " +
             "LlamaMultimodal.install() before creating the engine",
     )
 }

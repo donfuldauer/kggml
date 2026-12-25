@@ -164,4 +164,37 @@ class AppLifecycleTest {
         assertEquals(1, bridge.inits.items.size)
         assertTrue(engine.usesGpu)
     }
+
+    @Test
+    fun aControllerReportsTheLifecycleItObserves() = lifecycleTest {
+        val lifecycle = FakeLifecycle(background = true)
+        val fallback = WhisperBackgroundFallback(engine, scope) { errors += it }
+        val observer = fallback.observeLifecycle(lifecycle)
+        fallback.awaitReady()
+        assertEquals(ComputeBackend.CPU_ONLY, transcribe())
+        lifecycle.enter(background = false)
+        fallback.awaitReady()
+        assertEquals(ComputeBackend.GPU_METAL, transcribe())
+        observer.close()
+        assertEquals(0, lifecycle.observers)
+        fallback.close()
+    }
+
+    @Test
+    fun aControllerObservedOffTheMainThreadIsCheckedByAPostedBlock() = lifecycleTest {
+        val fallback = WhisperBackgroundFallback(engine, scope) { errors += it }
+        val closed = FakeLifecycle(background = true, isMainThread = false)
+        fallback.observeLifecycle(closed).close()
+        closed.runPosted()
+        fallback.awaitReady()
+        assertTrue(engine.usesGpu)
+
+        val lifecycle = FakeLifecycle(background = true, isMainThread = false)
+        fallback.observeLifecycle(lifecycle).use {
+            lifecycle.runPosted()
+            fallback.awaitReady()
+            assertTrue(engine.runsLoadedCpuModel)
+        }
+        fallback.close()
+    }
 }

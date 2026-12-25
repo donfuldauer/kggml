@@ -23,7 +23,7 @@ internal interface ShiftHost {
     /** The session's token history. */
     val session: SessionTokens
 
-    /** Whether a session position holds a media (image or audio) embedding. */
+    /** Whether a session position holds a media (image, audio or video) embedding. */
     fun sessionHasMedia(): Boolean
 
     /** Renders [request] with the engine's chat templates (throws [InvalidInputException] on template failures). */
@@ -153,7 +153,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
     fun shift(generation: GenerationShift, contextLength: Int): Boolean {
         val unsupported = when {
             !host.supportsContextShift -> "the model's memory cannot shift (M-RoPE, recurrent or hybrid model)"
-            host.sessionHasMedia() -> "the session holds media (images or audio)"
+            host.sessionHasMedia() -> "the session holds media (images, audio or video)"
             else -> null
         }
         if (unsupported != null && warned.compareAndSet(expectedValue = false, newValue = true)) {

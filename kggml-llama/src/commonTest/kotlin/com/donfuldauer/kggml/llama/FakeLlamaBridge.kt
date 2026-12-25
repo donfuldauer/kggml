@@ -110,8 +110,8 @@ internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos
  *   `-(i + 1) / 10` and the alternatives `a`, `b`, ... (byte tokens) with logprobs `-1/10`, `-2/10`, ... ([logprobsOf]).
  * - Projectors (`mtmd`) turn every image marker into [IMAGE_TOKENS] positions and every audio clip into [AUDIO_TOKENS]
  *   per started 30 s of audio at [AUDIO_RATE]; encoded images must start with [IMAGE_MAGIC] and encoded audio with
- *   [AUDIO_MAGIC] to "decode", and a clip shorter than 2 samples at [AUDIO_RATE] fails. Chunks are tracked like every
- *   other handle.
+ *   [AUDIO_MAGIC] to "decode", a video takes [IMAGE_TOKENS] per started pair of frames, and a clip shorter than 2
+ *   samples at [AUDIO_RATE] fails. Chunks are tracked like every other handle.
  * - Chat templates: a model has [chatTemplate] (`null` = none). Every template renders
  *   `<role>content</role>` per message plus `<assistant>` for the generation prompt, prefixed with the template's
  *   name in brackets unless it is the model's own (e.g. `[chatml]`). A source containing `{% bad` fails to parse,

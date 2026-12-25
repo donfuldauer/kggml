@@ -9,6 +9,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -93,20 +94,34 @@ data class TranscriptionReport(
     val segmentCount: Int,
 )
 
+/** The app is in the background and its model could not be moved off the GPU ([cause]), so nothing was transcribed (#554). */
+class BackgroundSwitchException(override val cause: Throwable) :
+    IllegalStateException(
+        "Not transcribed: the app is in the background and the model could not be moved to the CPU " +
+            "(${cause::class.simpleName}: ${cause.message})",
+        cause,
+    )
+
 /**
  * Keeps at most one engine open and reuses it between transcriptions. Changing the backend reloads the same
  * engine through `WhisperEngine.reinitialize` (the runtime toggle); changing the model opens a new engine.
  * Calls are serialized; the engine itself additionally serializes all native work on its own thread.
  *
  * @param onEngineOpened called (inside the session lock) after a new engine was opened and before it
- *   transcribes, e.g. to attach the iOS app-lifecycle observer.
- * @param onEngineClosing called (inside the session lock) before an engine is closed.
+ *   transcribes, e.g. to attach the iOS app-lifecycle observer. When it throws or is cancelled, the engine is closed
+ *   again and the next call opens a new one (#554).
+ * @param awaitReady called (inside the session lock) before every transcription; iOS waits here until the engine has
+ *   left the GPU in the background. When it throws, [transcribe] fails with [BackgroundSwitchException] instead of
+ *   starting on the GPU (#554).
+ * @param onEngineClosing called (inside the session lock) before an engine is closed, also after an [onEngineOpened] that
+ *   did not finish.
  */
 @OptIn(ExperimentalAtomicApi::class)
 class WhisperSampleSession(
     private val factory: SpeechEngineFactory = WhisperSpeechEngine.Factory,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val onEngineOpened: suspend (SpeechEngine) -> Unit = {},
+    private val awaitReady: suspend () -> Unit = {},
     private val onEngineClosing: (SpeechEngine) -> Unit = {},
 ) : AutoCloseable {
     private val mutex = Mutex()
@@ -123,6 +138,9 @@ class WhisperSampleSession(
         mutex.withLock {
             check(!closed.load()) { "session is closed" }
             val active = ensureEngine(modelPath, backend)
+            runCatching { awaitReady() }.exceptionOrNull()?.let { failure ->
+                throw failure as? CancellationException ?: BackgroundSwitchException(failure)
+            }
             val mark = timeSource.markNow()
             val result = active.transcribe(audio)
             TranscriptionReport(
@@ -154,7 +172,14 @@ class WhisperSampleSession(
         engine = opened
         modelPath = path
         requested = backend
-        onEngineOpened(opened)
+        var hooked = false
+        try {
+            onEngineOpened(opened)
+            hooked = true
+        } finally {
+            // Without its hook the engine has no lifecycle handling: never keep it for the next call.
+            if (!hooked) releaseEngine()
+        }
         return opened
     }
 

@@ -43,5 +43,25 @@ class IosAppLifecycleTest {
         engine.close()
     }
 
+    @Test
+    fun aControllerFollowsTheNotifications() = runTest {
+        val metal = BackendConfig(backend = ComputeBackend.GPU_METAL)
+        val engine = openTestEngine(FakeWhisperBridge(), metal, setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        val observer = fallback.observeAppLifecycle()
+        post(UIApplicationDidEnterBackgroundNotification)
+        fallback.awaitReady()
+        assertEquals(ComputeBackend.CPU_ONLY, engine.transcribe(FloatArray(16_000)).backend)
+        post(UIApplicationWillEnterForegroundNotification)
+        fallback.awaitReady()
+        assertEquals(ComputeBackend.GPU_METAL, engine.transcribe(FloatArray(16_000)).backend)
+
+        observer.close()
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
     private fun post(name: String?) = NSNotificationCenter.defaultCenter.postNotificationName(name!!, null)
 }

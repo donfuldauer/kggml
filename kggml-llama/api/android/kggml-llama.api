@@ -560,6 +560,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getSpeculativeStats ()Lcom/donfuldauer/kggml/llama/LlamaSpeculativeStats;
 	public final fun getSupportsAudio ()Z
 	public final fun getSupportsContextShift ()Z
+	public final fun getSupportsVideo ()Z
 	public final fun getSupportsVision ()Z
 	public final fun getUsesGpu ()Z
 	public fun isClosed ()Z
@@ -750,6 +751,18 @@ public final class com/donfuldauer/kggml/llama/LlamaSpeculativeStats {
 	public final fun getAcceptedTokens ()J
 	public final fun getDraftedTokens ()J
 	public final fun getSteps ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class com/donfuldauer/kggml/llama/LlamaVideo : com/donfuldauer/kggml/llama/LlamaMedia {
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaVideo$Frames : com/donfuldauer/kggml/llama/LlamaVideo {
+	public fun <init> (Ljava/util/List;F)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFps ()F
+	public final fun getFrames ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

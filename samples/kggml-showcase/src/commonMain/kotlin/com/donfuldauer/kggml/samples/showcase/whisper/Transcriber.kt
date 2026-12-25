@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import com.donfuldauer.kggml.whisper.SileroVadOptions
@@ -18,6 +19,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import com.donfuldauer.kggml.whisper.transcribe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -102,9 +104,29 @@ interface Transcriber : ReleasableEngine {
     /**
      * Installs the platform's background-safety fallback (iOS: switch to `CPU_ONLY` while the app is in the
      * background), or returns `null` when the platform needs none. Call it on the main thread before transcribing: when
-     * the app is already in the background, the switch is then queued ahead of the transcription (#551).
+     * the app is already in the background, [BackgroundFallback.awaitReady] then waits for the switch (#551).
      */
-    fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable?
+    fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): BackgroundFallback?
+}
+
+/** An installed background-safety fallback (`WhisperBackgroundFallback` on iOS); closing it stops the switching. */
+interface BackgroundFallback : AutoCloseable {
+    /**
+     * Waits for a switch that is under way; throws when the app is in the background and the model could not be moved to
+     * the CPU.
+     */
+    suspend fun awaitReady()
+}
+
+/** The app is in the background and the model could not be moved off the GPU ([cause]), so nothing was started (#554). */
+class BackgroundSwitchException(override val cause: Throwable) :
+    IllegalStateException("The app is in the background and the model could not be moved to the CPU (${cause.describe()})", cause)
+
+/** Call before every inference: [BackgroundFallback.awaitReady], failing with [BackgroundSwitchException]. */
+suspend fun BackgroundFallback.awaitOffGpu() {
+    runCatching { awaitReady() }.exceptionOrNull()?.let { failure ->
+        throw failure as? CancellationException ?: BackgroundSwitchException(failure)
+    }
 }
 
 /**
@@ -209,7 +231,7 @@ class WhisperTranscriber(private val engine: WhisperEngine, override val vadMode
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend = engine.reinitialize(config)
 
-    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable? =
+    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): BackgroundFallback? =
         platformBackgroundFallback(engine, scope, onError)
 
     override suspend fun closeAndAwait() = engine.closeAndAwait()
@@ -277,9 +299,9 @@ fun studioStreamingOptions(wordTimestamps: Boolean, fitAudio: Boolean = false, s
  */
 expect val supportsBackgroundStress: Boolean
 
-/** iOS: `WhisperEngine.observeAppLifecycle`; elsewhere `null`. */
+/** iOS: a `WhisperBackgroundFallback` that observes the app lifecycle; elsewhere `null`. */
 expect fun platformBackgroundFallback(
     engine: WhisperEngine,
     scope: CoroutineScope,
     onError: (Throwable) -> Unit,
-): AutoCloseable?
+): BackgroundFallback?

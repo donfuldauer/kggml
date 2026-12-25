@@ -26,7 +26,7 @@ engine.close()
 | Feature | API | Notes |
 | --- | --- | --- |
 | Streaming generation | `generate(prompt, options): Flow<TokenEvent>` | Cold flow; tokens stream as they are sampled, multi-byte UTF-8 characters split across tokens are held back until complete. Stops on end of generation, `maxTokens`, `stopSequences` or a full context (`StopReason`). `generateText()` collects it into a `GenerationResult`. |
-| Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images and audio clips on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
+| Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images, audio clips and videos on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
 | Tool calling (experimental, #408) | `ChatOptions.tools`, `toolChoice`, `ChatEvent.ToolCallParsed`, `ChatMessage.tool()` | Tool definitions rendered by the model's template, calls constrained by llama.cpp's lazy grammar and parsed into `ToolCall`s (with the `kggml-llama-agent` add-on). See [Tool calling](#tool-calling). |
 | Context shifting (experimental, #290) | `generate(prompt, options, ContextShift())`, `ChatOptions.contextShift`, `supportsContextShift`, `chatDroppedMessages` | When the context fills, discard old tokens from the KV cache and continue instead of ending with `CONTEXT_FULL` (llama-server's `--context-shift`); `chat` discards whole exchanges and trims a conversation longer than the context. See [Context shifting](#context-shifting). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
@@ -562,6 +562,54 @@ println(alm.chatText(listOf(question), GenerationOptions(maxTokens = 96)).text)
   Realtime) or a voice reference for speech output (TTS, Moshi): their projectors report `supportsAudio == false`.
   Audio generation is not supported.
 
+## Video
+
+Vision-language models also take a video (experimental, #420, from 0.7.0 on) as frames the app has decoded, through the
+same add-on and projector option as images. Kggml bundles no video codec: take the frames from the platform
+(`MediaMetadataRetriever` or `MediaCodec` on Android, `AVAssetImageGenerator` on iOS and macOS) as packed RGB888.
+
+```kotlin
+LlamaMultimodal.install() // kggml-llama-multimodal
+val vlm = LlamaEngine(
+    modelPath = "/path/to/Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+    contextConfig = LlamaContextConfig(contextLength = 8192),
+    options = LlamaEngineOptions(projectorPath = "/path/to/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+)
+check(vlm.supportsVideo)
+val frames: List<LlamaImage.Rgb> = decodeFrames(video, fps = 2f, width = 448, height = 256) // the app's decoder
+val question = ChatMessage.user("What happens in this video?", listOf(LlamaVideo.Frames(frames, fps = 2f)))
+println(vlm.chatText(listOf(question), GenerationOptions(maxTokens = 128)).text)
+```
+
+- **What the model gets.** libmtmd marks the frames as one video and adds timestamps. Models with a temporal merge
+  (Qwen2-VL and later, LFM3-VL) encode two consecutive frames as one chunk. Qwen3-VL and LFM3-VL get a timestamp before
+  every pair; the other models get one every five seconds, and a frame followed by a timestamp is not merged with the
+  next one.
+- **`supportsVideo`** is `true` for every projector with vision input. It does not say that the model was trained on
+  video: one that was not (Gemma 3, SmolVLM) sees a series of images with timestamps.
+- **Frame sampling.** Pass 1 to 2 frames per second, and fewer for a long or slow video. `fps` is the rate of the frames
+  you pass, not of the file: the timestamps are computed from it. Qwen3-VL and LFM3-VL sample 2 frames per second
+  themselves (at least 4 frames) and skip the rest of a denser video, so denser frames only cost memory. Every other
+  model gets every frame.
+- **Frame cap.** At most 768 frames, or the model's own maximum if that is lower (LFM3-Omni: 384). A longer video ends
+  with an `InvalidInputException` that names the cap.
+- **Token cost.** With a temporal merge, a pair of frames costs what one image of that size costs; without one, every
+  frame does. Qwen3-VL needs one token per 32x32 pixels, so frames of 448x256 cost 112 tokens per pair, about 3 400
+  tokens for 30 s at 2 frames per second plus the timestamps. Gemma 3 needs 256 tokens per frame whatever its size, so
+  the same 60 frames cost 15 360. Set `LlamaContextConfig.contextLength` accordingly; a prompt that does not fit ends
+  with `InvalidInputException`.
+- **Frame size.** Scale the frames down before passing them; all must have the same size. Models that split a large
+  image into tiles (MiniCPM-V, SmolVLM) do so for every frame.
+- **Memory.** All frames are in memory until the prompt is tokenized: the app's own, a native copy (Android and JVM
+  only) and libmtmd's. 60 frames of 448x256 are 21 MB per copy, 60 frames of 1920x1080 are 373 MB. No temporary file is
+  written.
+- **Cancellation** is not checked while the frames are preprocessed, before the first one is encoded; after that it is
+  checked between frames or pairs.
+- **Prompts** treat a video as one item: one `LlamaEngine.MEDIA_MARKER`, whatever its number of frames. It can be mixed
+  with images and clips, and like them it starts a new session.
+- **Out of scope:** encoded video files (MP4, WebM) and their soundtrack. For a model that also takes audio, pass the
+  soundtrack as a `LlamaAudio` item of its own.
+
 ## Timing statistics
 
 Every generation reports how long it took (experimental, #413): `TokenEvent.Completed.timings` and
@@ -701,7 +749,13 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     `argumentsJson` is `{"city": "Paris"}` (or equivalent) and no call markup in the `ContentDelta`s; after appending
     `ChatMessage.tool(call.id, "sunny, 21 C")` the next reply must use the result. *Hello!* with `ToolChoice.Auto` must
     get a prose answer, and `ToolChoice.Required` a call. In the showcase, run its step 9 ("Tools").
-15. Reranking (#416): load bge-reranker-v2-m3 Q8_0 and Qwen3-Reranker-0.6B Q8_0 (converted with a current
+15. Video input (#420): load Qwen3-VL-2B-Instruct Q4_K_M and Qwen2.5-VL-3B-Instruct Q4_K_M with their `mmproj`s,
+    `LlamaContextConfig(contextLength = 8192)`, on desktop, an iPhone and Android. Take the frames of a ~10 s clip in
+    which something visibly changes (a person enters, a ball is thrown) at 2 frames per second and about 448x256, and
+    pass them as `LlamaVideo.Frames(frames, fps = 2f)`. *What happens in this video, in order?* must be answered with
+    the events in the right order, and *At what second does ... happen?* roughly right with Qwen3-VL. Cancel a prompt
+    with 60 frames once the encoding has started: it must stop within one pair's encode time.
+16. Reranking (#416): load bge-reranker-v2-m3 Q8_0 and Qwen3-Reranker-0.6B Q8_0 (converted with a current
     `convert_hf_to_gguf.py`) with `LlamaContextConfig(embeddingContextLength = 2048)` and with `BackendConfig.DEFAULT` and
     `BackendConfig.CPU`, on desktop, an iPhone and Android. `rerank("What is a panda?", listOf("hi", "it is a bear", "The
     giant panda is a bear species endemic to China."))` must put index 2 first, in the order and with about the scores of

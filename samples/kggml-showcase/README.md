@@ -208,9 +208,11 @@ Whisper model. Downloaded ones are filled in.
   (`WhisperEngine.reinitialize`, which takes the configuration as given), while switching **Use device profile** opens
   the model again, since the profile is applied when an engine is created. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
   the CPU (see the root README, "Whisper and llama on Android GPUs").
-- **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
-  the engine to `CPU_ONLY` while the app is in the background, also when the app went there while the model was still
-  loading; the voice conversation does the same. With **Background stress test** on, the studio's fallback is
+- **iOS background stress toggle:** by default the studio installs a `WhisperBackgroundFallback` that observes the
+  app lifecycle (`observeAppLifecycle`) and moves the engine to `CPU_ONLY` while the app is in the background, also when
+  the app went there while the model was still loading. Every transcription first waits for that switch
+  (`awaitReady`, experimental API); if it failed, the studio shows why and transcribes nothing instead of using the
+  GPU, and live dictation stops (#554). The voice conversation does the same. With **Background stress test** on, the studio's fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono

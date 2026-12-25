@@ -22,7 +22,7 @@ sample is a command-line tool ([macOS (Kotlin/Native)](#macos-kotlinnative)).
 | Pick a whisper model (`.bin`) already in the app's folder, or a custom path | ✓ (radio list) | ✓ (Model menu) | ✓ (radio list, Rescan folder) |
 | Backend toggle: CPU only / GPU (`GPU_METAL` on iOS / macOS, `GPU_VULKAN` elsewhere) / Auto | ✓ | ✓ | ✓ |
 | Backend switch reuses the engine (`WhisperEngine.reinitialize`) | ✓ | ✓ | ✓ |
-| Engine follows the app lifecycle (GPU → `CPU_ONLY` in the background) | — | ✓ (`observeAppLifecycle`) | — |
+| Engine follows the app lifecycle (GPU → `CPU_ONLY` in the background) | — | ✓ (`observeAppLifecycle`; if the switch fails, nothing is transcribed and the reason is shown) | — |
 | Background transcription test mode | — | ✓ | — |
 
 The sample ships no Vulkan add-on (`kggml-runtime-vulkan`), so on Android and Linux / Windows the GPU option runs on

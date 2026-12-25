@@ -38,14 +38,41 @@ internal fun WhisperEngine.observeLifecycle(
         onError,
         startInBackground = onMain && lifecycle.isInBackground(),
     )
-    val observer = lifecycle.observe(fallback::onEnterBackground, fallback::onEnterForeground)
-    val closed = AtomicBoolean(false)
-    if (!onMain) {
-        lifecycle.postToMain { if (!closed.load() && lifecycle.isInBackground()) fallback.onEnterBackground() }
-    }
+    val observer = fallback.observeTransitions(lifecycle)
+    if (!onMain) fallback.checkOnMain(lifecycle, observer)
     return AutoCloseable {
-        closed.store(true)
         observer.close()
         fallback.close()
     }
 }
+
+/**
+ * Reports the transitions of [lifecycle] to this controller, starting with its current state (#554): checked before this
+ * returns on the main thread, else by a block posted to it. Closing the handle does not close the controller.
+ */
+internal fun WhisperBackgroundFallback.observeLifecycle(lifecycle: AppLifecycle): AutoCloseable {
+    val observer = observeTransitions(lifecycle)
+    if (!lifecycle.isMainThread) {
+        checkOnMain(lifecycle, observer)
+    } else if (lifecycle.isInBackground()) {
+        onEnterBackground()
+    }
+    return observer
+}
+
+/** An observer registration that knows whether it was closed. */
+private class LifecycleObserver(private val registration: AutoCloseable) : AutoCloseable {
+    private val closed = AtomicBoolean(false)
+    val isClosed: Boolean get() = closed.load()
+
+    override fun close() {
+        closed.store(true)
+        registration.close()
+    }
+}
+
+private fun WhisperBackgroundFallback.observeTransitions(lifecycle: AppLifecycle) =
+    LifecycleObserver(lifecycle.observe(::onEnterBackground, ::onEnterForeground))
+
+private fun WhisperBackgroundFallback.checkOnMain(lifecycle: AppLifecycle, observer: LifecycleObserver) =
+    lifecycle.postToMain { if (!observer.isClosed && lifecycle.isInBackground()) onEnterBackground() }

@@ -62,7 +62,7 @@ import kotlinx.coroutines.job
  * token where the two best candidates are nearly tied, and the outputs differ from there on (#311).
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
- * runs on, enabling image and audio prompts (see [LlamaEngine.generate] with media). Projectors need the multimodal add-on
+ * runs on, enabling media prompts (see [LlamaEngine.generate] with media). Projectors need the multimodal add-on
  * (`com.donfuldauer:kggml-llama-multimodal`, installed with `LlamaMultimodal.install()`); without it the engine fails
  * with [com.donfuldauer.kggml.core.InvalidInputException] before the model loads. If the GPU refuses the projector weights,
  * the load fails with [com.donfuldauer.kggml.core.BackendUnavailableException], or, with
@@ -280,7 +280,7 @@ internal class PromptInput(
  * **Images and audio.** With a projector ([LlamaEngineOptions.projectorPath]) prompts may carry in-memory [LlamaImage]s
  * (vision-language models such as LLaVA, Gemma 3, Qwen-VL or SmolVLM, [supportsVision]) and [LlamaAudio] clips
  * (audio-language models such as Qwen2-Audio, Ultravox or Voxtral, [supportsAudio]): see [generate] with images or
- * with media.
+ * with media. A vision projector also takes a [LlamaVideo] of frames the app has decoded ([supportsVideo]).
  *
  * **Chat.** [chat] takes a list of [ChatMessage]s instead of a prompt and renders it with the model's chat template
  * (or an override, [ChatOptions.template]); the rendered prompt then takes the same path as [generate].
@@ -412,6 +412,17 @@ public class LlamaEngine internal constructor(
         get() = loadedState().supportsVision
 
     /**
+     * `true` if a [LlamaVideo] is accepted: a projector ([LlamaEngineOptions.projectorPath]) with vision input is
+     * loaded. It does not tell whether the model was trained on video: one that was not sees the frames as a series of
+     * images with timestamps in between.
+     *
+     * Experimental: video input follows libmtmd, whose API and prompt conventions are still changing upstream.
+     */
+    @ExperimentalKggmlApi
+    public val supportsVideo: Boolean
+        get() = loadedState().supportsVision
+
+    /**
      * `true` if a projector ([LlamaEngineOptions.projectorPath]) with an audio encoder for regular prompts is loaded:
      * [LlamaAudio] clips are accepted. `false` without a projector, for vision-only projectors, and for projectors whose
      * audio input is stream-only (realtime transcription models) or a voice reference of a speech-output model.
@@ -485,7 +496,7 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public fun resetSpeculativeStats(): Unit = draft.reset()
 
-    /** Number of tokens (KV-cache positions, including image and audio embeddings) currently held in the session. */
+    /** Number of tokens (KV-cache positions, including media embeddings) currently held in the session. */
     public val sessionTokenCount: Int
         get() = session.size
 
@@ -560,9 +571,10 @@ public class LlamaEngine internal constructor(
 
     /**
      * Streams the continuation of a multimodal [prompt] with in-memory [media]: images ([LlamaImage], needing
-     * [supportsVision]) and audio clips ([LlamaAudio], needing [supportsAudio]), in marker order. Events, session,
-     * cancellation and markers behave as for [generate] with images: [prompt] holds one [MEDIA_MARKER] per item, in the
-     * order of [media]; a prompt without any marker gets one marker per item prepended in that order, each on its own
+     * [supportsVision]), audio clips ([LlamaAudio], needing [supportsAudio]) and videos ([LlamaVideo], needing
+     * [supportsVideo]), in marker order. Events, session, cancellation and markers behave as for [generate] with
+     * images: [prompt] holds one [MEDIA_MARKER] per item, in the order of [media]; a prompt without any marker gets one
+     * marker per item prepended in that order, each on its own
      * line. An empty [media] list is the same as [generate] without media.
      *
      * **Audio.** libmtmd converts each clip in memory to mono float PCM at [audioSampleRate] (16-bit scaling, channel
@@ -572,9 +584,15 @@ public class LlamaEngine internal constructor(
      * between chunks: one 30 s chunk (like one image) is encoded without interruption, which bounds how long a cancel
      * takes. The session holds the clip's positions as media, like an image's.
      *
-     * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector; an image without [supportsVision] or a
-     * clip without [supportsAudio] (the message names the media index); a marker / media count mismatch; undecodable
-     * bytes (including audio bytes in [LlamaImage.Encoded]); a clip shorter than 2 samples after conversion; a prompt
+     * **Video.** A [LlamaVideo] is one item with one marker, whatever its number of frames. Its frames are preprocessed
+     * together before anything is evaluated, without a cancellation check; after that cancellation is checked between
+     * frames (or pairs of frames, for models that merge them). It has no soundtrack: pass that as a [LlamaAudio] of its
+     * own to a model that also takes audio.
+     *
+     * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector; an image without [supportsVision],
+     * a clip without [supportsAudio] or a video without [supportsVideo] (the message names the media index); a marker /
+     * media count mismatch; undecodable bytes (including audio bytes in [LlamaImage.Encoded]); a clip shorter than 2
+     * samples after conversion; a video with more frames than the model takes (the message names the cap); a prompt
      * that does not fit the context.
      *
      * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
@@ -621,9 +639,9 @@ public class LlamaEngine internal constructor(
      *   Control-token text inside a message's content is parsed as a control token too, so do not pass untrusted text
      *   that could contain such markers.
      * - **Media.** [ChatMessage.media] need a projector that accepts them: images [supportsVision], audio clips
-     *   [supportsAudio]. A message's content holds one [MEDIA_MARKER] per item, or none (one marker per item is then
-     *   prepended in order, without a separator). A conversation with media is evaluated like [generate] with media: it
-     *   starts a new session, so every turn re-encodes its media.
+     *   [supportsAudio], videos [supportsVideo]. A message's content holds one [MEDIA_MARKER] per item, or none (one
+     *   marker per item is then prepended in order, without a separator). A conversation with media is evaluated like
+     *   [generate] with media: it starts a new session, so every turn re-encodes its media.
      *
      * Reported as a terminal [TokenEvent.Error] with [InvalidInputException]: invalid messages, a model without a chat
      * template (use [ChatTemplate.Builtin] or [ChatTemplate.Jinja]), a template that does not parse or raises an error
@@ -895,7 +913,8 @@ public class LlamaEngine internal constructor(
     ): GenerationResult = generate(prompt, images, options).collectResult(options)
 
     /**
-     * Runs the multimodal [generate] with [media] (images and audio clips) to completion and returns the generated text.
+     * Runs the multimodal [generate] with [media] (images, audio clips, videos) to completion and returns the generated
+     * text.
      *
      * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
      *
@@ -1530,7 +1549,8 @@ public class LlamaEngine internal constructor(
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
         /**
-         * Stands for one media item (image or audio clip) in a multimodal prompt (libmtmd's default media marker).
+         * Stands for one media item (image, audio clip or video) in a multimodal prompt (libmtmd's default media
+         * marker).
          *
          * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
          */
