@@ -86,7 +86,9 @@ Speech speak(kggml_llama_mtmd_tts * tts, const std::string & text, const kggml_l
     const kggml_status s = begin(tts, text, o);
     EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
     if (s != KGGML_STATUS_OK) return Speech{s, {}, {}};
-    return drain(tts);
+    Speech out = drain(tts);
+    EXPECT_EQ(out.status, KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
+    return out;
 }
 
 void expect_audio(const Speech & speech) {

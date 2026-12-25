@@ -133,6 +133,7 @@ class SpeechControllerTest {
         assertEquals("/m/ggml-tiny.bin", transcriber.modelPath)
         assertEquals(1_000, transcriber.transcribedFiles.single().durationMs)
         assertTrue(transcriber.awaitedClose, "the speech-to-text model is released before the chat answers")
+        assertEquals(1 to 1, transcriber.fallbackInstalls to transcriber.fallbackCloses, "no GPU work in the background")
         assertEquals(listOf("What is Kggml?", "Echo: What is Kggml?"), h.chat.state.value.messages.map { it.content })
         assertEquals("Echo: What is Kggml?", h.voice.spoken.single().first)
         assertEquals("half a message", h.chat.state.value.draft)
@@ -180,6 +181,32 @@ class SpeechControllerTest {
         assertFalse(h.chat.state.value.isBusy)
         assertEquals("Stopped", h.state.status)
         assertTrue(h.playback.played.isEmpty())
+    }
+
+    @Test
+    fun aQuestionIsNotSentToAnotherConversation() = runTest {
+        val h = Harness(this)
+        h.controller.talk()
+        h.microphone.sendMs(500)
+        advanceUntilIdle()
+        h.chat.clearConversation()
+        h.controller.talk()
+        advanceUntilIdle()
+        assertContains(h.state.error.orEmpty(), "the conversation changed")
+        assertTrue(h.chat.state.value.messages.isEmpty())
+        assertEquals("What is Kggml?", h.chat.state.value.draft)
+    }
+
+    @Test
+    fun aChatReplyCancelledBeforeItStartedLeavesTheChatIdle() = runTest {
+        val h = Harness(this)
+        assertTrue(h.chat.ask("Hello"))
+        h.chat.cancel()
+        advanceUntilIdle()
+        assertFalse(h.chat.state.value.isBusy)
+        assertTrue(h.chat.ask("Hello again"))
+        advanceUntilIdle()
+        assertEquals("Echo: Hello again", h.chat.state.value.messages.last().content)
     }
 
     @Test

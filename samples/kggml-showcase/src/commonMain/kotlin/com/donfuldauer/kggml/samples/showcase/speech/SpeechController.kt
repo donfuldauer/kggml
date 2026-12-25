@@ -80,7 +80,7 @@ class SpeechController(
     private val audioGate: AudioGate = AudioGate(),
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(SpeechState(micAvailable = audioCapture != null))
-    private val turn = VoiceTurn(mutableState, factory, playback, chat, transcriberFactory, residents, ioDispatcher, timeSource)
+    private val turn = VoiceTurn(scope, mutableState, factory, playback, chat, transcriberFactory, residents, ioDispatcher, timeSource)
     val state: StateFlow<SpeechState> = mutableState.asStateFlow()
 
     private var job: Job? = null
@@ -128,7 +128,8 @@ class SpeechController(
             recordingStop?.complete(Unit)
         } else if (audioCapture != null && current.canTalk && chat.state.value.isIdle) {
             val stop = CompletableDeferred<Unit>().also { recordingStop = it }
-            launchWork(SpeechStage.LISTENING) { turn.converse(audioCapture, stop) }
+            val conversation = chat.state.value.conversation
+            launchWork(SpeechStage.LISTENING) { turn.converse(audioCapture, stop, conversation) }
         }
     }
 

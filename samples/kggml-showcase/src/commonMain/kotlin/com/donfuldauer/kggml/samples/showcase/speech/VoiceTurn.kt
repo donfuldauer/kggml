@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.speech
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatController
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
@@ -16,6 +17,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -28,6 +30,7 @@ import kotlinx.coroutines.withContext
  * microphone, the chat's answer and its speech.
  */
 internal class VoiceTurn(
+    private val scope: CoroutineScope,
     private val state: MutableStateFlow<SpeechState>,
     private val factory: SpeechVoiceFactory,
     private val playback: AudioPlayback,
@@ -41,13 +44,13 @@ internal class VoiceTurn(
     var isClosed = false
         private set
 
-    /** A whole turn: listens until [stop] completes, asks the chat and speaks its answer. */
-    suspend fun converse(capture: AudioCapture, stop: CompletableDeferred<Unit>) {
+    /** A whole turn: listens until [stop] completes, asks the chat's [conversation] and speaks its answer. */
+    suspend fun converse(capture: AudioCapture, stop: CompletableDeferred<Unit>, conversation: Int) {
         val question = listen(capture, stop)
         if (question == null) {
             state.update { it.copy(status = "Heard nothing") }
         } else {
-            answer(question)?.let { (message, text) -> speak(message, text) }
+            answer(question, conversation)?.let { (message, text) -> speak(message, text) }
         }
     }
 
@@ -60,24 +63,39 @@ internal class VoiceTurn(
         setStage(SpeechStage.TRANSCRIBING)
         val path = state.value.transcriberPath.trim()
         var transcriber: Transcriber? = null
+        var backgroundFallback: AutoCloseable? = null
         try {
-            val transcript = withContext(ioDispatcher) {
+            val opened = withContext(ioDispatcher) {
                 transcriberFactory.open(path, BackendConfig.DEFAULT, vadModelPath = null, streamChunkMs = null).also { transcriber = it }
-            }.transcribe(PcmAudio.F32(samples, format.sampleRate, format.channels))
+            }
+            // iOS ends an app that submits GPU work in the background: the model moves to the CPU there.
+            backgroundFallback = opened.installBackgroundFallback(scope) { failure ->
+                state.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+            }
+            val transcript = opened.transcribe(PcmAudio.F32(samples, format.sampleRate, format.channels))
             // Whisper writes sounds that are not speech in brackets, e.g. "[BLANK_AUDIO]".
             val words = transcript.segments.map { it.text.trim() }.filterNot { it.startsWith('[') || it.startsWith('(') }
             return words.joinToString(" ").trim().ifEmpty { null }
         } finally {
+            backgroundFallback?.close()
             withContext(NonCancellable) { transcriber?.closeAndAwait() }
         }
     }
 
-    /** Sends [question] as a chat turn and returns the answer with its message number; `null` when there is none. */
+    /**
+     * Sends [question] as a turn of the chat's [conversation] and returns the answer with its message; `null` when there
+     * is none, or when the chat was cleared or restored since the question was started.
+     */
     @OptIn(ExperimentalKggmlApi::class) // The chat's messages are experimental API.
-    private suspend fun answer(question: String): Pair<SpokenMessage, String>? {
+    private suspend fun answer(question: String, conversation: Int): Pair<SpokenMessage, String>? {
         setStage(SpeechStage.ANSWERING)
-        if (!chat.ask(question)) {
-            val reason = if (chat.state.value.hasModel) "it is busy or its template is invalid" else "choose a chat model first"
+        val sameConversation = chat.state.value.conversation == conversation
+        if (!sameConversation || !chat.ask(question)) {
+            val reason = when {
+                !sameConversation -> "the conversation changed, send the question yourself"
+                chat.state.value.hasModel -> "it is busy or its template is invalid"
+                else -> "choose a chat model first"
+            }
             state.update { it.copy(error = "The chat cannot answer now: $reason") }
             // The question is not lost: it goes into the message field, below what the user is writing there.
             val draft = chat.state.value.draft

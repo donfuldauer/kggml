@@ -926,7 +926,7 @@ class LlmChatController(
     private fun launchWork(initial: ChatActivity, block: suspend () -> Unit) {
         if (closed) return
         mutableState.update { it.copy(activity = initial, error = null) }
-        job = scope.launch {
+        val work = scope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -934,10 +934,11 @@ class LlmChatController(
                 throw e
             } catch (t: Throwable) {
                 mutableState.update { it.copy(error = t.describe() + projectorHint(t, it.projectorPath)) }
-            } finally {
-                mutableState.update { it.copy(activity = ChatActivity.IDLE) }
             }
         }
+        job = work
+        // Not a `finally`: a cancel() right after this call ends the job before its body has started.
+        val _ = work.invokeOnCompletion { mutableState.update { it.copy(activity = ChatActivity.IDLE) } }
     }
 
     /**
