@@ -12,7 +12,7 @@ XL models use the CLIP vocabulary built into `kggml-diffusion` and need no token
 dependencies {
     implementation(platform("com.donfuldauer:kggml-bom:<version>"))
     implementation("com.donfuldauer:kggml-diffusion")
-    implementation("com.donfuldauer:kggml-diffusion-tokenizer-qwen") // from 0.5.0 on
+    implementation("com.donfuldauer:kggml-diffusion-tokenizer-qwen") // from 0.6.0 on
 }
 ```
 

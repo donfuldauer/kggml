@@ -35,19 +35,19 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             // One version for every Kggml module.
-            implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.5.0"))
+            implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.6.0"))
 
             // Pick only the engines you ship; unused engines add no native code to your app.
             implementation("com.donfuldauer:kggml-whisper") // speech-to-text
             implementation("com.donfuldauer:kggml-transcribe") // optional: Moonshine streaming speech-to-text (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
-            implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
+            implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-diffusion") // text-to-image
-            implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
-            implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
+            implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.6.0 on)
+            implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
-            implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
+            implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.6.0 on)
             implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
             implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
         }
