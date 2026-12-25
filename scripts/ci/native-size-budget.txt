@@ -39,7 +39,7 @@ android-arm64-v8a    libkggml_llama_agent.so                      2300
 android-arm64-v8a    libkggml_llama_agent_jni.so                  42
 android-arm64-v8a    libkggml_llama_jni.so                        76
 android-arm64-v8a    libkggml_llama_mtmd.so                       2360
-android-arm64-v8a    libkggml_llama_mtmd_jni.so                   50
+android-arm64-v8a    libkggml_llama_mtmd_jni.so                   52
 android-arm64-v8a    libkggml_runtime.so                          127
 android-arm64-v8a    libkggml_runtime_jni.so                      42
 android-arm64-v8a    libkggml_transcribe.so                       311
@@ -72,7 +72,7 @@ android-x86_64       libkggml_llama_agent.so                      2597
 android-x86_64       libkggml_llama_agent_jni.so                  41
 android-x86_64       libkggml_llama_jni.so                        75
 android-x86_64       libkggml_llama_mtmd.so                       2646
-android-x86_64       libkggml_llama_mtmd_jni.so                   47
+android-x86_64       libkggml_llama_mtmd_jni.so                   50
 android-x86_64       libkggml_runtime.so                          128
 android-x86_64       libkggml_runtime_jni.so                      40
 android-x86_64       libkggml_transcribe.so                       325
