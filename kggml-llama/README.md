@@ -357,7 +357,8 @@ suspend fun titles(engine: LlamaEngine, article: String): List<String> =
   counts it for sequence 0 only.
 - **Prompt cache, sessions, context shifting.** A batch does not use the engine's session and leaves it empty:
   `reusePromptCache` has no effect, there is no context shift, and a conversation to continue is saved first with
-  `saveSession()`. `generate`, `chat`, `score`, `saveSession` and `restoreSession` work on their one sequence whatever
+  `saveSession()`. Only an empty list, or a batch rejected before anything is evaluated, leaves the session as it was:
+  use `clearSession()` when you need it empty. `generate`, `chat`, `score`, `saveSession` and `restoreSession` work on their one sequence whatever
   `maxSequences` is.
 - **Errors.** A sampling failure ends its sequence only. A failed decode, `abortActiveGeneration()` and `close()` end
   every unfinished sequence with the same `TokenEvent.Error`; cancelling the collector stops them all.

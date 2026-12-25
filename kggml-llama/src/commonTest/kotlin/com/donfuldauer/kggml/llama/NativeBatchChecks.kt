@@ -36,6 +36,9 @@ internal object NativeBatchChecks {
      * token; a different token is accepted only where the model has the two within [NOISE] (then the texts part for good).
      */
     private fun assertSameGreedyOutput(expected: GenerationResult, actual: GenerationResult, what: String) {
+        // Whatever the tokens: the grammar never ends, so both runs use up the same budget.
+        assertEquals(expected.tokens.size, actual.tokens.size, what)
+        assertEquals(expected.stopReason, actual.stopReason, what)
         val (a, b) = assertNotNull(expected.logprobs) to assertNotNull(actual.logprobs)
         for (i in 0 until minOf(a.size, b.size)) {
             assertEquals(a[i].logprob, b[i].logprob, NOISE, "$what, token $i")
@@ -45,8 +48,6 @@ internal object NativeBatchChecks {
                 return
             }
         }
-        assertEquals(expected.tokens.size, actual.tokens.size, what)
-        assertEquals(expected.stopReason, actual.stopReason, what)
     }
 
     /** Every check, with a short timeout of its own so that a hang fails quickly on every platform. */

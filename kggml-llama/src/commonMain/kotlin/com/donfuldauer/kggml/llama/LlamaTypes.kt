@@ -44,8 +44,8 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *   once (`1..`[MAX_SEQUENCES], default `1`); at most [batchSize], and at most [maxOutputs] when that is set. They share
  *   [contextLength], so raise it to give each its room: the KV cache does not grow with [maxSequences]. A recurrent or
  *   hybrid model (Mamba, RWKV, LFM2) allocates its state once per sequence. Everything else works on one sequence as
- *   with `1`, except that a draft model ([LlamaEngineOptions.draftModel]) needs `1`. Experimental (#421), like
- *   [maxOutputs].
+ *   with `1`, except that a draft model ([LlamaEngineOptions.draftModel]) needs `1`. Experimental: new in
+ *   0.7 with the batch API it configures (#421); needs the opt-in like [maxOutputs].
  */
 public data class LlamaContextConfig(
     val contextLength: Int = DEFAULT_CONTEXT_LENGTH,
@@ -93,7 +93,11 @@ public data class LlamaContextConfig(
         @ExperimentalKggmlApi
         public const val MAX_EMBEDDING_SEQUENCES: Int = 256
 
-        /** Largest [maxSequences]: llama.cpp's limit of sequences per context (`LLAMA_MAX_SEQ`). */
+        /**
+         * Largest [maxSequences]: llama.cpp's limit of sequences per context (`LLAMA_MAX_SEQ`).
+         *
+         * Experimental: new in 0.7 with [maxSequences] (#421).
+         */
         @ExperimentalKggmlApi
         public const val MAX_SEQUENCES: Int = 256
 

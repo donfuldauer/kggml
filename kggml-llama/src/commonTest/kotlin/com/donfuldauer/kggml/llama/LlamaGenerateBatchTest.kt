@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /** `generateBatch` / `generateContinuations` (#421) on the fake bridge: scheduling, sharing, stop rules and failures. */
@@ -208,6 +209,7 @@ class LlamaGenerateBatchTest {
             assertFailsWith<IllegalArgumentException> { engine.generateBatch(List(4) { "a" }) }
             assertFailsWith<IllegalArgumentException> { engine.generateContinuations("a", 4) }
             assertFailsWith<IllegalArgumentException> { engine.generateContinuations("a", 0) }
+            assertFailsWith<IllegalArgumentException> { engine.generateContinuations("a", Int.MAX_VALUE) }
             assertTrue(engine.events(emptyList()).isEmpty())
             assertEquals(emptyList(), engine.generateTextBatch(emptyList()))
             // Together the prompts and one token each must fit, although each would alone.
@@ -234,7 +236,7 @@ class LlamaGenerateBatchTest {
     }
 
     @Test
-    fun aSlowCollectorDoesNotCountInAnySequencesTimings() = batchTest {
+    fun everySequenceTimesTheDecodesItShares() = batchTest {
         val time = TestTimeSource()
         val bridge = FakeLlamaBridge(
             onDecode = { _, _, _ ->
@@ -252,6 +254,40 @@ class LlamaGenerateBatchTest {
                 assertEquals(2, timings.generatedTokens)
             }
             assertEquals(2, completed.size)
+        }
+    }
+
+    @Test
+    fun aSlowCollectorDoesNotCountInAnySequencesTimings() = batchTest {
+        val time = TestTimeSource()
+        val work = WorkClock(time)
+        val events = Channel<BatchTokenEvent>(Channel.RENDEZVOUS)
+        val sequences = List(2) { BatchSequence(it, events, work) }
+        time += 1.seconds
+        val sending = launch { sequences[0].sink.send(TokenEvent.Completed(0, StopReason.MAX_TOKENS), sequences[0].clock) }
+        runCurrent()
+        assertTrue(sending.isActive) // suspended until the event is received
+        time += 10.seconds
+        assertEquals(0, events.receive().sequence)
+        sending.join()
+        for (sequence in sequences) assertEquals(1000.0, sequence.clock.timings(0).totalMs)
+    }
+
+    @Test
+    fun anAbortBetweenTheLastTokensOfTwoSequencesEndsTheSecondWithCancelled() = batchTest {
+        val fake = FakeLlamaBridge().answers("ab")
+        lateinit var engine: LlamaEngine
+        val bridge = object : NativeLlamaBridge by fake {
+            override fun samplerSample(sampler: Long, context: Long, output: Int): RawIntResult {
+                assertTrue(engine.abortActiveGeneration()) // no decode follows that would notice it
+                return fake.samplerSample(sampler, context, output)
+            }
+        }
+        engine = openTestEngine(bridge, contextConfig = config)
+        engine.use {
+            val events = engine.events(listOf("1", "2"), GenerationOptions(maxTokens = 1))
+            assertEquals(StopReason.MAX_TOKENS, assertIs<TokenEvent.Completed>(events.of(0).last()).stopReason)
+            assertIs<InferenceCancelledException>(assertIs<TokenEvent.Error>(events.of(1).single()).exception)
         }
     }
 

@@ -185,7 +185,7 @@ internal class BatchLoop(
             }
             if (reason == null) s.pending = sampled.value else complete(s, reason)
         } catch (e: InferenceCancelledException) {
-            throw e // the engine was closed: that ends every sequence
+            throw e // closed or aborted: that ends every sequence
         } catch (e: InferenceException) {
             fail(s, e)
         }
@@ -245,9 +245,13 @@ internal class BatchLoop(
         s.cells = 0
     }
 
-    /** While an event was delivered the engine thread was free: close() may have released every native handle. */
+    /**
+     * While an event was delivered the engine thread was free: close() may have released every native handle, and an
+     * abort may have come that no later decode would notice, if every sequence ends with the token it samples next.
+     */
     private fun checkOpen() {
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
+        if (bridge.abortRequested(host.context)) throw InferenceCancelledException("generation was aborted")
     }
 }
 

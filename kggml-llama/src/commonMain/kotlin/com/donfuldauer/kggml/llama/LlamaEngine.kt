@@ -788,7 +788,8 @@ public class LlamaEngine internal constructor(
      *   prompts have in common is evaluated and stored once. When the context is full, the sequences with the highest index
      *   stop with [StopReason.CONTEXT_FULL], and their space goes to the others.
      * - The engine's session is not used ([GenerationOptions.reusePromptCache] has no effect) and is empty afterwards, so
-     *   save it first ([saveSession]) to continue it later. Batches never shift the context.
+     *   save it first ([saveSession]) to continue it later. Only an empty list, or a batch rejected before anything is
+     *   evaluated (e.g. prompts that do not fit), leaves it as it was. Batches never shift the context.
      * - A failure of one sequence (e.g. a grammar without an admissible token) ends that sequence. Anything else, a prompt
      *   that does not fit, a failed decode, [abortActiveGeneration] or [close], ends every unfinished one with the same
      *   [TokenEvent.Error].
@@ -827,7 +828,9 @@ public class LlamaEngine internal constructor(
         count: Int,
         options: GenerationOptions = GenerationOptions.DEFAULT,
     ): Flow<BatchTokenEvent> {
-        require(count >= 1) { "count must be >= 1, was $count" }
+        require(count in 1..contextConfig.maxSequences) {
+            "count must be in 1..${contextConfig.maxSequences} (LlamaContextConfig.maxSequences), was $count"
+        }
         return generateBatch(List(count) { prompt }, options)
     }
 
