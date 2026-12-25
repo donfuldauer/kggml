@@ -198,7 +198,8 @@ kggml_status make_video_bitmap(const mtmd_context * ctx, const kggml_llama_media
     out.video.reset(mtmd_helper_video_init(ctx, nullptr, params));
     if (!out.video) return fail(KGGML_STATUS_NATIVE_FAILURE, (where + "libmtmd could not read the video").c_str());
     out.bitmap.reset(mtmd_bitmap_init_lazy(ctx, "", out.video.get(), next_part));
-    if (out.bitmap) mtmd_bitmap_set_is_video(out.bitmap.get(), true);
+    if (!out.bitmap) return fail(KGGML_STATUS_NATIVE_FAILURE, (where + "libmtmd could not wrap the video").c_str());
+    mtmd_bitmap_set_is_video(out.bitmap.get(), true);
     return KGGML_STATUS_OK;
 }
 
