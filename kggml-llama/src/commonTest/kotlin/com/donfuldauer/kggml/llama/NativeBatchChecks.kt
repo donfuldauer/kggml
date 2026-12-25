@@ -11,6 +11,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.toList
 
 /** The #421 checks of [NativeLlamaEngineContract] (several sequences in one context), kept apart so the class stays small. */
@@ -105,7 +107,7 @@ internal object NativeBatchChecks {
     suspend fun abortsEndEverySequence(engine: suspend (LlamaContextConfig) -> LlamaEngine) = engine(CONTEXT).use { e ->
         var aborted = false
         val last = HashMap<Int, TokenEvent>()
-        e.generateBatch(listOf("a", "b"), GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED)).collect {
+        e.generateBatch(listOf("a", "b"), GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED)).buffer(Channel.RENDEZVOUS).collect {
             last[it.sequence] = it.event
             if (!aborted) aborted = e.abortActiveGeneration()
         }

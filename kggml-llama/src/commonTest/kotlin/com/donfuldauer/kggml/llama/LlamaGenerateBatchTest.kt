@@ -19,6 +19,8 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -281,7 +283,10 @@ class LlamaGenerateBatchTest {
         bridge.gate.blocking = false
 
         // Closed while an event is being delivered: the flow ends with one error per unfinished sequence.
-        val events = engine.generateBatch(listOf("1", "2", "3")).onEach { if (!engine.isClosed) engine.close() }.toList()
+        val events = engine.generateBatch(listOf("1", "2", "3"))
+            .buffer(Channel.RENDEZVOUS) // else the whole batch could be over before the first event is collected
+            .onEach { if (!engine.isClosed) engine.close() }
+            .toList()
         for (sequence in 0..2) {
             assertIs<InferenceCancelledException>(assertIs<TokenEvent.Error>(events.of(sequence).last()).exception)
         }
