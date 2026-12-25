@@ -102,10 +102,10 @@ flowchart TD
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
-| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.6.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
-| `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
+| `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.6.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-transcribe` | Optional, experimental. `TranscribeEngine`: transcribe.cpp streaming speech-to-text with Moonshine models (MIT, English), committed and partial text as the audio arrives, the same `SpeechToTextEngine` API as `WhisperEngine` (from 0.6.0 on). |
 | `kggml-transcribe-fastconformer` | Optional, experimental add-on: transcribe.cpp's FastConformer family for `TranscribeEngine`, which runs NVIDIA's Nemotron 3.5 ASR streaming (OpenMDW-1.1, cache-aware streaming with a choice of chunk sizes) and Parakeet TDT v3 (CC-BY-4.0: apps must credit it) models. Add it and call `FastConformer.install()` once (from 0.6.0 on); [models and licenses](kggml-transcribe-fastconformer/README.md#models). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
@@ -144,7 +144,7 @@ The rest of the repository:
 | --- | --- | --- | --- |
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
-| macOS 13.3+ (Kotlin/Native) | `macosArm64` (every module from 0.5.0 on) | Apple silicon | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder). See [macOS (Kotlin/Native)](#macos-kotlinnative). |
+| macOS 13.3+ (Kotlin/Native) | `macosArm64` (every module from 0.6.0 on) | Apple silicon | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder). See [macOS (Kotlin/Native)](#macos-kotlinnative). |
 | JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64 (glibc 2.35+ with GCC 12's libstdc++ or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later), Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
@@ -166,19 +166,19 @@ without versions. In a Kotlin Multiplatform module:
 sourceSets {
     commonMain.dependencies {
         // One version for every Kggml module.
-        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.5.0"))
+        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.6.0"))
 
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-transcribe") // optional: Moonshine streaming speech-to-text (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
-        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-llama-agent") // optional: reasoning separated from the answer, tool calls (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
-        implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
-        implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.6.0 on)
+        implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
-        implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.6.0 on)
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
         implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
     }
@@ -187,7 +187,7 @@ sourceSets {
 
 The same coordinates work in an Android-only or JVM-only module (`dependencies { implementation(platform(...)) }`);
 Gradle picks the right platform variant. Every engine depends on `kggml-core-api` and `kggml-runtime`, so you never
-declare those yourself. On iOS and macOS the klibs carry the native code too (from 0.5.0 on), so there is nothing else
+declare those yourself. On iOS and macOS the klibs carry the native code too (from 0.6.0 on), so there is nothing else
 to set up; see [Native libraries](#native-libraries).
 
 ### Minimum Kotlin version
@@ -1135,7 +1135,7 @@ through `AUTO` on Android.
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries (the add-on jars theirs: `kggml_llama_mtmd`, `kggml_llama_agent`, `kggml_diffusion_vocab_<name>`), for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
-| iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.5.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.5.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
+| iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.6.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.6.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
 ### Binary size
 
