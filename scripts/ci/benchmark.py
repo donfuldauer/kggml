@@ -108,6 +108,9 @@ EMBEDDINGS_WORKLOAD = "embeddings"
 # A llama entry with `"parallel": true` adds `<id>-parallel`: the harness's --workload parallel (#421).
 PARALLEL_SUFFIX = "-parallel"
 PARALLEL_WORKLOAD = "parallel"
+# A diffusion entry with `"stepCache": true` adds `<id>-step-cache`: the harness's --workload step-cache (#423, report-only).
+STEP_CACHE_SUFFIX = "-step-cache"
+STEP_CACHE_WORKLOAD = "step-cache"
 # Scenario detail the harness writes on a report-only scenario (BenchmarkRunner.REPORT_ONLY).
 REPORT_ONLY_DETAIL = "reportOnly"
 REPORT_ONLY_VERDICT = "report only"
@@ -250,6 +253,8 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: embeddings must be true, and only on llama entries")
         if "parallel" in entry and (entry["parallel"] is not True or entry.get("engine") != "llama"):
             errors.append(f"{name}: parallel must be true, and only on llama entries")
+        if "stepCache" in entry and (entry["stepCache"] is not True or entry.get("engine") != "diffusion"):
+            errors.append(f"{name}: stepCache must be true, and only on diffusion entries")
     audio = data.get("audio")
     if not isinstance(audio, dict):
         errors.append("audio must be an object")
@@ -300,7 +305,8 @@ def projector_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) ->
 def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
     """The (scenario id, workload) pairs of `model`: one per workload for whisper and transcribe; its id for llama,
     plus `<id>-speculative` when it has a draft, `<id>-embeddings` when it sets `embeddings` and `<id>-parallel` when it
-    sets `parallel`; none for a speech projector; its id otherwise."""
+    sets `parallel`; its id for diffusion, plus `<id>-step-cache` when it sets `stepCache`; none for a speech projector;
+    its id otherwise."""
     if model["engine"] == PROJECTOR_KIND:
         return []
     if model["engine"] in AUDIO_ENGINES:
@@ -313,6 +319,8 @@ def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
         scenarios.append((f"{model['id']}{EMBEDDINGS_SUFFIX}", EMBEDDINGS_WORKLOAD))
     if model["engine"] == "llama" and model.get("parallel"):
         scenarios.append((f"{model['id']}{PARALLEL_SUFFIX}", PARALLEL_WORKLOAD))
+    if model["engine"] == "diffusion" and model.get("stepCache"):
+        scenarios.append((f"{model['id']}{STEP_CACHE_SUFFIX}", STEP_CACHE_WORKLOAD))
     return scenarios
 
 

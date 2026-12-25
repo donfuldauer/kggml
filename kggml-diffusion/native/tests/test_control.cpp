@@ -205,6 +205,22 @@ TEST(DiffusionControl, AFailedControlNetComputeFailsTheGeneration) {
     EXPECT_NE(generate(c.get(), p), uncontrolled) << "the context still works";
 }
 
+TEST(DiffusionControl, AStepCacheKeepsTheControl) { // #423
+    const ContextPtr c = controlled_model();
+    const Rgb edges = square(64);
+    for (const int32_t mode : {KGGML_DIFFUSION_CACHE_UCACHE, KGGML_DIFFUSION_CACHE_SPECTRUM}) {
+        SCOPED_TRACE("cache mode " + std::to_string(mode));
+        auto p = request();
+        p.sample_steps = 12;
+        p.cache.mode = mode;
+        const auto uncontrolled = generate(c.get(), p);
+        EXPECT_GT(kggml_diffusion_cached_steps(c.get()), 0);
+        p.control_image = edges.view();
+        EXPECT_NE(generate(c.get(), p), uncontrolled);
+        EXPECT_GT(kggml_diffusion_cached_steps(c.get()), 0);
+    }
+}
+
 TEST(DiffusionControl, BadControlRequestsAreInvalidArguments) {
     const Rgb edges = square(64);
     auto p = request();

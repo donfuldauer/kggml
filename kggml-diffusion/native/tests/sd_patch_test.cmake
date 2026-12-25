@@ -1,4 +1,4 @@
-# CTest script (#304, #291, #410, #411, #419, #422): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
+# CTest script (#304, #291, #410, #411, #419, #422, #423): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/stable-diffusion.cpp defines kggml_sd_spatial_multiple() and opens the VAE encode / decode
 #   phase scopes (#291) as the first statement of encode_to_vae_latents() / decode_first_stage().
 # - Patching fails (configuring would fail) when a copy lacks any accessor kggml_sd_spatial_multiple() relies on, or
@@ -55,6 +55,9 @@ foreach(
     "sd_batch.hpp"
     "        kggml_sd_image_begin(b);"
     "kggml_sd_image_ready(static_cast<int>(i), tensor_to_sd_image(image));"
+    "sd_cache.hpp"
+    "        kggml_sd_steps_cached(cache_runtime.easycache.total_steps_skipped"
+    "int32_t kggml_sd_cache_modes(const sd_ctx_t* sd_ctx) noexcept {"
     "control_net = kggml_sd_create_control_net("
     "kggml_sd_load_control_net(*control_net, sd_ctx_params->control_net_path, n_threads);"
     "throw std::runtime_error(\"the ControlNet failed (a graph compute failed)\");"
@@ -198,6 +201,34 @@ foreach(
     endif()
 endforeach()
 
+# #423: a copy without the patched cache site makes the patch fail, naming #423.
+foreach(_needle "        sd_sample::log_sample_cache_summary(cache_runtime, steps);")
+    string(MAKE_C_IDENTIFIER "${_needle}" _name)
+    set(_src "${KGGML_SD_WORK_DIR}/src-${_name}")
+    file(MAKE_DIRECTORY "${_src}")
+    foreach(_file IN LISTS _files)
+        file(READ "${KGGML_SD_SRC_DIR}/${_file}" _content)
+        if(_file STREQUAL "stable-diffusion.cpp")
+            string(REPLACE "${_needle}" "kggml_renamed_by_test();" _content "${_content}")
+        endif()
+        file(WRITE "${_src}/${_file}" "${_content}")
+    endforeach()
+    execute_process(
+        COMMAND
+            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${_src}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/out-${_name}" -P
+            "${KGGML_SD_PATCH_SCRIPT}"
+        RESULT_VARIABLE _result
+        ERROR_VARIABLE _error
+    )
+    if(_result EQUAL 0)
+        message(FATAL_ERROR "patching succeeded although stable-diffusion.cpp lacks `${_needle}`")
+    endif()
+    string(FIND "${_error}" "(#423" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "patching without `${_needle}` failed for another reason: ${_error}")
+    endif()
+endforeach()
+
 # #411: the patched lora.hpp throws instead of asserting on a delta of the wrong size, and pmid.hpp is copied next to it.
 file(READ "${KGGML_SD_WORK_DIR}/ok/lora.hpp" _patched_lora)
 foreach(
@@ -305,4 +336,4 @@ foreach(
 endforeach()
 
 file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
-message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411, #419, #422): OK")
+message(STATUS "kggml-sd-patch.cmake (#304, #291, #410, #411, #419, #422, #423): OK")

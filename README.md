@@ -1053,6 +1053,21 @@ suspend fun restyle(photo: DiffusionImage, cannyControlNet: String): DiffusionIm
 }
 ```
 
+A step cache (from 0.7.0 on) skips part of the model runs of a generation with 15 or more steps, for a slightly
+different picture ([measurements and settings](kggml-diffusion/README.md#step-caches)):
+
+<!-- snippet: diffusion-cache -->
+```kotlin
+// Step caches are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun faster(prompt: String): DiffusionImage =
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+        // SPECTRUM supports UNets (SD 1.x / 2.x / XL) and DiT models; engine.modelInfo.supportedCacheModes lists them all.
+        val cache = DiffusionCache(DiffusionCacheMode.SPECTRUM)
+        engine.generateImage(DiffusionGenerationParams(prompt = prompt, sampleSteps = 20, seed = 42, cache = cache))
+    }
+```
+
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once

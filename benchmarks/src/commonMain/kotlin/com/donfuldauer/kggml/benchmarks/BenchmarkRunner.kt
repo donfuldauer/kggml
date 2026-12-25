@@ -12,6 +12,8 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
+import com.donfuldauer.kggml.diffusion.DiffusionModelFiles
+import com.donfuldauer.kggml.diffusion.tokenizer.t5.T5Tokenizer
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.GenerationResult
 import com.donfuldauer.kggml.llama.LlamaContextConfig
@@ -115,6 +117,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.LlamaEmbeddings -> llamaEmbeddings(scenario)
         is BenchmarkScenario.LlamaParallel -> llamaParallel(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
+        is BenchmarkScenario.DiffusionStepCache -> diffusionStepCache(scenario)
         is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
         is BenchmarkScenario.SpeechSynthesize -> speech(scenario)
     }
@@ -666,6 +669,30 @@ internal class BenchmarkRunner(
         }
     }
 
+    /** The step-cache workload (#423), see [measureStepCaches]. */
+    @OptIn(ExperimentalKggmlApi::class) // DiffusionModelFiles
+    private suspend fun diffusionStepCache(scenario: BenchmarkScenario.DiffusionStepCache): Measurement {
+        // A model without its own text encoders is an SD 3.5, which also needs the T5 vocabulary.
+        if (scenario.clipLPath != null) T5Tokenizer.install()
+        val files = DiffusionModelFiles(scenario.modelPath, clipLPath = scenario.clipLPath, clipGPath = scenario.clipGPath)
+        val (engine, loads) = openMeasured {
+            DiffusionEngine(files, options.backendConfig, DiffusionEngineOptions(allowBackendFallback = false))
+        }
+        return engine.closing {
+            val measured = measureStepCaches(engine, options.warmup, options.repetitions, timeSource)
+            Measurement(
+                backend = BackendSection(
+                    requested = options.backend.name,
+                    active = engine.activeBackend.name,
+                    threads = engine.modelInfo.threads,
+                    flashAttention = engine.backendConfig.resolveFlashAttention(engineDefault = false),
+                ),
+                metrics = mapOf(LOAD_MS to loads) + measured.metrics,
+                details = measured.details + (REPORT_ONLY to JsonPrimitive(true)),
+            )
+        }
+    }
+
     // -----------------------------------------------------------------------------------------------------------------
     // Shared
     // -----------------------------------------------------------------------------------------------------------------
@@ -762,23 +789,28 @@ internal class BenchmarkRunner(
         fun resolvedThreads(config: BackendConfig): Int =
             if (config.cpuThreads == BackendConfig.AUTO_THREADS) KggmlRuntime.recommendedThreadCount() else config.cpuThreads
 
+        /** The files [scenario] reads. */
+        private fun filePaths(scenario: BenchmarkScenario): List<String> = when (scenario) {
+            is BenchmarkScenario.Noop -> emptyList()
+            is BenchmarkScenario.WhisperTranscribe -> listOf(scenario.modelPath, scenario.audioPath)
+            is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
+            is BenchmarkScenario.TranscribeRun -> listOf(scenario.modelPath, scenario.audioPath)
+            is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
+            is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
+            is BenchmarkScenario.LlamaParallel -> listOf(scenario.modelPath)
+            is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
+            is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
+            is BenchmarkScenario.DiffusionStepCache ->
+                listOfNotNull(scenario.modelPath, scenario.clipLPath, scenario.clipGPath)
+            is BenchmarkScenario.SpeechSynthesize -> listOf(scenario.modelPath, scenario.projectorPath)
+        }
+
         /**
          * Replaces every file path of [scenario] in [message] with its file name: the report never holds an absolute
          * path. Directories of those files are replaced too (an error may name only the directory).
          */
         fun sanitize(message: String, scenario: BenchmarkScenario): String {
-            val paths = when (scenario) {
-                is BenchmarkScenario.Noop -> emptyList()
-                is BenchmarkScenario.WhisperTranscribe -> listOf(scenario.modelPath, scenario.audioPath)
-                is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
-                is BenchmarkScenario.TranscribeRun -> listOf(scenario.modelPath, scenario.audioPath)
-                is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
-                is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
-                is BenchmarkScenario.LlamaParallel -> listOf(scenario.modelPath)
-                is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
-                is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
-                is BenchmarkScenario.SpeechSynthesize -> listOf(scenario.modelPath, scenario.projectorPath)
-            }
+            val paths = filePaths(scenario)
             fun name(path: String) = path.substringAfterLast('/').substringAfterLast('\\')
             var result = message
             // Every file before any directory: files may share one.

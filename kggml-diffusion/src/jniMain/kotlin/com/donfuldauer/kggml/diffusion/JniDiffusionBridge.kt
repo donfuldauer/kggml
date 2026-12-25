@@ -67,6 +67,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
             defaultSampleMethod = out[4],
             spatialMultiple = out[5],
             vaeEncoder = out[6] != 0,
+            cacheModes = out[7],
         )
     }
 
@@ -96,7 +97,12 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[PREVIEW_OFFSET + 2] = params.previewNoisy.toInt()
         ints[COUNT_OFFSET] = params.count
         params.controlImage?.copyDimensionsInto(ints, CONTROL_DIMS_OFFSET)
-        val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength, params.controlStrength)
+        val floats = FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT)
+        floats[0] = params.cfgScale
+        floats[1] = params.distilledGuidance
+        floats[2] = params.strength
+        floats[3] = params.controlStrength
+        params.cache?.copyInto(ints, floats) // else zeros: KGGML_DIFFUSION_CACHE_NONE, whose settings are not read
         val loraPaths = params.loras.takeIf { it.isNotEmpty() }?.map { it.path.encodeToByteArray() }?.toTypedArray()
         val loraWeights = params.loras.takeIf { it.isNotEmpty() }?.map { it.weight }?.toFloatArray()
         return imageResult { dims, pixels ->
@@ -126,6 +132,27 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
 
+    /** The settings of the step cache (#423), in kggml_diffusion_jni.cpp's order. */
+    private fun RawStepCache.copyInto(ints: IntArray, floats: FloatArray) {
+        intArrayOf(
+            mode,
+            relativeThreshold.toInt(),
+            resetErrorOnCompute.toInt(),
+            spectrumDegree,
+            spectrumWindow,
+            spectrumWarmupSteps,
+        ).copyInto(ints, CACHE_INTS_OFFSET)
+        floatArrayOf(
+            threshold,
+            startFraction,
+            endFraction,
+            errorDecay,
+            spectrumBlend,
+            spectrumRegularization,
+            spectrumWindowGrowth,
+        ).copyInto(floats, CACHE_FLOATS_OFFSET)
+    }
+
     private fun RawImageInput.copyDimensionsInto(ints: IntArray, offset: Int) {
         ints[offset] = width
         ints[offset + 1] = height
@@ -148,13 +175,22 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         /** Index of the control image's width / height / channels in the generate ints (#419). */
         private const val CONTROL_DIMS_OFFSET = 17
 
+        /** Index of the step cache's first value in the generate ints (#423). */
+        private const val CACHE_INTS_OFFSET = 20
+
+        /** Index of the step cache's first value in the generate floats (#423). */
+        private const val CACHE_FLOATS_OFFSET = 4
+
+        /** Index of `kggml_diffusion_cached_steps()` in the image dims (#423). */
+        const val CACHED_STEPS_INDEX = 3
+
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {
             val dims = IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT)
             val pixels = arrayOfNulls<ByteArray>(1)
             val status = call(dims, pixels)
             if (status != DiffusionStatus.OK) return RawImageResult(status)
-            return RawImageResult(status, dims[0], dims[1], dims[2], pixels[0] ?: ByteArray(0))
+            return RawImageResult(status, dims[0], dims[1], dims[2], pixels[0] ?: ByteArray(0), dims[CACHED_STEPS_INDEX])
         }
     }
 }

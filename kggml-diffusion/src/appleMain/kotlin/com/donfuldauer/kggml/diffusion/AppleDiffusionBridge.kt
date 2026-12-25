@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.diffusion
 
 import cnames.structs.kggml_diffusion_context
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_abort_requested
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_cache_params
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_cached_steps
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_canny_edges
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_abort
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_clear_last_error
@@ -34,6 +36,7 @@ import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.Pinned
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
@@ -129,6 +132,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             defaultSampleMethod = info.default_sample_method,
             spatialMultiple = info.spatial_multiple,
             vaeEncoder = info.vae_encoder != 0,
+            cacheModes = info.cache_modes,
         )
     }
 
@@ -161,29 +165,18 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.clip_skip = params.clipSkip
             p.vae_tiling = params.vaeTiling.toInt()
             p.strength = params.strength
-            if (params.loras.isNotEmpty()) {
-                // #411: the paths are UTF-8 C strings in this memScoped arena, alive for the whole call.
-                val loras = allocArray<kggml_diffusion_lora>(params.loras.size)
-                params.loras.forEachIndexed { i, lora ->
-                    loras[i].path = lora.path.cstr.ptr
-                    loras[i].weight = lora.weight
-                }
-                p.loras = loras
-                p.lora_count = params.loras.size.toUInt()
-            }
+            if (params.loras.isNotEmpty()) p.setLoras(params.loras, this)
             p.preview_mode = params.previewMode
             p.preview_interval = params.previewInterval
             p.preview_noisy = params.previewNoisy.toInt()
             p.batch_count = params.count
             p.control_strength = params.controlStrength
+            params.cache?.let { p.cache.set(it) } // else the default, no cache (#423)
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
             val forward = listener?.let { ProgressForward(context, it) }
             val ref = forward?.let { StableRef.create(it) }
-            // The images of a batch (#422) too; without a listener kggml_diffusion_generate() rejects the batch.
-            p.image_cb = if (ref != null && params.count > 1) imageCallback else null
-            // Live previews (#410) reach the same listener through the same StableRef; none without a listener.
-            p.preview_cb = if (ref != null && params.previewMode != RawGenerateParams.PREVIEW_NONE) previewCallback else null
+            if (ref != null) p.setCallbacks(params)
             try {
                 val status = withPinned(params.initImage) { init ->
                     withPinned(params.mask) { mask ->
@@ -202,7 +195,8 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
                         }
                     }
                 }
-                if (params.count > 1) batchResult(status, forward) else singleResult(status, image)
+                val cachedSteps = kggml_diffusion_cached_steps(contextPtr(context))
+                if (params.count > 1) batchResult(status, forward, cachedSteps) else singleResult(status, image, cachedSteps)
             } finally {
                 ref?.dispose()
                 kggml_diffusion_image_free(image.ptr) // no-op for a zeroed (failed) image
@@ -229,17 +223,17 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
     }
 
     /** The result of a batch (#422), whose images [imageCallback] has already handed over. */
-    private fun batchResult(status: Int, forward: ProgressForward?): RawImageResult {
-        if (forward?.outOfMemory != true) return RawImageResult(status)
+    private fun batchResult(status: Int, forward: ProgressForward?, cachedSteps: Int): RawImageResult {
+        if (forward?.outOfMemory != true) return RawImageResult(status, cachedSteps = cachedSteps)
         kggml_diffusion_clear_last_error() // the message of the abort that stopped the generation
         return RawImageResult(DiffusionStatus.OUT_OF_MEMORY)
     }
 
-    private fun singleResult(status: Int, image: kggml_diffusion_image): RawImageResult =
-        if (status == DiffusionStatus.OK) copyImage(image) else RawImageResult(status)
+    private fun singleResult(status: Int, image: kggml_diffusion_image, cachedSteps: Int): RawImageResult =
+        if (status == DiffusionStatus.OK) copyImage(image, cachedSteps) else RawImageResult(status)
 
     /** Copies the RGB8 pixels of [image] into a `ByteArray` (the caller frees the native buffer). */
-    private fun copyImage(image: kggml_diffusion_image): RawImageResult {
+    private fun copyImage(image: kggml_diffusion_image, cachedSteps: Int): RawImageResult {
         val width = image.width.toInt()
         val height = image.height.toInt()
         val channels = image.channels.toInt()
@@ -247,7 +241,44 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         val data = image.data
         if (data == null || size <= 0L || size > Int.MAX_VALUE) return RawImageResult(DiffusionStatus.NATIVE_FAILURE)
         val pixels = data.reinterpret<ByteVar>().readBytes(size.toInt())
-        return RawImageResult(DiffusionStatus.OK, width, height, channels, pixels)
+        return RawImageResult(DiffusionStatus.OK, width, height, channels, pixels, cachedSteps)
+    }
+
+    /**
+     * The images of a batch (#422) and live previews (#410) reach the progress listener through the same StableRef. Without a
+     * listener there are no previews, and kggml_diffusion_generate() rejects a batch.
+     */
+    private fun kggml_diffusion_generate_params.setCallbacks(params: RawGenerateParams) {
+        if (params.count > 1) image_cb = imageCallback
+        if (params.previewMode != RawGenerateParams.PREVIEW_NONE) preview_cb = previewCallback
+    }
+
+    /** Sets the LoRAs (#411): their paths are UTF-8 C strings in [scope], which must live for the whole call. */
+    private fun kggml_diffusion_generate_params.setLoras(requested: List<RawLora>, scope: MemScope) {
+        val array = scope.allocArray<kggml_diffusion_lora>(requested.size)
+        requested.forEachIndexed { i, lora ->
+            array[i].path = lora.path.cstr.getPointer(scope)
+            array[i].weight = lora.weight
+        }
+        loras = array
+        lora_count = requested.size.toUInt()
+    }
+
+    /** Copies the settings of the step cache [cache] (#423). */
+    private fun kggml_diffusion_cache_params.set(cache: RawStepCache) {
+        mode = cache.mode
+        threshold = cache.threshold
+        start_fraction = cache.startFraction
+        end_fraction = cache.endFraction
+        error_decay = cache.errorDecay
+        relative_threshold = cache.relativeThreshold.toInt()
+        reset_error_on_compute = cache.resetErrorOnCompute.toInt()
+        spectrum_blend = cache.spectrumBlend
+        spectrum_degree = cache.spectrumDegree
+        spectrum_regularization = cache.spectrumRegularization
+        spectrum_window = cache.spectrumWindow
+        spectrum_window_growth = cache.spectrumWindowGrowth
+        spectrum_warmup_steps = cache.spectrumWarmupSteps
     }
 
     /** Runs [block] with [input]'s pixels pinned (or `null` without an input). */

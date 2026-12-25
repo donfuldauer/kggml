@@ -128,6 +128,23 @@ internal sealed interface BenchmarkScenario {
     }
 
     /**
+     * `DiffusionEngine.generate`, [SIZE]x[SIZE], [SAMPLE_STEPS] Euler steps: without a step cache (#423) and with every mode the
+     * model supports at its default settings, on one engine.
+     */
+    data class DiffusionStepCache(
+        override val id: String,
+        val modelPath: String,
+        val clipLPath: String?,
+        val clipGPath: String?,
+    ) : BenchmarkScenario {
+        internal companion object {
+            const val SIZE: Int = 256
+            const val SAMPLE_STEPS: Int = 20
+            const val CFG_SCALE: Float = 5.0f
+        }
+    }
+
+    /**
      * `SpeechSynthesizer.speak` of [TEXT] with the model's default voice (text-to-speech, #414): two sentences, so the
      * first audio arrives before the speech is complete.
      */
@@ -154,7 +171,11 @@ internal sealed interface BenchmarkScenario {
                     }
                 }
                 BenchmarkEngine.LLAMA -> llama(options, model(), resolve)
-                BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
+                BenchmarkEngine.DIFFUSION -> when (options.diffusionWorkload) {
+                    DiffusionWorkload.GENERATE -> DiffusionGenerate(id, model())
+                    DiffusionWorkload.STEP_CACHE ->
+                        DiffusionStepCache(id, model(), options.clipL?.let(resolve), options.clipG?.let(resolve))
+                }
                 BenchmarkEngine.TRANSCRIBE -> TranscribeRun(
                     id,
                     model(),

@@ -351,6 +351,32 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    fun selectsTheDiffusionWorkload() {
+        val values = mapOf("scenario" to "s", "engine" to "diffusion", "model" to "sd.gguf")
+        assertEquals(
+            BenchmarkScenario.DiffusionGenerate("s", "/d/sd.gguf"),
+            BenchmarkScenario.from(BenchmarkOptions.from(values)) {
+                "/d/$it"
+            },
+        )
+        val stepCache = values + mapOf("workload" to "step-cache", "clip-l" to "l.gguf")
+        val scenario = BenchmarkScenario.from(BenchmarkOptions.from(stepCache)) { "/d/$it" }
+        assertEquals(BenchmarkScenario.DiffusionStepCache("s", "/d/sd.gguf", "/d/l.gguf", clipGPath = null), scenario)
+        assertEquals("no l.gguf", BenchmarkRunner.sanitize("no /d/l.gguf", scenario))
+    }
+
+    @Test
+    fun comparesImages() {
+        val black = ByteArray(12)
+        assertEquals(100.0, psnr(black, ByteArray(12)))
+        assertEquals(0.0, psnr(black, ByteArray(12) { -1 }), 1e-9)
+        assertTrue(psnr(black, ByteArray(12) { 2 }) > psnr(black, ByteArray(12) { 20 }))
+        val large = 256 * 256 * 3
+        assertEquals(48.13, psnr(ByteArray(large), ByteArray(large) { 1 }), 0.01)
+        assertFailsWith<IllegalArgumentException> { psnr(black, ByteArray(3)) }
+    }
+
+    @Test
     fun rejectsInvalidArguments() {
         val bad = listOf(
             arrayOf("--scenario"),
@@ -375,6 +401,8 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "workload" to "live"),
             mapOf("scenario" to "x", "engine" to "diffusion", "model" to "m", "workload" to "speculative"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "stream"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "step-cache"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "clip-l" to "c"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative", "draft" to " "),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "draft" to "d"),

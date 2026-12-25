@@ -53,6 +53,15 @@ internal enum class LlamaWorkload(val id: String) {
     PARALLEL("parallel"),
 }
 
+/** What a [BenchmarkEngine.DIFFUSION] scenario runs. */
+internal enum class DiffusionWorkload(val id: String) {
+    /** `DiffusionEngine.generateImage` with one step (the regression scenario). */
+    GENERATE("generate"),
+
+    /** The same image without and with every step cache the model supports (#423): report-only. */
+    STEP_CACHE("step-cache"),
+}
+
 /**
  * One benchmark process's options: the command line of `BenchmarkMain` (`--name value`) and the Android
  * instrumentation arguments (`kggml.bench.<name>`) share these names and rules.
@@ -64,6 +73,9 @@ internal enum class LlamaWorkload(val id: String) {
  * @property workload what a [BenchmarkEngine.WHISPER] or [BenchmarkEngine.TRANSCRIBE] scenario runs
  *   ([WhisperWorkload.TRANSCRIBE] by default).
  * @property llamaWorkload what a [BenchmarkEngine.LLAMA] scenario runs ([LlamaWorkload.GENERATE] by default).
+ * @property diffusionWorkload what a [BenchmarkEngine.DIFFUSION] scenario runs ([DiffusionWorkload.GENERATE] by default).
+ * @property clipL the CLIP-L text encoder of a [BenchmarkEngine.DIFFUSION] model file without one (SD 3.5); optional.
+ * @property clipG the CLIP-G text encoder, like [clipL].
  * @property draft the draft model file of [LlamaWorkload.SPECULATIVE] (required there, rejected elsewhere).
  * @property projector the projector file of a [BenchmarkEngine.SPEECH] scenario (required there, rejected elsewhere).
  * @property backend the requested compute backend.
@@ -80,6 +92,9 @@ internal data class BenchmarkOptions(
     val audio: String?,
     val workload: WhisperWorkload = WhisperWorkload.TRANSCRIBE,
     val llamaWorkload: LlamaWorkload = LlamaWorkload.GENERATE,
+    val diffusionWorkload: DiffusionWorkload = DiffusionWorkload.GENERATE,
+    val clipL: String? = null,
+    val clipG: String? = null,
     val draft: String? = null,
     val projector: String? = null,
     val backend: ComputeBackend,
@@ -103,6 +118,8 @@ internal data class BenchmarkOptions(
         const val MODEL = "model"
         const val AUDIO = "audio"
         const val WORKLOAD = "workload"
+        const val CLIP_L = "clip-l"
+        const val CLIP_G = "clip-g"
         const val DRAFT = "draft"
         const val PROJECTOR = "projector"
         const val BACKEND = "backend"
@@ -114,7 +131,8 @@ internal data class BenchmarkOptions(
 
         /** Every option name. */
         val NAMES: Set<String> = setOf(
-            SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, DRAFT, PROJECTOR, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT,
+            SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, CLIP_L, CLIP_G, DRAFT, PROJECTOR, BACKEND, THREADS, REPETITIONS, WARMUP,
+            LOAD_REPETITIONS, OUT,
         )
 
         private const val DEFAULT_REPETITIONS = 5
@@ -130,7 +148,10 @@ internal data class BenchmarkOptions(
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper, transcribe)
             |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
             |                             transcribe: transcribe | stream (default transcribe);
-            |                             llama: generate | speculative | embeddings | parallel (default generate)
+            |                             llama: generate | speculative | embeddings | parallel (default generate);
+            |                             diffusion: generate | step-cache (default generate)
+            |  --clip-l <path>            CLIP-L text encoder file (diffusion, for a model file without one)
+            |  --clip-g <path>            CLIP-G text encoder file (diffusion, for a model file without one)
             |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --projector <path>         projector file (speech only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
@@ -178,15 +199,12 @@ internal data class BenchmarkOptions(
             val speech = engine == BenchmarkEngine.WHISPER || engine == BenchmarkEngine.TRANSCRIBE
             require(!speech || !audio.isNullOrBlank()) { "--$AUDIO is required for $engineName" }
             val workloadName = values[WORKLOAD]
-            require(workloadName == null || speech || engine == BenchmarkEngine.LLAMA) {
-                "--$WORKLOAD is only for whisper, transcribe and llama"
+            val diffusionWorkload = diffusionWorkload(engine, values)
+            require(workloadName == null || speech || engine == BenchmarkEngine.DIFFUSION || engine == BenchmarkEngine.LLAMA) {
+                "--$WORKLOAD is only for whisper, transcribe, llama and diffusion"
             }
             val workload = workloadName?.takeIf { speech }?.let { speechWorkload(engine, it) } ?: WhisperWorkload.TRANSCRIBE
-            val llamaWorkload = workloadName?.takeIf { engine == BenchmarkEngine.LLAMA }?.let { name ->
-                requireNotNull(LlamaWorkload.entries.firstOrNull { it.id == name }) {
-                    "unknown workload '$name' (${LlamaWorkload.entries.joinToString { it.id }})"
-                }
-            } ?: LlamaWorkload.GENERATE
+            val llamaWorkload = if (engine == BenchmarkEngine.LLAMA) llamaWorkload(workloadName) else LlamaWorkload.GENERATE
             val draft = values[DRAFT]
             val speculative = engine == BenchmarkEngine.LLAMA && llamaWorkload == LlamaWorkload.SPECULATIVE
             require(!speculative || !draft.isNullOrBlank()) { "--$DRAFT is required for --$WORKLOAD speculative" }
@@ -206,6 +224,9 @@ internal data class BenchmarkOptions(
                 audio = audio,
                 workload = workload,
                 llamaWorkload = llamaWorkload,
+                diffusionWorkload = diffusionWorkload,
+                clipL = values[CLIP_L],
+                clipG = values[CLIP_G],
                 draft = draft,
                 projector = projector,
                 backend = backend,
@@ -215,6 +236,24 @@ internal data class BenchmarkOptions(
                 loadRepetitions = values.int(LOAD_REPETITIONS, DEFAULT_LOAD_REPETITIONS, 1..Int.MAX_VALUE),
                 out = values[OUT],
             )
+        }
+
+        /** The [DiffusionWorkload] of [values]; checks that no other [engine] gets the diffusion options. */
+        private fun diffusionWorkload(engine: BenchmarkEngine, values: Map<String, String>): DiffusionWorkload {
+            val diffusion = engine == BenchmarkEngine.DIFFUSION
+            require(diffusion || (CLIP_L !in values && CLIP_G !in values)) { "--$CLIP_L and --$CLIP_G are only for diffusion" }
+            val name = values[WORKLOAD]?.takeIf { diffusion } ?: return DiffusionWorkload.GENERATE
+            return requireNotNull(DiffusionWorkload.entries.firstOrNull { it.id == name }) {
+                "unknown workload '$name' (${DiffusionWorkload.entries.joinToString { it.id }})"
+            }
+        }
+
+        /** The [LlamaWorkload] named [name], [LlamaWorkload.GENERATE] by default. */
+        private fun llamaWorkload(name: String?): LlamaWorkload {
+            if (name == null) return LlamaWorkload.GENERATE
+            return requireNotNull(LlamaWorkload.entries.firstOrNull { it.id == name }) {
+                "unknown workload '$name' (${LlamaWorkload.entries.joinToString { it.id }})"
+            }
         }
 
         /** The speech [WhisperWorkload] named [name] that [engine] runs (transcribe.cpp: no fitted encoder window). */

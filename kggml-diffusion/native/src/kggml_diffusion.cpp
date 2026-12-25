@@ -19,6 +19,7 @@
 #include "guard.hpp"
 #include "internal.hpp"
 #include "sd_batch.hpp"
+#include "sd_cache.hpp"
 #include "sd_compute_buffers.hpp"
 #include "sd_control.hpp"
 #include "sd_lora.hpp"
@@ -126,6 +127,7 @@ struct Generation {
     int64_t seed = 0;             // resolved seed of image 0
     int32_t image_index = 0;      // image being encoded / sampled / decoded
     int32_t images_delivered = 0; // images image_cb received
+    int32_t cached_steps = 0;     // model evaluations the step cache replaced (#423), over all images
     // ggml log state when the generation started (#239), see run_generation().
     uint64_t tap_epoch = 0;
     uint64_t nil_lines_before = 0;
@@ -525,6 +527,22 @@ kggml_diffusion_generate_params default_generate_params() {
     p.image_cb = nullptr;
     p.control_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
     p.control_strength = 0.9f; // = sd_img_gen_params_init()
+    // #423: stable-diffusion.cpp's defaults; the negative ones depend on the mode (to_sd_cache()).
+    sd_cache_params_t cache;
+    sd_cache_params_init(&cache);
+    p.cache.mode = KGGML_DIFFUSION_CACHE_NONE;
+    p.cache.threshold = -1.0f;
+    p.cache.start_fraction = cache.start_percent;
+    p.cache.end_fraction = -1.0f;
+    p.cache.error_decay = cache.error_decay_rate;
+    p.cache.relative_threshold = cache.use_relative_threshold ? 1 : 0;
+    p.cache.reset_error_on_compute = cache.reset_error_on_compute ? 1 : 0;
+    p.cache.spectrum_blend = cache.spectrum_w;
+    p.cache.spectrum_degree = cache.spectrum_m;
+    p.cache.spectrum_regularization = cache.spectrum_lam;
+    p.cache.spectrum_window = cache.spectrum_window_size;
+    p.cache.spectrum_window_growth = cache.spectrum_flex_window;
+    p.cache.spectrum_warmup_steps = cache.spectrum_warmup_steps;
     return p;
 }
 
@@ -933,6 +951,116 @@ kggml_status validate_batch(const kggml_diffusion_generate_params & p) {
     return KGGML_STATUS_OK;
 }
 
+/// `cache` in stable-diffusion.cpp's terms, its negative (per-mode default) values resolved (#423).
+sd_cache_params_t to_sd_cache(const kggml_diffusion_cache_params & cache) {
+    sd_cache_params_t sd;
+    sd_cache_params_init(&sd);
+    sd.mode = static_cast<sd_cache_mode_t>(cache.mode);
+    if (cache.threshold >= 0.0f) { // otherwise the defaults, which sd_cache_params_init() leaves to the mode
+        sd.reuse_threshold = cache.threshold;
+        sd.residual_diff_threshold = cache.threshold;
+    }
+    sd.start_percent = cache.start_fraction;
+    if (cache.end_fraction >= 0.0f) {
+        sd.end_percent = cache.end_fraction;
+        sd.spectrum_stop_percent = cache.end_fraction;
+    }
+    sd.error_decay_rate = cache.error_decay;
+    sd.use_relative_threshold = cache.relative_threshold != 0;
+    sd.reset_error_on_compute = cache.reset_error_on_compute != 0;
+    sd.spectrum_w = cache.spectrum_blend;
+    sd.spectrum_m = cache.spectrum_degree;
+    sd.spectrum_lam = cache.spectrum_regularization;
+    sd.spectrum_window_size = cache.spectrum_window;
+    sd.spectrum_flex_window = cache.spectrum_window_growth;
+    sd.spectrum_warmup_steps = cache.spectrum_warmup_steps;
+    return sd;
+}
+
+const char * cache_mode_name(int32_t mode) noexcept {
+    switch (mode) {
+        case KGGML_DIFFUSION_CACHE_EASYCACHE: return "EASYCACHE";
+        case KGGML_DIFFUSION_CACHE_UCACHE: return "UCACHE";
+        case KGGML_DIFFUSION_CACHE_DBCACHE: return "DBCACHE";
+        case KGGML_DIFFUSION_CACHE_SPECTRUM: return "SPECTRUM";
+        default: return nullptr;
+    }
+}
+
+/// The parameters `cache`'s mode reads, checked; "" when they are fine.
+std::string cache_parameter_problem(const kggml_diffusion_cache_params & cache) {
+    const auto within = [](float v, float low, float high) { return v >= low && v <= high; }; // false for NaN
+    if (cache.mode == KGGML_DIFFUSION_CACHE_SPECTRUM) {
+        if (!within(cache.spectrum_blend, 0.0f, 1.0f)) return "spectrum_blend must be in [0, 1]";
+        if (cache.spectrum_degree < 1 || cache.spectrum_degree > 8) return "spectrum_degree must be in [1, 8]";
+        if (!std::isfinite(cache.spectrum_regularization) || cache.spectrum_regularization <= 0.0f) {
+            return "spectrum_regularization must be finite and > 0";
+        }
+        if (cache.spectrum_window < 1 || cache.spectrum_window > 10000) {
+            return "spectrum_window must be in [1, 10000]";
+        }
+        if (!within(cache.spectrum_window_growth, 0.0f, 1000.0f)) {
+            return "spectrum_window_growth must be in [0, 1000]";
+        }
+        if (cache.spectrum_warmup_steps < 0 || cache.spectrum_warmup_steps > 10000) {
+            return "spectrum_warmup_steps must be in [0, 10000]";
+        }
+    } else if (!std::isfinite(cache.threshold)) {
+        return "threshold must be finite";
+    }
+    if (cache.mode == KGGML_DIFFUSION_CACHE_DBCACHE) return "";
+    if (std::isnan(cache.end_fraction) || cache.end_fraction == 0.0f || cache.end_fraction > 1.0f) {
+        return "end_fraction must be in (0, 1]";
+    }
+    if (cache.mode == KGGML_DIFFUSION_CACHE_SPECTRUM) return "";
+    if (!within(cache.start_fraction, 0.0f, 1.0f) || cache.start_fraction >= to_sd_cache(cache).end_percent) {
+        return "start_fraction must be in [0, 1) and below end_fraction";
+    }
+    if (cache.mode == KGGML_DIFFUSION_CACHE_UCACHE && !within(cache.error_decay, 0.0f, 1.0f)) {
+        return "error_decay must be in [0, 1]";
+    }
+    return "";
+}
+
+/// Rejects a step cache (#423) that is not well-formed, or that stable-diffusion.cpp would silently leave out.
+kggml_status validate_cache(const kggml_diffusion_context & context, const kggml_diffusion_generate_params & p) {
+    if (p.cache.mode == KGGML_DIFFUSION_CACHE_NONE) {
+        return KGGML_STATUS_OK;
+    }
+    const char * name = cache_mode_name(p.cache.mode);
+    if (name == nullptr) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("cache mode " + std::to_string(p.cache.mode) + " is not supported").c_str());
+    }
+    if (const std::string problem = cache_parameter_problem(p.cache); !problem.empty()) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("step cache " + std::string(name) + ": " + problem).c_str());
+    }
+    if (context.sd != nullptr && (kggml_sd_cache_modes(context.sd) & (1 << p.cache.mode)) == 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("step cache " + std::string(name) + " does not support this model (UCACHE is for UNets, i.e. SD " +
+                     "1.x / 2.x / XL; EASYCACHE and DBCACHE for DiT models; SPECTRUM for both)")
+                        .c_str());
+    }
+    if (p.cache.mode == KGGML_DIFFUSION_CACHE_SPECTRUM &&
+        (p.sample_method == EULER_CFG_PP_SAMPLE_METHOD || p.sample_method == EULER_A_CFG_PP_SAMPLE_METHOD)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "step cache SPECTRUM does not support the CFG++ samplers");
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// The cache of request `p` for stable-diffusion.cpp. SPECTRUM treats an end that rounds down to step 0 as "no end", so a
+/// range too short for a single step becomes no cache at all.
+sd_cache_params_t sd_cache_for(const kggml_diffusion_generate_params & p) {
+    sd_cache_params_t cache = to_sd_cache(p.cache);
+    const bool partial = p.init_image.data != nullptr && p.strength < 1.0f;
+    const auto requested = static_cast<float>(p.sample_steps);
+    const float steps = partial ? std::floor(requested * p.strength) + 1.0f : requested;
+    if (cache.mode == SD_CACHE_SPECTRUM && cache.spectrum_stop_percent * steps < 1.0f) {
+        cache.mode = SD_CACHE_DISABLED;
+    }
+    return cache;
+}
+
 /// Copies the live-preview settings (#410) and the request size of `p` into `g`.
 void set_preview(Generation & g, const kggml_diffusion_generate_params & p) {
     g.width = p.width;
@@ -1185,6 +1313,7 @@ kggml_status check_can_generate(const Generation & g) {
 template <typename Body>
 kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
     install_hooks();
+    g.context->cached_steps = 0;
     if (const auto s = check_can_generate(g); s != KGGML_STATUS_OK) return s;
 
     ensure_ggml_log_tap();
@@ -1257,6 +1386,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     if (g.context->abort.load(std::memory_order_acquire)) {
         return fail(KGGML_STATUS_CANCELLED, "generation aborted after the last denoising step");
     }
+    g.context->cached_steps = g.cached_steps;
     if (g.image_cb != nullptr) { // #422: kggml_sd_image_ready() handed the images over
         if (g.images_delivered != g.batch_count) {
             return fail(KGGML_STATUS_NATIVE_FAILURE,
@@ -1408,6 +1538,12 @@ void kggml_sd_image_begin(int index) noexcept {
     }
     g->image_index = index;
     g->last_preview_step = 0;
+}
+
+void kggml_sd_steps_cached(int steps) noexcept {
+    if (kggml::diffusion::t_generation != nullptr) {
+        kggml::diffusion::t_generation->cached_steps += steps;
+    }
 }
 
 bool kggml_sd_wants_images() noexcept {
@@ -1802,6 +1938,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_di
             context->sd != nullptr ? static_cast<int32_t>(sd_get_default_sample_method(context->sd)) : -1;
         info.spatial_multiple = kggml::diffusion::spatial_multiple(*context);
         info.vae_encoder = context->vae_decode_only ? 0 : 1;
+        info.cache_modes = kggml_sd_cache_modes(context->sd);
         *out_info = info;
         return KGGML_STATUS_OK;
     });
@@ -1859,6 +1996,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_batch(p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_control(*context, p); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::validate_cache(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
 
         d::Generation g;
@@ -1910,6 +2048,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
             gp.control_image = d::to_sd_image(p.control_image);
             gp.control_strength = p.control_strength;
         }
+        gp.cache = d::sd_cache_for(p);
 
         sd_ctx_t * sd = context->sd;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * { return generate_image(sd, &gp); });
@@ -1923,6 +2062,10 @@ KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void) {
 KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_image_index(void) {
     const kggml::diffusion::Generation * g = kggml::diffusion::t_generation;
     return g != nullptr ? g->image_index : -1;
+}
+
+KGGML_DIFFUSION_API int32_t kggml_diffusion_cached_steps(const kggml_diffusion_context * context) {
+    return context != nullptr ? context->cached_steps : 0;
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_canny_edges(const kggml_diffusion_image_view * image,
@@ -2267,6 +2410,20 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_load_control_net(kggml_dif
         context->has_control_net = true;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_make_dit_model(kggml_diffusion_context * context) {
+    return guarded(__func__, [&] {
+        if (context == nullptr || context->sd == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model");
+        }
+        kggml_sd_test_model_make_dit(context->sd);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API int32_t kggml_diffusion_test_model_computes(const kggml_diffusion_context * context) {
+    return context != nullptr && context->sd != nullptr ? kggml_sd_test_model_computes(context->sd) : 0;
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_fail_computes(kggml_diffusion_context * context,
