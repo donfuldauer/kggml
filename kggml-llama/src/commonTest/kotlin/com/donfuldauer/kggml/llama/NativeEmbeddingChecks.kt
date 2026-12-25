@@ -16,8 +16,7 @@ internal object NativeEmbeddingChecks {
 
     /** One text: a unit vector unless asked otherwise, the same for the same text, and no change to the session. */
     suspend fun normalizedDeterministicAndInputDependent(engine: suspend (LlamaContextConfig) -> LlamaEngine) {
-        val small = NativeLlamaEngineContract.SMALL
-        engine(small.copy(embeddingPooling = LlamaPooling.MEAN)).use { e ->
+        engine(CONTEXT.copy(embeddingPooling = LlamaPooling.MEAN)).use { e ->
             e.generateText("ab", GenerationOptions.GREEDY.copy(maxTokens = 4))
             val session = e.sessionTokenCount
             val a = e.embed("ab z")
@@ -28,7 +27,7 @@ internal object NativeEmbeddingChecks {
             assertFalse(abs(norm(e.embed("ab z", normalize = false)) - 1.0) < 1e-4)
             assertEquals(session, e.sessionTokenCount, "embeddings never touch the generation session")
         }
-        engine(small).use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
+        engine(CONTEXT).use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
     }
 
     private fun norm(vector: FloatArray): Double = sqrt(vector.sumOf { (it * it).toDouble() })
