@@ -891,6 +891,9 @@ public class LlamaEngine internal constructor(
                     bridge.check(result.status, "kggml_llama_get_embeddings")
                     result.values
                 }
+            }.also {
+                // No decode follows the last batch: an abort signalled while its vectors were read is seen here.
+                if (bridge.abortRequested(ctx)) throw InferenceCancelledException("embedding aborted")
             }
         }
     }

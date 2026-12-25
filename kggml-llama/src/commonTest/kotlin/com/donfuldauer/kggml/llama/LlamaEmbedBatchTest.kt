@@ -123,6 +123,18 @@ class LlamaEmbedBatchTest {
     }
 
     @Test
+    fun anAbortWhileTheLastVectorsAreReadCancelsTheCall() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            bridge.onEmbeddings = { assertTrue(engine.abortActiveGeneration()) }
+            assertFailsWith<InferenceCancelledException> { engine.embed(List(3) { "a" }) }
+            assertEquals(1, bridge.embedBatches.items.size, "the only batch was evaluated")
+            bridge.onEmbeddings = {}
+            assertEquals(3, engine.embed(List(3) { "a" }).size)
+        }
+    }
+
+    @Test
     fun closeStopsTheListBeforeTheNextTextIsTokenized() = runTest {
         val bridge = FakeLlamaBridge()
         val engine = openTestEngine(bridge, contextConfig = config)
