@@ -464,7 +464,8 @@ when it has been run; a failed check becomes a new issue.
   [the macOS job](https://github.com/donfuldauer/kggml/actions/runs/50843007457/job/156920019437) on
   [PR #508](https://github.com/donfuldauer/kggml/pull/508).
 - [ ] [#414] Text-to-speech on a mid-range Android phone, an iPhone and the desktop: Kokoro's speech is understandable
-  and free of clicks, Stop is immediate; note the real-time factor and peak memory —
+  and free of clicks, Stop is immediate; note the first-audio time and peak memory, and measure the real-time factor on
+  the CPU and on GPU backends with the benchmark suite (Android, desktop) —
   [`kggml-llama-multimodal/README.md` ("Text-to-speech on devices")](../kggml-llama-multimodal/README.md#text-to-speech-on-devices)
 - [ ] [#414] Showcase voice conversation (microphone, Whisper, chat, speech) on Android, iPhone and desktop —
   [`samples/kggml-showcase/README.md` ("Speak and voice conversation on devices")](../samples/kggml-showcase/README.md#speak-and-voice-conversation-on-devices)

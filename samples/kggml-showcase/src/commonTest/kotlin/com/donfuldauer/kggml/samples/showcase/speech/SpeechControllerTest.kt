@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.speech
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
+import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
@@ -365,6 +366,34 @@ class SpeechControllerTest {
         assertTrue(h.voices.opened.first().closed)
         assertEquals("/m/pocket-tts.gguf", h.voice.modelPath)
         assertEquals(1, h.residents.state.value.entries.size)
+    }
+
+    @Test
+    fun anEvictedVoiceIsFreedBeforeTheNextLoad() = runTest {
+        val h = Harness(this)
+        h.controller.speak(1, "one")
+        advanceUntilIdle()
+        val evicted = h.voice
+        val _ = h.residents.evict(MemoryPressureLevel.CRITICAL)
+        assertTrue(evicted.closed)
+        assertFalse(evicted.awaitedClose)
+        h.controller.speak(1, "one")
+        advanceUntilIdle()
+        assertEquals(2, h.voices.opened.size)
+        assertTrue(evicted.awaitedClose)
+    }
+
+    @Test
+    fun theVoicesOfAReplacedModelAreNotShown() = runTest {
+        lateinit var h: Harness
+        // The Model Manager selects another model while the first one loads.
+        h = Harness(this, voices = FakeSpeechVoiceFactory { h.controller.useModel("/m/pocket.gguf", "/m/mmproj-pocket.gguf") })
+        h.controller.speak(1, "one")
+        advanceUntilIdle()
+        assertEquals(1, h.playback.played.size)
+        assertEquals("/m/pocket.gguf", h.state.modelPath)
+        assertTrue(h.state.voices.isEmpty())
+        assertNull(h.state.voice)
     }
 
     @Test

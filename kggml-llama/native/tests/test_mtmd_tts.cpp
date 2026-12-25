@@ -293,7 +293,8 @@ TEST(MtmdTts, TextNormalisationIsMeteredBeforeItAllocates) {
         {"literal", big + "{{ tts_norm_sub(t, '.', s) }}", "execution budget"},
         {"whole match", big + "{{ tts_norm_sub(s, '.+', '%0' * 1024) }}", "execution budget"},
         {"group", big + "{{ tts_norm_sub(s, '(.+)', '%1' * 1024) }}", "execution budget"},
-        {"replacement pieces", big + "{{ tts_norm_sub('a', 'b', '%0' * 4194304) }}", "execution budget"},
+        // The expression alone stays within the budget; its parsed pieces do not.
+        {"replacement pieces", "{{ tts_norm_sub('a', 'b', '%0' * 1048576) }}", "bytes of strings"},
         {"decoded text", big + "{{ tts_norm_scan(s * 16, 'b') | length }}", "execution budget"},
         {"groups",
          big + "{{ tts_norm_scan(s, '" + std::string(60, '(') + ".+" + std::string(60, ')') +

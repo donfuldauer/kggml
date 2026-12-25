@@ -41,6 +41,7 @@ internal class VoiceTurn(
     private val timeSource: TimeSource,
 ) : AutoCloseable {
     private var loadedKey: String? = null
+    private var lastVoice: SpeechVoice? = null
     var isClosed = false
         private set
 
@@ -141,9 +142,16 @@ internal class VoiceTurn(
         // Another model: free the old one's native memory before the new one loads.
         loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
         val lease = residents.lease(key) {
+            // An evicted voice may still be freeing its memory.
+            lastVoice?.closeAndAwait()
             var opened: SpeechVoice? = null
             val voice = try {
-                withContext(ioDispatcher) { factory.open(model, projector).also { opened = it } }
+                withContext(ioDispatcher) {
+                    factory.open(model, projector).also {
+                        opened = it
+                        lastVoice = it
+                    }
+                }
             } catch (e: CancellationException) {
                 opened?.close()
                 throw e
@@ -157,7 +165,11 @@ internal class VoiceTurn(
         loadedKey = key
         try {
             val voices = lease.resource.voices
-            state.update { it.copy(voices = voices, voice = it.voice?.takeIf { name -> name in voices } ?: voices.firstOrNull()) }
+            state.update {
+                // The Model Manager can select another model meanwhile: these are not its voices.
+                val selected = it.modelPath.trim() == model && it.projectorPath.trim() == projector
+                if (selected) it.copy(voices = voices, voice = it.voice?.takeIf { name -> name in voices } ?: voices.firstOrNull()) else it
+            }
             block(lease.resource)
         } finally {
             lease.close()

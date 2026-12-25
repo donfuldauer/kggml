@@ -114,6 +114,12 @@ Deferred to the release acceptance pass ([docs/MANUAL_VERIFICATION.md](../docs/M
 3. Expected: the words are understandable and complete, without clicks or gaps inside a sentence, and **Stop** silences
    the audio at once. A pause between sentences means that the device speaks slower than real time: note it.
 4. Note the first-audio time and the speech length from the status line and the app's peak memory (Android Studio /
-   Xcode memory gauge). Put the numbers into the table above.
-5. Optional, with a Pocket TTS conversion copied to the device and entered as custom paths: the same checks. The audio
+   Xcode memory gauge).
+5. Measure the real-time factor (synthesis time / audio length) on the CPU and on GPUs. The showcase speaks on the CPU
+   and does not show the synthesis time, so use the [benchmark suite](../benchmarks/README.md), whose report has
+   `realTimeFactor`, `firstAudioMs` and `peakRssMb`: `python3 -I scripts/ci/benchmark.py android --serial <serial>
+   --scenarios speech-kokoro-82m-f32 --backends cpu,vulkan,opencl` on the phone, and `run` with `--backends cpu,metal`
+   on a Mac or `cpu,vulkan` on a PC. The suite has no iOS target: on the iPhone note only whether there are pauses
+   between sentences. Compare each GPU with the CPU and put the numbers into the table above.
+6. Optional, with a Pocket TTS conversion copied to the device and entered as custom paths: the same checks. The audio
    should start within about a second.

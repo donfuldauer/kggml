@@ -22,8 +22,17 @@ class FakeSpeechVoice(val modelPath: String, val projectorPath: String, var fail
         }
     }
 
+    /** Set by [closeAndAwait], not by [close]. */
+    var awaitedClose = false
+        private set
+
     override fun close() {
         closed = true
+    }
+
+    override suspend fun closeAndAwait() {
+        close()
+        awaitedClose = true
     }
 
     companion object {
