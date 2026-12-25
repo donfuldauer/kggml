@@ -108,7 +108,8 @@ EMBEDDINGS_WORKLOAD = "embeddings"
 # A llama entry with `"parallel": true` adds `<id>-parallel`: the harness's --workload parallel (#421).
 PARALLEL_SUFFIX = "-parallel"
 PARALLEL_WORKLOAD = "parallel"
-# A diffusion entry with `"stepCache": true` adds `<id>-step-cache`: the harness's --workload step-cache (#423, report-only).
+# A diffusion entry with `"stepCache": true` adds `<id>-step-cache`: the harness's --workload step-cache (#423,
+# report-only).
 STEP_CACHE_SUFFIX = "-step-cache"
 STEP_CACHE_WORKLOAD = "step-cache"
 # Scenario detail the harness writes on a report-only scenario (BenchmarkRunner.REPORT_ONLY).
