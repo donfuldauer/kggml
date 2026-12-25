@@ -1386,7 +1386,6 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     if (g.context->abort.load(std::memory_order_acquire)) {
         return fail(KGGML_STATUS_CANCELLED, "generation aborted after the last denoising step");
     }
-    g.context->cached_steps = g.cached_steps;
     if (g.image_cb != nullptr) { // #422: kggml_sd_image_ready() handed the images over
         if (g.images_delivered != g.batch_count) {
             return fail(KGGML_STATUS_NATIVE_FAILURE,
@@ -1394,6 +1393,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
                          std::to_string(g.batch_count) + " images")
                             .c_str());
         }
+        g.context->cached_steps = g.cached_steps;
         return KGGML_STATUS_OK;
     }
     sd_image_t & img = result.images[0];
@@ -1408,6 +1408,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     out_image->channels = img.channel;
     out_image->data = img.data; // zero-copy hand-over of upstream's malloc'd RGB8 buffer
     img.data = nullptr;
+    g.context->cached_steps = g.cached_steps;
     return KGGML_STATUS_OK;
 }
 
@@ -1983,6 +1984,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
                                                           kggml_diffusion_image * out_image) {
     return guarded(__func__, [&] {
         namespace d = kggml::diffusion;
+        if (context != nullptr) context->cached_steps = 0; // #423: also when the request is rejected below
         if (out_image == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_image is NULL");
         *out_image = kggml_diffusion_image{};
         if (const auto s = d::check_context(context); s != KGGML_STATUS_OK) return s;

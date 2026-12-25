@@ -150,8 +150,8 @@ internal data class BenchmarkOptions(
             |                             transcribe: transcribe | stream (default transcribe);
             |                             llama: generate | speculative | embeddings | parallel (default generate);
             |                             diffusion: generate | step-cache (default generate)
-            |  --clip-l <path>            CLIP-L text encoder file (diffusion, for a model file without one)
-            |  --clip-g <path>            CLIP-G text encoder file (diffusion, for a model file without one)
+            |  --clip-l <path>            CLIP-L text encoder file (diffusion, --workload step-cache only)
+            |  --clip-g <path>            CLIP-G text encoder file (diffusion, --workload step-cache only)
             |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --projector <path>         projector file (speech only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
@@ -238,14 +238,16 @@ internal data class BenchmarkOptions(
             )
         }
 
-        /** The [DiffusionWorkload] of [values]; checks that no other [engine] gets the diffusion options. */
+        /** The [DiffusionWorkload] of [values]; checks that only the step cache gets text encoder files. */
         private fun diffusionWorkload(engine: BenchmarkEngine, values: Map<String, String>): DiffusionWorkload {
-            val diffusion = engine == BenchmarkEngine.DIFFUSION
-            require(diffusion || (CLIP_L !in values && CLIP_G !in values)) { "--$CLIP_L and --$CLIP_G are only for diffusion" }
-            val name = values[WORKLOAD]?.takeIf { diffusion } ?: return DiffusionWorkload.GENERATE
-            return requireNotNull(DiffusionWorkload.entries.firstOrNull { it.id == name }) {
+            val name = values[WORKLOAD]?.takeIf { engine == BenchmarkEngine.DIFFUSION } ?: DiffusionWorkload.GENERATE.id
+            val workload = requireNotNull(DiffusionWorkload.entries.firstOrNull { it.id == name }) {
                 "unknown workload '$name' (${DiffusionWorkload.entries.joinToString { it.id }})"
             }
+            require(workload == DiffusionWorkload.STEP_CACHE || (CLIP_L !in values && CLIP_G !in values)) {
+                "--$CLIP_L and --$CLIP_G are only for diffusion with --$WORKLOAD ${DiffusionWorkload.STEP_CACHE.id}"
+            }
+            return workload
         }
 
         /** The [LlamaWorkload] named [name], [LlamaWorkload.GENERATE] by default. */

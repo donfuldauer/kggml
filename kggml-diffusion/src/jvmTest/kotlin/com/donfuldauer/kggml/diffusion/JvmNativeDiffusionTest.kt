@@ -510,7 +510,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             withStub { ctx ->
                 val status = KggmlDiffusionJni.nativeGenerate(
                     ctx, "x".encodeToByteArray(), null, IntArray(KggmlDiffusionJni.GENERATE_INT_COUNT),
-                    floatArrayOf(7f, 0f, 0f, 0f), -1L, null, null, null,
+                    FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null,
                     arrayOf(present.encodeToByteArray()), FloatArray(2), null,
                     IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT), arrayOfNulls(1),
                 )

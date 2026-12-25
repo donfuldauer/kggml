@@ -224,7 +224,9 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
 
     /** The result of a batch (#422), whose images [imageCallback] has already handed over. */
     private fun batchResult(status: Int, forward: ProgressForward?, cachedSteps: Int): RawImageResult {
-        if (forward?.outOfMemory != true) return RawImageResult(status, cachedSteps = cachedSteps)
+        if (forward?.outOfMemory != true) {
+            return if (status == DiffusionStatus.OK) RawImageResult(status, cachedSteps = cachedSteps) else RawImageResult(status)
+        }
         kggml_diffusion_clear_last_error() // the message of the abort that stopped the generation
         return RawImageResult(DiffusionStatus.OUT_OF_MEMORY)
     }

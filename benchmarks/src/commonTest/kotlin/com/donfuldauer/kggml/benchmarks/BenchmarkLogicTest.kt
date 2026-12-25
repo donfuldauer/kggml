@@ -403,6 +403,7 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "stream"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "step-cache"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "clip-l" to "c"),
+            mapOf("scenario" to "x", "engine" to "diffusion", "model" to "m", "clip-g" to "c"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative"),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative", "draft" to " "),
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "draft" to "d"),

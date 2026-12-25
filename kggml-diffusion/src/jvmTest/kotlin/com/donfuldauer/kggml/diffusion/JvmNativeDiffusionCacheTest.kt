@@ -58,7 +58,8 @@ class JvmNativeDiffusionCacheTest {
     @Test
     fun aStepCacheRunsFewerFullStepsAndNoneIsBitIdentical() = runTest(timeout = 120.seconds) {
         requireHooks()
-        imageModelEngine().use { engine ->
+        val engine = imageModelEngine()
+        try {
             assertEquals(setOf(DiffusionCacheMode.UCACHE, DiffusionCacheMode.SPECTRUM), engine.modelInfo.supportedCacheModes)
             val full = assertIs<DiffusionEvent.Completed>(engine.generate(request).toList().last())
             assertEquals(0, full.cachedSteps)
@@ -83,6 +84,8 @@ class JvmNativeDiffusionCacheTest {
             val usual = cachedSteps(engine.generate(request.copy(cache = spectrum)).toList())
             val more = DiffusionCache(DiffusionCacheMode.SPECTRUM, endFraction = 1f, tuning = eager)
             assertTrue(cachedSteps(engine.generate(request.copy(cache = more)).toList()) > usual)
+        } finally {
+            engine.closeAndAwait() // the live-context counts of other tests in this JVM
         }
     }
 

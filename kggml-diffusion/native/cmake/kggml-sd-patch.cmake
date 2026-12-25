@@ -415,7 +415,8 @@ ${_content}"
     )
 endfunction()
 
-# #423: reports the steps a cache replaced, and appends kggml_sd_cache_modes().
+# #423: reports the steps a cache replaced, sends the noisy previews of the steps SPECTRUM predicts (upstream returns before
+# its noisy preview), and appends kggml_sd_cache_modes().
 function(_kggml_sd_patch_cache content_var)
     set(_content "${${content_var}}")
     _kggml_sd_replace_once(_content
@@ -425,6 +426,16 @@ function(_kggml_sd_patch_cache content_var)
                               cache_runtime.cachedit.total_steps_skipped +
                               cache_runtime.spectrum.total_steps_skipped);  // kggml #423\n"
         "#423 cached steps"
+    )
+    _kggml_sd_replace_once(_content
+[=[                    cache_runtime.spectrum.predict(&denoised);
+]=]
+[=[                    if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {  // kggml #423
+                        preview_image(step, noised_input, version, preview.mode, preview.callback, preview.data, true);
+                    }
+                    cache_runtime.spectrum.predict(&denoised);
+]=]
+        "#423 noisy preview of a predicted step"
     )
     cmake_path(SET _kggml_sd_cache_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_cache.hpp")
     set(${content_var}

@@ -321,9 +321,9 @@ skipped) and at 0.2 (5 steps) faint bands remained, at about 25 dB.
 Speed on GPUs and phones has not been measured ([manual check](#manual-check-step-caches-423)).
 
 - **Recommended settings.** Start with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and 20 or more steps. When the
-  picture drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or use `EASYCACHE` with a lower
-  `threshold`. For `UCACHE` set `threshold = 0.5f` or less: the default (stable-diffusion.cpp's) skips too much. The
-  right threshold depends on the model, sampler and step count, so check `cachedSteps`.
+  picture drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or, for a DiT model, use `EASYCACHE`
+  with a lower `threshold`. For `UCACHE` set `threshold = 0.5f` or less: the default (stable-diffusion.cpp's) skips too
+  much. The right threshold depends on the model, sampler and step count, so check `cachedSteps`.
 - **Few-step models** (SD-Turbo, SDXS, LCM, Lightning) gain nothing: the first steps always run the model.
 - **Rejected requests.** A mode the model does not support, and `SPECTRUM` with the `EULER_CFG_PP` / `EULER_A_CFG_PP`
   samplers, throw `InvalidInputException` before any work; stable-diffusion.cpp would silently sample without a cache.

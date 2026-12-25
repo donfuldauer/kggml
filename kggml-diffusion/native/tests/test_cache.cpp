@@ -62,6 +62,11 @@ Generated generate(kggml_diffusion_context * c, const kggml_diffusion_generate_p
     return run;
 }
 
+void record_preview(int32_t step, int32_t /*total*/, const kggml_diffusion_image_view * /*frame*/, int32_t /*noisy*/,
+                    void * user_data) {
+    static_cast<std::vector<int32_t> *>(user_data)->push_back(step);
+}
+
 kggml_status status_of(kggml_diffusion_context * c, const kggml_diffusion_generate_params & p) {
     Image img;
     return kggml_diffusion_generate(c, &p, nullptr, nullptr, nullptr, img.out());
@@ -197,6 +202,41 @@ TEST(DiffusionCache, AnAbortedGenerationReportsNoCachedSteps) {
     EXPECT_EQ(kggml_diffusion_generate(c.get(), &p, nullptr, stop, &polls, img.out()), KGGML_STATUS_CANCELLED);
     EXPECT_EQ(kggml_diffusion_cached_steps(c.get()), 0);
     EXPECT_EQ(kggml_diffusion_cached_steps(nullptr), 0);
+}
+
+TEST(DiffusionCache, ARejectedRequestClearsTheCachedSteps) {
+    const ContextPtr c = image_model(false);
+    const auto cached = request(KGGML_DIFFUSION_CACHE_SPECTRUM);
+    ASSERT_GT(generate(c.get(), cached).cached, 0);
+    EXPECT_EQ(status_of(c.get(), request(KGGML_DIFFUSION_CACHE_EASYCACHE)), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_diffusion_cached_steps(c.get()), 0);
+
+    ASSERT_GT(generate(c.get(), cached).cached, 0);
+    kggml_diffusion_request_abort(c.get());
+    EXPECT_EQ(status_of(c.get(), cached), KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(kggml_diffusion_cached_steps(c.get()), 0);
+}
+
+TEST(DiffusionCache, EveryStepStillSendsItsPreview) {
+    for (const auto & k : kSupported) {
+        for (const int32_t noisy : {0, 1}) {
+            SCOPED_TRACE("mode " + std::to_string(k.mode) + (k.dit ? " DiT" : " UNet") + (noisy != 0 ? " noisy" : ""));
+            const ContextPtr c = image_model(k.dit);
+            auto p = request(k.mode);
+            p.preview_mode = KGGML_DIFFUSION_PREVIEW_PROJ;
+            p.preview_interval = 1;
+            p.preview_noisy = noisy;
+            p.preview_cb = record_preview;
+            std::vector<int32_t> steps;
+            Image img;
+            ASSERT_EQ(kggml_diffusion_generate(c.get(), &p, nullptr, nullptr, &steps, img.out()), KGGML_STATUS_OK)
+                << kggml_diffusion_last_error();
+            EXPECT_GT(kggml_diffusion_cached_steps(c.get()), 0);
+            std::vector<int32_t> every;
+            for (int32_t step = 1; step <= kSteps; ++step) every.push_back(step);
+            EXPECT_EQ(steps, every);
+        }
+    }
 }
 
 TEST(DiffusionCache, ModesUpstreamWouldIgnoreAreInvalidArguments) {

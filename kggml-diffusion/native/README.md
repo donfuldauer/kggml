@@ -323,7 +323,8 @@ and the context is left in a state that broke the next generation. Two guards:
   marks the step active before it checks them, so the C ABI has no fields for them. Check this again when the pin moves.
 - SPECTRUM reads an end that rounds down to step 0 as "no end"; the wrapper then samples without a cache.
 - The patch ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake), [`src/sd_cache.hpp`](src/sd_cache.hpp)) appends
-  `kggml_sd_cache_modes()` and reports the number of replaced model evaluations, which upstream only logs.
+  `kggml_sd_cache_modes()`, reports the number of replaced model evaluations, which upstream only logs, and sends the noisy
+  previews of the steps SPECTRUM predicts, which upstream skips.
 
 ## Error handling, threading and cancellation
 
