@@ -87,6 +87,9 @@ class FakeTranscriber(
     override var supportsSileroVad: Boolean = true
     override var detectsLanguage: Boolean = true
 
+    /** Thrown by [reinitialize], which then keeps the previous configuration. */
+    var reinitializeFailure: Throwable? = null
+
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     val detectedFiles = mutableListOf<PcmAudio>()
@@ -209,6 +212,7 @@ class FakeTranscriber(
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {
         reinitialized += config
+        reinitializeFailure?.let { throw it }
         this.config = config
         profileConfig = null // reinitialize takes the configuration as given
         return activeBackend

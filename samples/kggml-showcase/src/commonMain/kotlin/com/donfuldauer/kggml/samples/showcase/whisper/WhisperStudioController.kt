@@ -548,9 +548,7 @@ class WhisperStudioController(
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
-                // Its saved foreground configuration is outdated from here on; installed again below.
-                closeBackgroundFallback()
-                current.reinitialize(config)
+                reload(current, config)
                 loadedConfig = config
             }
             current
@@ -605,6 +603,20 @@ class WhisperStudioController(
         // model loaded) queues the move to the CPU here, on the main thread, ahead of the transcription (#551).
         updateBackgroundFallback()
         return loaded
+    }
+
+    /**
+     * Reloads [current] with [config] and a new background fallback: the old one would restore the configuration
+     * replaced here. It is installed even when the reload fails, because the engine then keeps its previous model,
+     * which must still leave the GPU in the background.
+     */
+    private suspend fun reload(current: Transcriber, config: BackendConfig) {
+        closeBackgroundFallback()
+        try {
+            current.reinitialize(config)
+        } finally {
+            updateBackgroundFallback()
+        }
     }
 
     /**

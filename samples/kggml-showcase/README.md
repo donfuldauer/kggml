@@ -502,9 +502,11 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    was running at the moment of backgrounding it is aborted and the stream ends with an `InferenceCancelledException`
    error card; otherwise dictation continues on the CPU in the background. On return the engine is back on Metal
    and a new dictation works normally.
-5. Keep the toggle off and **Metal** selected, force-quit the app and open it again. Start a file transcription with a
-   large model and switch apps at once, while the model is still loading; return after 30 s. The app was not
-   terminated and the transcript is complete. A transcription started now reports **Metal** again.
+5. Run the app from Xcode, so that iOS does not suspend it and its log is visible. Keep the toggle off, select
+   **Metal**, start a file transcription with a large model and switch apps at once, while the model is still loading.
+   Within 30 s, still in the background, the Xcode console shows whisper.cpp loading the model a second time with
+   `use gpu    = 0`. Return: the app was not terminated, the transcript completes, and the console shows another load
+   with `use gpu    = 1`.
 
 ### Metal on the iOS simulator and on an iPhone
 

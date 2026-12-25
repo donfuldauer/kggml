@@ -24,7 +24,9 @@ import platform.darwin.dispatch_get_main_queue
  * The app may already be in the background when this is called, e.g. because it went there while the model was loading.
  * **Call this on the main thread, before the first transcription:** the current `UIApplication.applicationState` is
  * then checked at once, and in the background the reload on the CPU is queued before this function returns, so every
- * transcription started afterwards runs behind it, off the GPU. While the app is active nothing is reloaded.
+ * transcription started afterwards runs behind it, on the CPU if the reload succeeds. A failed reload is reported to
+ * [onError] and leaves the engine on its previous backend: do not transcribe in the background after one. While the app
+ * is active nothing is reloaded.
  * `applicationState` can be read on the main thread only: called on another thread, this function posts the check to the
  * main thread and returns without waiting for it, so a transcription started right away may still begin on the GPU.
  *
