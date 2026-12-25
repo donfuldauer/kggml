@@ -138,6 +138,11 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int =
         KggmlLlamaJni.nativeDecode(context, tokens, offset, count, pos0, seqId, logitsLast.toInt())
 
+    override fun decodeBatch(context: Long, batch: RawSequenceBatch): Int =
+        KggmlLlamaJni.nativeDecodeBatch(context, batch.tokens, batch.sequences, batch.outputs)
+
+    override fun memorySeqCopy(context: Long, from: Int, to: Int): Int = KggmlLlamaJni.nativeMemorySeqCp(context, from, to)
+
     override fun score(context: Long, request: RawScoreRequest): RawScoreResult = with(request) {
         val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
         val status = KggmlLlamaJni.nativeScore(
@@ -227,8 +232,8 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun samplerFree(sampler: Long) = KggmlLlamaJni.nativeSamplerFree(sampler)
 
-    override fun samplerSample(sampler: Long, context: Long): RawIntResult =
-        intResult { KggmlLlamaJni.nativeSamplerSample(sampler, context, -1, it) }
+    override fun samplerSample(sampler: Long, context: Long, output: Int): RawIntResult =
+        intResult { KggmlLlamaJni.nativeSamplerSample(sampler, context, output, it) }
 
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int =
         KggmlLlamaJni.nativeSamplerAccept(sampler, token, applyGrammar.toInt())

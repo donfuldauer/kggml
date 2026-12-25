@@ -639,6 +639,28 @@ suspend fun index(passages: List<String>): List<FloatArray> = LlamaEngine(
 ).use { engine -> engine.embed(passages) } // one L2-normalized vector per passage, in order
 ```
 
+To generate several texts at once, open the engine with `LlamaContextConfig.maxSequences`: `generateBatch` answers
+several prompts and `generateContinuations` gives several answers to one, all decoded together, which a GPU does in
+roughly the time of one ([module README](kggml-llama/README.md#parallel-sequences)).
+
+<!-- snippet: llama-generate-batch -->
+```kotlin
+// Parallel sequences are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun drafts(question: String): List<String> = LlamaEngine(
+    modelPath = modelPath,
+    // Up to 4 sequences, which share the 8192 tokens of context.
+    contextConfig = LlamaContextConfig(contextLength = 8192, maxSequences = 4),
+).use { engine ->
+    // Different prompts, streamed: each event names the prompt it belongs to.
+    engine.generateBatch(listOf("Summarize: $question", "Translate to French: $question")).collect { (sequence, event) ->
+        if (event is TokenEvent.Token) println("$sequence: ${event.text}")
+    }
+    // Several answers to one prompt, which is evaluated only once.
+    engine.generateTextContinuations(question, count = 4).map { it.text }
+}
+```
+
 `generate` passes the prompt to the model as given. To talk to an instruct model, use `chat` instead: it formats the
 conversation with the chat template stored in the model's GGUF, stops at the end of the model's turn and reuses the KV
 cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
@@ -1288,7 +1310,7 @@ check(!backgroundEngine.usesGpu)
 val engine = WhisperEngine(modelPath, BackendConfig(backend = ComputeBackend.NPU_COREML))
 val fallback = WhisperBackgroundFallback(engine, appScope)
 // Call these from your lifecycle callbacks. On iOS, `engine.observeAppLifecycle(appScope)` wires them to the
-// UIApplication notifications for you.
+// UIApplication notifications for you; call it on the main thread, before the first transcription.
 fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
 fallback.onEnterForeground() // restores the previous BackendConfig
 ```

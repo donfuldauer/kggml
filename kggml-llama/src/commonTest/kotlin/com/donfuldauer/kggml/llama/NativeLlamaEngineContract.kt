@@ -342,6 +342,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
 
+    /** #421: several sequences in one context (bodies in NativeBatchChecks.kt). */
+    @Test
+    fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)
+
     /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test
     fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }

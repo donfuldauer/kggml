@@ -475,3 +475,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#420] Video input with Qwen3-VL 2B and Qwen2.5-VL 3B on desktop, an iPhone and Android: the events of a short
   clip are described in the right order, and cancelling stops within one pair of frames —
   [`kggml-llama/README.md` ("Manual verification", step 15)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#421] Speed-up of parallel sequences on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
+  `llama-qwen05-q4km-parallel` and add `batchedSpeedup` to the module README —
+  [`benchmarks/README.md`](../benchmarks/README.md) ("Parallel workload")
+- [ ] [#551] On a physical iPhone, a Whisper Studio transcription on Metal whose app goes to the background while the
+  model is still loading completes on the CPU, and the engine is back on Metal in the foreground (step 5) —
+  [`samples/kggml-showcase/README.md` ("iOS background stress")](../samples/kggml-showcase/README.md#ios-background-stress-cpu_only-vs-metal)

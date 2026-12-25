@@ -69,7 +69,8 @@ internal class VoiceTurn(
             val opened = withContext(ioDispatcher) {
                 transcriberFactory.open(path, BackendConfig.DEFAULT, vadModelPath = null, streamChunkMs = null).also { transcriber = it }
             }
-            // iOS ends an app that submits GPU work in the background: the model moves to the CPU there.
+            // iOS ends an app that submits GPU work in the background: the model moves to the CPU there. Installed on the
+            // main thread before transcribing, so an app that went there while the model loaded is covered too (#551).
             backgroundFallback = opened.installBackgroundFallback(scope) { failure ->
                 state.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
             }

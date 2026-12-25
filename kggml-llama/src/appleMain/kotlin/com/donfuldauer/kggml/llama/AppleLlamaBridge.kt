@@ -23,6 +23,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_n_ctx
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_set_loras
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_decode
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_decode_batch
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_embed_batch
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_get_embeddings
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
@@ -32,6 +33,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_get_info
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_info
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_load
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_clear
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_cp
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_shift
@@ -318,6 +320,27 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         }
     }
 
+    override fun decodeBatch(context: Long, batch: RawSequenceBatch): Int {
+        if (batch.tokens.isEmpty()) return LlamaStatus.INVALID_ARGUMENT
+        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
+        return batch.tokens.usePinned { tokens ->
+            batch.sequences.usePinned { sequences ->
+                batch.outputs.usePinned { outputs ->
+                    kggml_llama_decode_batch(
+                        contextPtr(context),
+                        tokens.addressOf(0),
+                        sequences.addressOf(0),
+                        outputs.addressOf(0),
+                        batch.tokens.size,
+                    ).toInt()
+                }
+            }
+        }
+    }
+
+    override fun memorySeqCopy(context: Long, from: Int, to: Int): Int =
+        kggml_llama_memory_seq_cp(contextPtr(context), from, to).toInt()
+
     override fun score(context: Long, request: RawScoreRequest): RawScoreResult = with(request) {
         val valid = firstScored in 1..tokens.size && topK >= 0 && queriesPerRow >= 0
         if (!valid || queries.size.toLong() != rows.toLong() * queriesPerRow) return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
@@ -470,9 +493,9 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
 
     override fun samplerFree(sampler: Long) = kggml_llama_sampler_free(samplerPtr(sampler))
 
-    override fun samplerSample(sampler: Long, context: Long): RawIntResult = memScoped {
+    override fun samplerSample(sampler: Long, context: Long, output: Int): RawIntResult = memScoped {
         val out = alloc<IntVar>()
-        val status = kggml_llama_sampler_sample(samplerPtr(sampler), contextPtr(context), -1, out.ptr).toInt()
+        val status = kggml_llama_sampler_sample(samplerPtr(sampler), contextPtr(context), output, out.ptr).toInt()
         RawIntResult(status, out.value)
     }
 

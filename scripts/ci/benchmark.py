@@ -35,7 +35,8 @@ Commands:
 A llama entry with `"draft": "<llama id>"` also runs `<id>-speculative` (speculative decoding, #299) with that model
 as the harness's `--draft`; the draft is fetched and copied with it, and `compare` lists its metrics without judging
 them. A speech entry (text-to-speech, #414) names its `"projector": "<speech-projector id>"`, passed as `--projector`.
-A llama entry with `"embeddings": true` also runs `<id>-embeddings` (single against batched `embed`, #417).
+A llama entry with `"embeddings": true` also runs `<id>-embeddings` (single against batched `embed`, #417), one with
+`"parallel": true` `<id>-parallel` (four generations one after the other against one `generateBatch`, #421).
 """
 
 from __future__ import annotations
@@ -104,6 +105,9 @@ SPECULATIVE_WORKLOAD = "speculative"
 # A llama entry with `"embeddings": true` adds `<id>-embeddings`: the harness's --workload embeddings (#417).
 EMBEDDINGS_SUFFIX = "-embeddings"
 EMBEDDINGS_WORKLOAD = "embeddings"
+# A llama entry with `"parallel": true` adds `<id>-parallel`: the harness's --workload parallel (#421).
+PARALLEL_SUFFIX = "-parallel"
+PARALLEL_WORKLOAD = "parallel"
 # Scenario detail the harness writes on a report-only scenario (BenchmarkRunner.REPORT_ONLY).
 REPORT_ONLY_DETAIL = "reportOnly"
 REPORT_ONLY_VERDICT = "report only"
@@ -244,6 +248,8 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
             errors.extend(projector_errors(name, entry, models))
         if "embeddings" in entry and (entry["embeddings"] is not True or entry.get("engine") != "llama"):
             errors.append(f"{name}: embeddings must be true, and only on llama entries")
+        if "parallel" in entry and (entry["parallel"] is not True or entry.get("engine") != "llama"):
+            errors.append(f"{name}: parallel must be true, and only on llama entries")
     audio = data.get("audio")
     if not isinstance(audio, dict):
         errors.append("audio must be an object")
@@ -293,8 +299,8 @@ def projector_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) ->
 
 def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
     """The (scenario id, workload) pairs of `model`: one per workload for whisper and transcribe; its id for llama,
-    plus `<id>-speculative` when it has a draft and `<id>-embeddings` when it sets `embeddings`; none for a speech
-    projector; its id otherwise."""
+    plus `<id>-speculative` when it has a draft, `<id>-embeddings` when it sets `embeddings` and `<id>-parallel` when it
+    sets `parallel`; none for a speech projector; its id otherwise."""
     if model["engine"] == PROJECTOR_KIND:
         return []
     if model["engine"] in AUDIO_ENGINES:
@@ -305,6 +311,8 @@ def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
         scenarios.append((f"{model['id']}{SPECULATIVE_SUFFIX}", SPECULATIVE_WORKLOAD))
     if model["engine"] == "llama" and model.get("embeddings"):
         scenarios.append((f"{model['id']}{EMBEDDINGS_SUFFIX}", EMBEDDINGS_WORKLOAD))
+    if model["engine"] == "llama" and model.get("parallel"):
+        scenarios.append((f"{model['id']}{PARALLEL_SUFFIX}", PARALLEL_WORKLOAD))
     return scenarios
 
 
@@ -1715,8 +1723,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--scenarios",
             help="comma-separated scenario ids: manifest ids, <id>-stream / <id>-stream-fit-audio of whisper "
-            "models, <id>-stream of transcribe models, <id>-speculative of llama models with a draft and "
-            "<id>-embeddings of those with embeddings (overrides --set; noop always runs)",
+            "models, <id>-stream of transcribe models, <id>-speculative of llama models with a draft, "
+            "<id>-embeddings of those with embeddings and <id>-parallel of those with parallel "
+            "(overrides --set; noop always runs)",
         )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 

@@ -557,8 +557,7 @@ class WhisperStudioController(
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
-                current.reinitialize(config)
-                loadedConfig = config
+                reload(current, config)
             }
             current
         } else {
@@ -608,18 +607,46 @@ class WhisperStudioController(
                 streamChunkSizesMs = if (it.modelPath.trim() == loaded.modelPath) loaded.streamChunkSizesMs else emptyList(),
             )
         }
+        // Before the caller transcribes: an app that is already in the background (it may have gone there while the
+        // model loaded) queues the move to the CPU here, on the main thread, ahead of the transcription (#551).
         updateBackgroundFallback()
         return loaded
     }
 
+    /**
+     * Reloads [current] with [config] and a new background fallback: the old one would restore the configuration
+     * replaced here. It is installed even when the reload fails, because the engine then keeps its previous model,
+     * which must still leave the GPU in the background. That model may be the CPU fallback, so the next use after a
+     * failure opens the model again with the selected backend.
+     */
+    private suspend fun reload(current: Transcriber, config: BackendConfig) {
+        closeBackgroundFallback()
+        loadedConfig = null // unknown until the reload succeeds
+        try {
+            current.reinitialize(config)
+            loadedConfig = config
+        } finally {
+            updateBackgroundFallback()
+        }
+    }
+
+    /**
+     * Installs the background fallback of the loaded model unless the stress test is on. One already installed stays:
+     * it holds the configuration to restore when the app returns to the foreground.
+     */
     private fun updateBackgroundFallback() {
+        if (mutableState.value.backgroundStress) {
+            closeBackgroundFallback()
+        } else if (backgroundFallback == null) {
+            backgroundFallback = transcriber?.installBackgroundFallback(scope) { failure ->
+                mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+            }
+        }
+    }
+
+    private fun closeBackgroundFallback() {
         backgroundFallback?.close()
         backgroundFallback = null
-        val loaded = transcriber ?: return
-        if (mutableState.value.backgroundStress) return
-        backgroundFallback = loaded.installBackgroundFallback(scope) { failure ->
-            mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
-        }
     }
 
     /**
@@ -633,8 +660,7 @@ class WhisperStudioController(
     }
 
     private fun releaseTranscriber() {
-        backgroundFallback?.close()
-        backgroundFallback = null
+        closeBackgroundFallback()
         transcriber?.close()
         transcriber = null
         loadedConfig = null

@@ -101,7 +101,8 @@ interface Transcriber : ReleasableEngine {
 
     /**
      * Installs the platform's background-safety fallback (iOS: switch to `CPU_ONLY` while the app is in the
-     * background), or returns `null` when the platform needs none.
+     * background), or returns `null` when the platform needs none. Call it on the main thread before transcribing: when
+     * the app is already in the background, the switch is then queued ahead of the transcription (#551).
      */
     fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable?
 }

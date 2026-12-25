@@ -73,6 +73,12 @@ internal interface NativeLlamaBridge {
     /** `kggml_llama_decode()` on `tokens[offset, offset + count)`, read in place. */
     fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int
 
+    /** `kggml_llama_decode_batch()` of [batch] on [context] (#421); its outputs are numbered in token order from 0. */
+    fun decodeBatch(context: Long, batch: RawSequenceBatch): Int
+
+    /** Makes sequence [to] hold what [from] holds, sharing its KV-cache cells (`kggml_llama_memory_seq_cp`, #421). */
+    fun memorySeqCopy(context: Long, from: Int, to: Int): Int
+
     /** `kggml_llama_score()` of [request] on [context]. */
     fun score(context: Long, request: RawScoreRequest): RawScoreResult
 
@@ -138,7 +144,8 @@ internal interface NativeLlamaBridge {
 
     fun samplerFree(sampler: Long)
 
-    fun samplerSample(sampler: Long, context: Long): RawIntResult
+    /** Samples from output [output] of the last decode ([LAST_OUTPUT]: its last one). */
+    fun samplerSample(sampler: Long, context: Long, output: Int = LAST_OUTPUT): RawIntResult
 
     fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int
 
@@ -305,6 +312,19 @@ internal data class RawModelParams(
     val useMmap: Boolean,
     val useMlock: Boolean,
 )
+
+/** [NativeLlamaBridge.samplerSample]: the last output of the last decode. */
+internal const val LAST_OUTPUT: Int = -1
+
+/**
+ * One `kggml_llama_decode_batch()` call: token `i` continues sequence `sequences[i]`, and its logits are an output when
+ * `outputs[i]` is `1` (else `0`). All arrays have the same size.
+ */
+internal class RawSequenceBatch(val tokens: IntArray, val sequences: IntArray, val outputs: IntArray) {
+    init {
+        require(sequences.size == tokens.size && outputs.size == tokens.size) { "a batch needs a sequence and an output flag per token" }
+    }
+}
 
 /**
  * `kggml_llama_context_params`; [keyCacheType] / [valueCacheType] are `type_k` / `type_v` (ggml type ids), [maxOutputs]

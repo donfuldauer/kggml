@@ -9,7 +9,7 @@ import kotlinx.coroutines.ensureActive
 
 // Native helpers of LlamaEngine that need none of its private state.
 
-/** Session entry of a KV-cache position that holds a media (image or audio) embedding (never a valid token id). */
+/** Session entry of a KV-cache position that holds a media (image, audio, video) embedding (never a valid token id). */
 internal const val MEDIA_POSITION: Int = -1
 
 /** The KV-cache sequence of a [LlamaEngine]'s session. */
