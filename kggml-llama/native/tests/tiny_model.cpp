@@ -304,6 +304,62 @@ std::string write_tiny_mamba_model() {
     return path;
 }
 
+/// The tiny GPT-2 (see tiny_gpt2_model_path()); ported tensor for tensor by TinyGpt2Model.bytes().
+std::string write_tiny_gpt2_model() {
+    const std::string path = temp_path("kggml-llama-tiny-gpt2-", ".gguf");
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "gpt2");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-gpt2");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, "gpt2.context_length", kTinyGpt2CtxTrain);
+    gguf_set_val_u32(gguf, "gpt2.embedding_length", kTinyEmbd);
+    gguf_set_val_u32(gguf, "gpt2.block_count", 1);
+    gguf_set_val_u32(gguf, "gpt2.feed_forward_length", kFf);
+    gguf_set_val_u32(gguf, "gpt2.attention.head_count", kHeads);
+    gguf_set_val_f32(gguf, "gpt2.attention.layer_norm_epsilon", 1e-5f);
+    set_spm_vocab(gguf);
+
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0xA54FF53Au};
+    // offset + uniform [-scale, scale]; scale 0 with offset 1 is a norm weight.
+    auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, float scale, float offset) {
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_set_name(t, name);
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = offset + (scale != 0.0f ? rng.next(scale) : 0.0f);
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    tensor("position_embd.weight", kTinyEmbd, kTinyGpt2CtxTrain, 0.25f, 0.0f);
+    tensor("output_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+    tensor("output_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("output.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    tensor("blk.0.attn_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+    tensor("blk.0.attn_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("blk.0.attn_qkv.weight", kTinyEmbd, 3 * kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_qkv.bias", 3 * kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("blk.0.attn_output.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_output.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("blk.0.ffn_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+    tensor("blk.0.ffn_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("blk.0.ffn_down.weight", kFf, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.ffn_down.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    tensor("blk.0.ffn_up.weight", kTinyEmbd, kFf, 0.5f, 0.0f);
+    tensor("blk.0.ffn_up.bias", kFf, 0, 0.1f, 0.0f);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
 /// The tiny rerankers (see tiny_bert_reranker_path() and tiny_qwen3_reranker_path()); ported KV for KV and tensor for
 /// tensor by TinyRerankerModel.bytes().
 std::string write_tiny_reranker_model(bool qwen3) {
@@ -818,6 +874,11 @@ const std::string & tiny_qwen2_model_path() {
 
 const std::string & tiny_mamba_model_path() {
     static const std::string path = write_tiny_mamba_model();
+    return path;
+}
+
+const std::string & tiny_gpt2_model_path() {
+    static const std::string path = write_tiny_gpt2_model();
     return path;
 }
 

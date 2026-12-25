@@ -187,6 +187,13 @@ const std::string & tiny_qwen3_reranker_path();
 const std::string & tiny_jina_reranker_path();
 const std::string & tiny_jina_embedder_path();
 
+// Tiny GPT-2 (tiny_gpt2_model_path(), #559): one block, 32-wide state, the tiny vocabulary, F32 pseudo-random weights and
+// learned embeddings for 64 absolute positions, the limit of what it can evaluate.
+constexpr int32_t kTinyGpt2CtxTrain = 64;
+
+/// Path of the tiny GPT-2 GGUF, generated once per test process (TinyGpt2Model.bytes() is its Kotlin port).
+const std::string & tiny_gpt2_model_path();
+
 /// Path of a tiny T5 (encoder-decoder) GGUF: one encoder and one decoder block over the tiny model's 32-wide state and
 /// vocabulary, F32 weights. Generated once per test process.
 const std::string & tiny_t5_model_path();

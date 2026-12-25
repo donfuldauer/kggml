@@ -363,6 +363,7 @@ public class LlamaEngine internal constructor(
         override val model: Long get() = this@LlamaEngine.model
         override val context: Long get() = this@LlamaEngine.context
         override val contextLength: Int get() = this@LlamaEngine.contextLength
+        override val contextCells: Int get() = loadedState().window.cells
         override val session: SessionTokens get() = this@LlamaEngine.session
         override val shifting: EngineContextShift get() = this@LlamaEngine.shifting
         override val draft: LlamaDraft get() = this@LlamaEngine.draft
@@ -398,7 +399,10 @@ public class LlamaEngine internal constructor(
     public val modelInfo: LlamaModelInfo
         get() = loadedState().info
 
-    /** Effective context window in tokens (llama.cpp may round [LlamaContextConfig.contextLength] up). */
+    /**
+     * Effective context window in tokens: [LlamaContextConfig.contextLength], which llama.cpp may round up, but no more
+     * than the positions the model has embeddings for (models with absolute positions, e.g. 1024 for GPT-2).
+     */
     public val contextLength: Int
         get() = loadedState().contextLength
 
@@ -805,9 +809,10 @@ public class LlamaEngine internal constructor(
      *   [GenerationOptions.MAX_SEED]), or with a random seed of its own.
      * - Greedy output equals that of [generate] with the same prompt, up to floating-point differences of batched
      *   decoding, which can turn a near-tie between two tokens.
-     * - The sequences share [contextLength]: the prompts plus everything generated. A prefix of 16 tokens or more that all
-     *   prompts have in common is evaluated and stored once. When the context is full, the sequences with the highest index
-     *   stop with [StopReason.CONTEXT_FULL], and their space goes to the others.
+     * - The sequences share [LlamaContextConfig.contextLength]: the prompts plus everything generated. A prefix of 16
+     *   tokens or more that all prompts have in common is evaluated and stored once. When the context is full, the
+     *   sequences with the highest index stop with [StopReason.CONTEXT_FULL], and their space goes to the others. So does
+     *   a sequence of [contextLength] tokens, which a model with absolute position embeddings can reach earlier.
      * - The engine's session is not used ([GenerationOptions.reusePromptCache] has no effect) and is empty afterwards, so
      *   save it first ([saveSession]) to continue it later. Only an empty list, or a batch rejected before anything is
      *   evaluated (e.g. prompts that do not fit), leaves it as it was. Batches never shift the context.
@@ -951,11 +956,12 @@ public class LlamaEngine internal constructor(
      *
      * @param normalize L2-normalize the vector (unit length), e.g. for cosine similarity.
      * @throws InvalidInputException if [text] produces no tokens (e.g. an empty text with a vocabulary that adds no
-     *   BOS) or more than [LlamaContextConfig.embeddingContextLength].
+     *   BOS) or more than [LlamaContextConfig.embeddingContextLength], or more than a model with absolute position
+     *   embeddings (BERT) has positions: its [LlamaModelInfo.trainContextLength].
      */
     public suspend fun embed(text: String, normalize: Boolean = true): FloatArray = serial {
         val bridge = bridges.get()
-        val tokens = bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength)
+        val tokens = bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, loadedState().window.maxPositions)
         val ctx = ensureContext(bridge, embeddingContext, sequences = 1)
         bridge.check(bridge.memoryClear(ctx), "kggml_llama_memory_clear")
         val status = abortable(bridge, ctx) { bridge.decode(ctx, tokens, 0, tokens.size, 0, 0, true) }
@@ -981,13 +987,14 @@ public class LlamaEngine internal constructor(
      *
      * @param normalize L2-normalize the vectors (unit length), e.g. for cosine similarity.
      * @return one vector per text; empty for an empty list.
-     * @throws InvalidInputException if a text produces no tokens (as in [embed] of one text) or more than
-     *   [LlamaContextConfig.embeddingContextLength]; the message names its index.
+     * @throws InvalidInputException if a text produces no tokens or too many (as in [embed] of one text); the message
+     *   names its index.
      */
     @ExperimentalKggmlApi
     public suspend fun embed(texts: List<String>, normalize: Boolean = true): List<FloatArray> = serial {
+        val maxPositions = loadedState().window.maxPositions
         evaluate(embeddingContext, texts, normalize, "embedding") { bridge, index, text ->
-            bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, "texts[$index]")
+            bridge.embeddingTokens(model, text, contextConfig.embeddingContextLength, maxPositions, "texts[$index]")
         }
     }
 
@@ -1332,7 +1339,7 @@ public class LlamaEngine internal constructor(
                         outcome = fallback.outcome(backend, options.gpuDevice),
                         usesGpu = raw.usesGpu,
                         info = info,
-                        window = ContextWindow(nCtx.value, bridge.contextCanShift(context, requested)),
+                        window = ContextWindow(nCtx.value, bridge.contextCanShift(context, requested), raw.maxPositions),
                         caps = caps,
                         chatTemplate = template,
                     ),
@@ -1473,7 +1480,7 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         val work = WorkClock(timeSource)
         val sequences = prompts.indices.map { BatchSequence(it, out, work) }
-        val loop = BatchLoop(loopHost, bridge, sequences, minOf(contextConfig.batchSize, contextLength))
+        val loop = BatchLoop(loopHost, bridge, sequences, minOf(contextConfig.batchSize, loopHost.contextCells))
         var started = false // a batch rejected before its first decode leaves the session alone
         try {
             loras.reconcile(bridges)

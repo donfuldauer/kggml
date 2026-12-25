@@ -16,8 +16,8 @@ internal object KggmlLlamaJni {
     /** backend, gpu_layers, gpu_device, use_mmap, use_mlock. */
     const val MODEL_PARAM_COUNT: Int = 5
 
-    /** n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend, uses_gpu, bos, eos. */
-    const val MODEL_INFO_INT_COUNT: Int = 10
+    /** n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend, uses_gpu, bos, eos, n_pos_max. */
+    const val MODEL_INFO_INT_COUNT: Int = 11
 
     /** size_bytes, n_params. */
     const val MODEL_INFO_LONG_COUNT: Int = 2

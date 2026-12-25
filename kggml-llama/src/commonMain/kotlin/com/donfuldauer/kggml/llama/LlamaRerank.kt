@@ -53,7 +53,7 @@ internal class LlamaPooledContext(val pooling: Int) {
 
 /**
  * The most tokens a (query, document) pair of [LlamaEngine.rerank] may have. Beyond its training context a BERT-style
- * model has no position embeddings, and ggml aborts the process.
+ * model has no position embeddings.
  *
  * @throws InvalidInputException if the model is not a reranker or [topN] is less than 1.
  */

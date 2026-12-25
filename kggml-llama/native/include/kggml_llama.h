@@ -135,6 +135,9 @@ typedef struct kggml_llama_model_info {
     uint64_t n_params;     /* total parameter count                               */
     kggml_llama_token bos; /* -1 if the vocabulary has none                       */
     kggml_llama_token eos; /* -1 if the vocabulary has none                       */
+    int32_t n_pos_max;     /* positions the model has embeddings for (absolute    */
+                           /* positions: BERT, GPT-2), 0 = no limit: evaluating   */
+                           /* a sequence beyond them is INVALID_ARGUMENT (#559)   */
 } kggml_llama_model_info;
 
 KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model * model,
@@ -280,7 +283,8 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
  * (or embeddings) are computed for the final token and readable with kggml_llama_get_logits() /
  * kggml_llama_get_embeddings(). Returns KGGML_STATUS_CANCELLED if an abort was requested before or during the
  * call (the KV cache then holds a partial batch: remove it with kggml_llama_memory_seq_rm()),
- * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids (and, in a
+ * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids, for positions from
+ * kggml_llama_model_info.n_pos_max on when the model has that limit (and, in a
  * pooled embeddings context, for more than n_batch tokens, or more than n_ubatch unless the pooling is LAST: the
  * pooled embedding covers one micro-batch), and
  * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full). On any other
@@ -298,10 +302,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
  * kggml_llama_sampler_sample() addresses with `idx`. The sequences share the context's n_ctx cells
  * (kggml_llama_context_params.n_seq_max).
  * Returns KGGML_STATUS_INVALID_ARGUMENT for more than n_batch tokens, more than n_outputs_max outputs, a sequence id
- * outside [0, n_seq_max), out-of-vocabulary tokens or an embeddings = 1 context, KGGML_STATUS_BUFFER_TOO_SMALL when
- * the KV cache has no room for the batch, and KGGML_STATUS_CANCELLED if an abort was requested before or during the
- * call. After any failure the sequences hold what they held before the call (in memories without partial removal, such
- * as recurrent models, they may keep part of the batch: remove the sequences there).
+ * outside [0, n_seq_max), out-of-vocabulary tokens, a sequence that would grow beyond the model's n_pos_max positions
+ * or an embeddings = 1 context, KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room for the batch, and
+ * KGGML_STATUS_CANCELLED if an abort was requested before or during the call. After any failure the sequences hold what
+ * they held before the call (in memories without partial removal, such as recurrent models, they may keep part of the
+ * batch: remove the sequences there).
  */
 KGGML_LLAMA_API kggml_status kggml_llama_decode_batch(kggml_llama_context * context, const kggml_llama_token * tokens,
                                                       const int32_t * seq_ids, const int32_t * outputs,
@@ -333,7 +338,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * contex
  * out_query_logprobs when n_queries > 0). Afterwards the KV cache of `seq_id` holds `tokens` and the logits of the
  * last token are readable with kggml_llama_get_logits(). Returns KGGML_STATUS_CANCELLED on an abort (as
  * kggml_llama_decode(); `seq_id` then holds a partial batch), KGGML_STATUS_BUFFER_TOO_SMALL when the tokens do not
- * fit in the KV cache, and KGGML_STATUS_INVALID_ARGUMENT for invalid arguments or an embeddings = 1 context.
+ * fit in the KV cache, and KGGML_STATUS_INVALID_ARGUMENT for invalid arguments, more tokens than the model's n_pos_max
+ * positions or an embeddings = 1 context.
  * Each llama_decode() call holds at most n_batch tokens and at most the context's n_outputs_max scored rows: a small
  * n_outputs_max costs more calls over the scored span, with the rows a context of that n_batch would give.
  */
@@ -393,8 +399,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
  * next seq_lengths[s] >= 1 tokens; `n_tokens` is their total. The context's memory is cleared first and every sequence
  * starts at position 0. Read each vector with kggml_llama_get_embeddings(seq_id).
  * Returns KGGML_STATUS_INVALID_ARGUMENT for more than n_seq_max sequences, more than n_batch tokens in all (or more
- * than n_ubatch, unless the pooling is NONE or LAST), an empty sequence, out-of-vocabulary tokens or a context without
- * embeddings = 1, and KGGML_STATUS_CANCELLED if an abort was requested before the call or interrupted it. An abort
+ * than n_ubatch, unless the pooling is NONE or LAST), an empty sequence, one of more than the model's n_pos_max
+ * positions, out-of-vocabulary tokens or a context without embeddings = 1, and KGGML_STATUS_CANCELLED if an abort was
+ * requested before the call or interrupted it. An abort
  * requested after llama.cpp's last poll does not undo the finished batch: the call returns KGGML_STATUS_OK and
  * kggml_llama_abort_requested() reports the request. After a failure the memory may hold part of the batch: the next
  * kggml_llama_embed_batch() clears it, before a kggml_llama_decode() call kggml_llama_memory_clear().

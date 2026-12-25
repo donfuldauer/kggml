@@ -413,7 +413,7 @@ internal class RawLogprobsResult(
 /** `kggml_llama_lora_info`: the path-independent [identity] of the adapter file, its tensor bytes and `adapter.lora.alpha`. */
 internal data class RawLoraInfo(val status: Int, val identity: Long = 0L, val sizeBytes: Long = 0L, val alpha: Float = 0f)
 
-/** `kggml_llama_model_info`. */
+/** `kggml_llama_model_info`; [maxPositions] is `n_pos_max`, `0` for a model without a limit of its own. */
 internal data class RawModelInfo(
     val status: Int,
     val vocabularySize: Int = 0,
@@ -426,6 +426,7 @@ internal data class RawModelInfo(
     val usesGpu: Boolean = false,
     val bos: Int = -1,
     val eos: Int = -1,
+    val maxPositions: Int = 0,
     val sizeBytes: Long = 0,
     val parameterCount: Long = 0,
 )

@@ -346,6 +346,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun reranking() = nativeTest { NativeRerankChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
 
+    /** #559: BERT and GPT-2 have embeddings for a fixed number of positions (bodies in NativePositionChecks.kt). */
+    @Test
+    fun absolutePositions() = nativeTest { NativePositionChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
+
     /** #421: several sequences in one context (bodies in NativeBatchChecks.kt). */
     @Test
     fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)

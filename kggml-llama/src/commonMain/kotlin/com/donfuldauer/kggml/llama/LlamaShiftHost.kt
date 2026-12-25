@@ -128,8 +128,14 @@ internal interface LoadedModelView {
     val supportsAudio: Boolean
 }
 
-/** A context's effective length and whether it can shift (#290). */
-internal class ContextWindow(val length: Int, val canShift: Boolean)
+/**
+ * What the generation context holds: [cells] tokens in all, and [canShift] (#290). A model with embeddings for a fixed
+ * number of positions ([maxPositions], `0` = no limit; BERT, GPT-2) cannot use more of them for one sequence (#559).
+ */
+internal class ContextWindow(val cells: Int, val canShift: Boolean, val maxPositions: Int) {
+    /** The most tokens one sequence can have. */
+    val length: Int get() = if (maxPositions > 0) minOf(cells, maxPositions) else cells
+}
 
 /** The [ShiftHost] of a [LlamaEngine]: its templates, session and native handles ([handles]). */
 internal class LlamaShiftHost(
@@ -227,11 +233,23 @@ internal fun NativeLlamaBridge.loadSessionState(context: Long, session: SessionC
  * The tokens [LlamaEngine.embed] evaluates for [text] (BOS / EOS as the vocabulary asks, no special-token parsing);
  * [name] stands for the text in errors.
  *
- * @throws InvalidInputException if [text] has no tokens or more than [limit] (`embeddingContextLength`).
+ * @throws InvalidInputException if [text] has no tokens, more than [limit] (`embeddingContextLength`) or more than the
+ *   [maxPositions] the model has embeddings for (`0` = no limit).
  */
-internal fun NativeLlamaBridge.embeddingTokens(model: Long, text: String, limit: Int, name: String = "text"): IntArray {
+internal fun NativeLlamaBridge.embeddingTokens(
+    model: Long,
+    text: String,
+    limit: Int,
+    maxPositions: Int,
+    name: String = "text",
+): IntArray {
     val tokens = tokenizeText(model, text, addSpecial = true, parseSpecial = false)
     if (tokens.isEmpty()) throw InvalidInputException("$name produced no tokens")
+    if (maxPositions in 1..<minOf(limit, tokens.size)) {
+        throw InvalidInputException(
+            "$name is ${tokens.size} tokens, more than the $maxPositions positions the model has embeddings for (its training context)",
+        )
+    }
     if (tokens.size > limit) throw InvalidInputException("$name is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
     return tokens
 }

@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace kggml::llama {
@@ -152,6 +153,17 @@ kggml_status check_model(const kggml_llama_model * model) noexcept;
 
 /// True if the model has a classification head that RANK pooling can score with (#416). Defined in rerank.cpp.
 bool is_reranker(const kggml_llama_model * model) noexcept;
+
+/// Positions `model` has embeddings for, 0 when it has no such limit (#559). Models with learned absolute positions
+/// (BERT, GPT-2, StarCoder, some MPT) read one row of a table per position, and ggml aborts the process past its end.
+int32_t position_limit(const kggml_llama_model * model) noexcept;
+
+/// Positions one sequence of `context` can use: n_ctx, or less with a position_limit().
+int32_t usable_positions(const kggml_llama_context * context);
+
+/// INVALID_ARGUMENT unless `model` has embeddings for the `count` positions from `first`; `what` names the tokens.
+kggml_status check_positions(const kggml_llama_model * model, int64_t first, int64_t count,
+                             const std::string & what = "the tokens");
 
 /// INVALID_ARGUMENT unless `context` is a live context.
 kggml_status check_context(const kggml_llama_context * context) noexcept;
