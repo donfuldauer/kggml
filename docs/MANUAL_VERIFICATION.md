@@ -449,6 +449,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#419] ControlNet with a real model (SD 1.5 and `control_v11p_sd15_canny`) on desktop, Android and iPhone: the
   picture follows the edges of a photo, `keepControlNetOnCpu` on a GPU, and the showcase's sketch pad and edges —
   [`kggml-diffusion/README.md` ("Manual check: ControlNet")](../kggml-diffusion/README.md#manual-check-controlnet-419)
+- [ ] [#549] GPU memory and speed of a diffusion model with and without `keepTextEncoderOnCpu` / `keepVaeOnCpu` on a real
+  GPU (Metal, Vulkan): less GPU memory, a similar picture, denoising as fast —
+  [`kggml-diffusion/README.md` ("Manual check: text encoder and VAE on the CPU")](../kggml-diffusion/README.md#manual-check-text-encoder-and-vae-on-the-cpu-549)
 - [ ] [#409] Showcase file transcription of a 5 to 10 minute recording on Android and iPhone: progress advances per
   30 s window, segments appear live, Cancel stops promptly and keeps them —
   [`samples/kggml-showcase/README.md` ("File transcription progress on a long recording")](../samples/kggml-showcase/README.md#file-transcription-progress-on-a-long-recording)

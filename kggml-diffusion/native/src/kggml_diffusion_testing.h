@@ -182,6 +182,25 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggm
                                                                       char * buffer, size_t capacity,
                                                                       int32_t * out_uses_gpu);
 
+/** The backend spec of a GPU context for `params` on the device `device_name`, which need not exist (#549). */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_gpu_backend_spec(const kggml_diffusion_context_params * params,
+                                                                       const char * device_name, char * buffer,
+                                                                       size_t capacity);
+
+/* Modules of kggml_diffusion_test_module_device(). */
+#define KGGML_DIFFUSION_TEST_MODULE_DIFFUSION    0
+#define KGGML_DIFFUSION_TEST_MODULE_TEXT_ENCODER 1
+#define KGGML_DIFFUSION_TEST_MODULE_VAE          2
+#define KGGML_DIFFUSION_TEST_MODULE_CONTROL_NET  3
+
+/**
+ * Creates the backends of `spec` with stable-diffusion.cpp's own SDBackendManager and copies the name of the ggml device
+ * `module` runs on to `buffer` (#549). A spec stable-diffusion.cpp rejects, or a backend it cannot create, is
+ * KGGML_STATUS_NATIVE_FAILURE. The caller holds a runtime reference.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_module_device(const char * spec, int32_t module, char * buffer,
+                                                                    size_t capacity);
+
 /** Forgets every registered tokenizer vocabulary (#450), so a test can start without them. */
 KGGML_DIFFUSION_API void kggml_diffusion_test_unregister_vocabs(void);
 

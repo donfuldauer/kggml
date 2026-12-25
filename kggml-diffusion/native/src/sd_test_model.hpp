@@ -7,6 +7,7 @@
 #include "stable-diffusion.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 /// A CPU context in MERGE mode (LORA_APPLY_IMMEDIATELY) with one weight of ggml type `weight_type`,
@@ -39,6 +40,9 @@ void kggml_sd_test_model_apply_loras(sd_ctx_t * sd_ctx, const sd_lora_t * loras,
 /// Runs StableDiffusionGGML::sample() for 3 steps (KGGML_DIFFUSION_PHASE_DENOISING) or a tiled decode_first_stage()
 /// (KGGML_DIFFUSION_PHASE_VAE_DECODE).
 void kggml_sd_test_model_run(sd_ctx_t * sd_ctx, int32_t phase);
+
+/// kggml_diffusion_test_module_device() (#549); throws std::runtime_error when stable-diffusion.cpp rejects `spec`.
+std::string kggml_sd_test_module_device(const char * spec, int32_t module);
 
 /// How many of the fake diffusion model and the VAE hold a compute buffer.
 int32_t kggml_sd_test_model_held_compute_buffers(const sd_ctx_t * sd_ctx);
