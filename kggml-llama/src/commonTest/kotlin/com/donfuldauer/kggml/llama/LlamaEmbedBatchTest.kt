@@ -11,6 +11,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -128,6 +129,23 @@ class LlamaEmbedBatchTest {
         openTestEngine(bridge, contextConfig = config).use { engine ->
             bridge.onEmbeddings = { assertTrue(engine.abortActiveGeneration()) }
             assertFailsWith<InferenceCancelledException> { engine.embed(List(3) { "a" }) }
+            assertEquals(1, bridge.embedBatches.items.size, "the only batch was evaluated")
+            bridge.onEmbeddings = {}
+            assertEquals(3, engine.embed(List(3) { "a" }).size)
+        }
+    }
+
+    @Test
+    fun cancellationWhileTheLastVectorsAreReadKeepsTheCallersException() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            var failure: Throwable? = null
+            val caller = launch(start = CoroutineStart.LAZY) {
+                failure = runCatching { engine.embed(List(3) { "a" }) }.exceptionOrNull()
+            }
+            bridge.onEmbeddings = { caller.cancel() }
+            caller.join()
+            assertIs<CancellationException>(failure)
             assertEquals(1, bridge.embedBatches.items.size, "the only batch was evaluated")
             bridge.onEmbeddings = {}
             assertEquals(3, engine.embed(List(3) { "a" }).size)

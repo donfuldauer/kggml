@@ -893,7 +893,10 @@ public class LlamaEngine internal constructor(
                 }
             }.also {
                 // No decode follows the last batch: an abort signalled while its vectors were read is seen here.
-                if (bridge.abortRequested(ctx)) throw InferenceCancelledException("embedding aborted")
+                if (bridge.abortRequested(ctx)) {
+                    currentCoroutineContext().ensureActive() // a cancelled caller gets its own CancellationException
+                    throw InferenceCancelledException("embedding aborted")
+                }
             }
         }
     }
