@@ -60,6 +60,19 @@ internal suspend fun llamaGenerate(modelPath: String) {
     println("$json ${vector.size}")
 }
 
+internal suspend fun llamaEmbedBatch(modelPath: String, documents: List<String>) {
+    // snippet:start llama-embed-batch
+    // Batched embeddings are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun index(passages: List<String>): List<FloatArray> = LlamaEngine(
+        modelPath = modelPath, // an embedding GGUF; its own pooling is used unless embeddingPooling says otherwise
+        // One batch holds up to 2048 tokens and 64 passages; a single passage may use all 2048.
+        contextConfig = LlamaContextConfig(embeddingContextLength = 2048, embeddingMaxSequences = 64),
+    ).use { engine -> engine.embed(passages) } // one L2-normalized vector per passage, in order
+    // snippet:end llama-embed-batch
+    println(index(documents).size)
+}
+
 internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg: ByteArray) {
     // snippet:start llama-vision
     // Vision input is experimental API (README, "Versioning and API stability").

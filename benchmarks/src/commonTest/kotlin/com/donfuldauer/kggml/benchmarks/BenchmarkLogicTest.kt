@@ -321,6 +321,7 @@ class BenchmarkOptionsTest {
         )
         assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options(null, null)))
         assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options("generate", null)))
+        assertEquals(BenchmarkScenario.LlamaEmbeddings("s", "target.gguf"), BenchmarkScenario.from(options("embeddings", null)))
         val speculative = options("speculative", "draft.gguf")
         assertEquals(LlamaWorkload.SPECULATIVE, speculative.llamaWorkload)
         assertEquals(WhisperWorkload.TRANSCRIBE, speculative.workload, "the whisper workload keeps its default")
@@ -457,6 +458,24 @@ class BenchmarkRunnerFailureTest {
         assertFailsWith<CancellationException> {
             BenchmarkRunner(options, readFile = { throw CancellationException("stop") }).run(scenario)
         }
+    }
+}
+
+class EmbeddingsWorkloadTest {
+    @Test
+    fun theTextsAreFixedPassagesOfTheParagraph() {
+        val texts = BenchmarkScenario.LlamaEmbeddings.texts()
+        assertEquals(BenchmarkScenario.LlamaEmbeddings.TEXTS, texts.size)
+        assertTrue(texts.all { it.split(' ').size == BenchmarkScenario.LlamaEmbeddings.WORDS_PER_TEXT })
+        assertTrue(PromptBuilder.PARAGRAPH.startsWith(texts[0] + " " + texts[1]))
+        assertEquals(texts, BenchmarkScenario.LlamaEmbeddings.texts())
+    }
+
+    @Test
+    fun cosineSimilarity() {
+        assertEquals(1.0, BenchmarkRunner.cosine(floatArrayOf(1f, 2f), floatArrayOf(2f, 4f)), 1e-9)
+        assertEquals(0.0, BenchmarkRunner.cosine(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f)), 1e-9)
+        assertEquals(0.0, BenchmarkRunner.cosine(floatArrayOf(0f), floatArrayOf(1f)), "undefined, and not a NaN in the report")
     }
 }
 

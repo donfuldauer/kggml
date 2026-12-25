@@ -20,7 +20,8 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *   [com.donfuldauer.kggml.core.InvalidInputException]. Leave it at `0` for them.
  * @property embeddingPooling how [LlamaEngine.embed] pools token embeddings into one vector.
  * @property embeddingContextLength context window of the embedding context created lazily by
- *   [LlamaEngine.embed]. Inputs must fit in one batch of this size.
+ *   [LlamaEngine.embed]. Inputs must fit in one batch of this size, which the texts of one batch of
+ *   `embed(texts)` share: a larger value batches more of them, for more memory.
  * @property maxOutputs most output rows (logits) one `llama_decode()` call of the generation context may compute
  *   (llama.cpp's `n_outputs_max`), or `null` (default) for [batchSize]. llama.cpp reserves `n_vocab x maxOutputs x 4`
  *   bytes of logits in the compute buffer, which for a large-vocabulary model at the default [batchSize] can be
@@ -35,6 +36,10 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  *   (`LlmRamEstimateOptions.maxOutputs` in `kggml-model-manager`). Must be >= 1. Experimental: the knob may be
  *   replaced by automatic sizing (#395). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to
  *   the constructor or to `copy` uses experimental API too.
+ * @property embeddingMaxSequences most texts `LlamaEngine.embed(texts)` evaluates in one batch
+ *   (`1..`[MAX_EMBEDDING_SEQUENCES]); together they also hold at most [embeddingContextLength] tokens. `1` evaluates
+ *   them one by one. A recurrent or hybrid model (Mamba, RWKV, LFM2) allocates its state once per sequence, so lower it
+ *   there. `embed(text)` alone never allocates more than one sequence. Experimental (#417), like [maxOutputs].
  */
 public data class LlamaContextConfig(
     val contextLength: Int = DEFAULT_CONTEXT_LENGTH,
@@ -43,6 +48,7 @@ public data class LlamaContextConfig(
     val embeddingPooling: LlamaPooling = LlamaPooling.MODEL_DEFAULT,
     val embeddingContextLength: Int = DEFAULT_EMBEDDING_CONTEXT_LENGTH,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val maxOutputs: Int? = null,
+    @IntroducedAt("0.7.0") @property:ExperimentalKggmlApi val embeddingMaxSequences: Int = DEFAULT_EMBEDDING_MAX_SEQUENCES,
 ) {
     init {
         require(contextLength >= 0) { "contextLength must be >= 0 (0 = model training length), was $contextLength" }
@@ -50,6 +56,9 @@ public data class LlamaContextConfig(
         require(microBatchSize >= 0) { "microBatchSize must be >= 0 (0 = batchSize), was $microBatchSize" }
         require(embeddingContextLength >= 1) { "embeddingContextLength must be >= 1, was $embeddingContextLength" }
         require(maxOutputs == null || maxOutputs >= 1) { "maxOutputs must be >= 1 (null = batchSize), was $maxOutputs" }
+        require(embeddingMaxSequences in 1..MAX_EMBEDDING_SEQUENCES) {
+            "embeddingMaxSequences must be in 1..$MAX_EMBEDDING_SEQUENCES, was $embeddingMaxSequences"
+        }
     }
 
     /** Constants and factory functions of [LlamaContextConfig]. */
@@ -65,6 +74,14 @@ public data class LlamaContextConfig(
 
         /** Default [embeddingContextLength] in tokens. */
         public const val DEFAULT_EMBEDDING_CONTEXT_LENGTH: Int = 512
+
+        /** Default [embeddingMaxSequences]. */
+        @ExperimentalKggmlApi
+        public const val DEFAULT_EMBEDDING_MAX_SEQUENCES: Int = 64
+
+        /** Largest [embeddingMaxSequences]: llama.cpp's limit of sequences per context (`LLAMA_MAX_SEQ`). */
+        @ExperimentalKggmlApi
+        public const val MAX_EMBEDDING_SEQUENCES: Int = 256
 
         /** All defaults: 4096-token context, 512-token batches, the model's own embedding pooling. */
         public val DEFAULT: LlamaContextConfig = LlamaContextConfig()

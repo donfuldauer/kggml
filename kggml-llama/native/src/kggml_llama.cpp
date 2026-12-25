@@ -468,6 +468,21 @@ bool any_admissible(const llama_token_data_array & arr) {
     return false;
 }
 
+/// llama.cpp pools each micro-batch on its own, so a pooled vector would cover the last one only: the `n_tokens` of a
+/// pooled embedding must fit one. LAST reads just the final token, whichever micro-batch holds it.
+kggml_status check_pooled_micro_batch(const kggml_llama_context * context, int32_t n_tokens) {
+    const auto n_ubatch = static_cast<int32_t>(llama_n_ubatch(context->ctx));
+    const enum llama_pooling_type pooling = llama_pooling_type(context->ctx);
+    if (!context->embeddings || pooling == LLAMA_POOLING_TYPE_NONE || pooling == LLAMA_POOLING_TYPE_LAST ||
+        n_tokens <= n_ubatch) {
+        return KGGML_STATUS_OK;
+    }
+    return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                ("a pooled embedding needs all " + std::to_string(n_tokens) + " tokens in one micro-batch (n_ubatch " +
+                 std::to_string(n_ubatch) + ")")
+                    .c_str());
+}
+
 /// Runs llama_process() (decode) on `batch` and maps its result to a status (#cancel / context full / invalid).
 kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batch) {
     const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
@@ -494,6 +509,7 @@ kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batc
 kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_token * tokens, int32_t n_tokens,
                            int32_t pos0, int32_t seq_id, DecodeOutputs outputs) {
     context->logits_valid = false;
+    context->seq_outputs.clear();
     context->outputs_first = 0;
     context->outputs_count = 0;
     const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
@@ -998,6 +1014,87 @@ kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const S
     return KGGML_STATUS_OK;
 }
 
+/// Rounds the batch sizes of an embeddings context up to a multiple of its sequence count, and n_ctx to at least one
+/// batch. llama.cpp reserves its worst-case graph with min(n_ctx, n_ubatch) tokens rounded up to such a multiple but
+/// with the output count not rounded, and aborts the process on the mismatch with mean pooling (graph_reserve()).
+void align_batch_to_sequences(llama_context_params & params) {
+    const uint32_t n_seqs = params.n_seq_max;
+    const auto align = [n_seqs](uint32_t n) { return (n + n_seqs - 1) / n_seqs * n_seqs; };
+    params.n_ubatch = align(params.n_ubatch);
+    params.n_batch = std::max(align(params.n_batch), params.n_ubatch);
+    params.n_ctx = std::max(params.n_ctx, params.n_batch);
+    if (params.n_outputs_max != 0) params.n_outputs_max = std::max(params.n_outputs_max, params.n_batch);
+}
+
+/// The arguments of kggml_llama_embed_batch() after its NULL checks: sequence lengths that add up to `n_tokens`, one
+/// batch (and, pooled, one micro-batch) of known tokens.
+kggml_status check_embed_batch(const kggml_llama_context * context, const kggml_llama_token * tokens, int32_t n_tokens,
+                               const int32_t * seq_lengths, int32_t n_seqs) {
+    if (static_cast<uint32_t>(n_seqs) > context->n_seq_max) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, (std::to_string(n_seqs) + " sequences exceed n_seq_max (" +
+                                                    std::to_string(context->n_seq_max) + ")")
+                                                       .c_str());
+    }
+    int64_t total = 0;
+    for (int32_t s = 0; s < n_seqs; ++s) {
+        if (seq_lengths[s] <= 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("sequence " + std::to_string(s) + " has no tokens").c_str());
+        }
+        total += seq_lengths[s];
+    }
+    if (total != n_tokens) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("seq_lengths add up to " + std::to_string(total) +
+                                                    ", not n_tokens (" + std::to_string(n_tokens) + ")")
+                                                       .c_str());
+    }
+    const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+    if (n_tokens > n_batch) {
+        return fail(
+            KGGML_STATUS_INVALID_ARGUMENT,
+            (std::to_string(n_tokens) + " tokens do not fit one batch (n_batch " + std::to_string(n_batch) + ")")
+                .c_str());
+    }
+    if (const auto s = check_pooled_micro_batch(context, n_tokens); s != KGGML_STATUS_OK) return s;
+    for (int32_t i = 0; i < n_tokens; ++i) {
+        if (const auto s = check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// The decode of kggml_llama_embed_batch() (arguments validated there): one batch, sequence s at positions 0 .. of its
+/// own sequence id, in a memory cleared first.
+kggml_status embed_sequences(kggml_llama_context * context, const kggml_llama_token * tokens,
+                             const int32_t * seq_lengths, int32_t n_seqs) {
+    context->logits_valid = false;
+    context->outputs_first = 0;
+    context->outputs_count = 0;
+    context->seq_outputs.clear();
+    if (abort_requested(context)) return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
+    llama_memory_clear(llama_get_memory(context->ctx), /*data=*/false);
+    context->shift_pending = false;
+    llama_batch_ext * batch = context->batch;
+    llama_batch_ext_clear(batch);
+    std::vector<int32_t> last(static_cast<size_t>(n_seqs));
+    int32_t next = 0;
+    for (int32_t s = 0; s < n_seqs; ++s) {
+        for (llama_pos pos = 0; pos < seq_lengths[s]; ++pos, ++next) {
+            const int32_t idx = llama_batch_ext_add_token(batch, s, tokens[next]);
+            // Every token is an output: llama.cpp overrides a partial selection in an embeddings context (and warns).
+            if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos) ||
+                !llama_batch_ext_set_output_embd(batch, idx, true)) {
+                return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_batch_ext rejected token " + std::to_string(next) +
+                                                          " (" + std::to_string(idx) + ")")
+                                                             .c_str());
+            }
+            last[static_cast<size_t>(s)] = idx;
+        }
+    }
+    if (const auto s = process_batch(context, batch); s != KGGML_STATUS_OK) return s;
+    context->seq_outputs = std::move(last);
+    context->logits_valid = true;
+    return KGGML_STATUS_OK;
+}
+
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 /// kggml_llama_test_warmup_mode(): 0 = warm up GPU contexts only, 1 = every context, 2 = every context and fail.
 std::atomic<int32_t> g_warmup_mode{0};
@@ -1363,14 +1460,21 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         cparams.n_batch = p.n_batch;
         cparams.n_ubatch = p.n_ubatch == 0 ? p.n_batch : p.n_ubatch;
         cparams.n_seq_max = p.n_seq_max;
+        cparams.n_outputs_max = p.n_outputs_max;
         cparams.n_threads = kggml::llama::resolve_threads(p.n_threads);
         cparams.n_threads_batch = p.n_threads_batch > 0 ? p.n_threads_batch : cparams.n_threads;
         cparams.flash_attn_type = static_cast<llama_flash_attn_type>(p.flash_attn);
         cparams.embeddings = p.embeddings != 0;
+        // The sequences of an embeddings context share its n_ctx (#417): kggml_llama_embed_batch() packs sequences of any
+        // length into one batch. Split caches would cap each at n_ctx / n_seq_max.
+        cparams.kv_unified = p.embeddings != 0 && p.n_seq_max > 1;
+        if (cparams.kv_unified) {
+            if (cparams.n_ctx == 0) cparams.n_ctx = static_cast<uint32_t>(llama_model_n_ctx_train(model->model));
+            kggml::llama::align_batch_to_sequences(cparams);
+        }
         cparams.pooling_type = static_cast<enum llama_pooling_type>(p.pooling);
         cparams.type_k = static_cast<ggml_type>(p.type_k);
         cparams.type_v = static_cast<ggml_type>(p.type_v);
-        cparams.n_outputs_max = p.n_outputs_max;
         cparams.no_perf = true;
         cparams.abort_callback = kggml::llama::abort_callback;
         cparams.abort_callback_data = context.get();
@@ -1490,17 +1594,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                          std::to_string(n_batch) + ")")
                             .c_str());
         }
-        // llama.cpp pools each micro-batch on its own, so the vector would cover the last one only. LAST reads just the
-        // final token, whichever micro-batch holds it.
-        const auto n_ubatch = static_cast<int32_t>(llama_n_ubatch(context->ctx));
-        const enum llama_pooling_type pooling = llama_pooling_type(context->ctx);
-        if (context->embeddings && pooling != LLAMA_POOLING_TYPE_NONE && pooling != LLAMA_POOLING_TYPE_LAST &&
-            n_tokens > n_ubatch) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        ("a pooled embedding needs all " + std::to_string(n_tokens) +
-                         " tokens in one micro-batch (n_ubatch " + std::to_string(n_ubatch) + ")")
-                            .c_str());
-        }
+        if (const auto s = kggml::llama::check_pooled_micro_batch(context, n_tokens); s != KGGML_STATUS_OK) return s;
 
         llama_memory_t memory = llama_get_memory(context->ctx);
         const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);
@@ -1680,6 +1774,24 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
 // Embeddings
 // ---------------------------------------------------------------------------------------------------------
 
+KGGML_LLAMA_API kggml_status kggml_llama_embed_batch(kggml_llama_context * context, const kggml_llama_token * tokens,
+                                                     int32_t n_tokens, const int32_t * seq_lengths, int32_t n_seqs) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (!context->embeddings) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "the context was not created with embeddings = 1");
+        }
+        if (tokens == nullptr || n_tokens <= 0 || seq_lengths == nullptr || n_seqs <= 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "tokens or seq_lengths is NULL or empty");
+        }
+        if (const auto s = kggml::llama::check_embed_batch(context, tokens, n_tokens, seq_lengths, n_seqs);
+            s != KGGML_STATUS_OK) {
+            return s;
+        }
+        return kggml::llama::embed_sequences(context, tokens, seq_lengths, n_seqs);
+    });
+}
+
 KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * context, int32_t seq_id,
                                                         int32_t normalize, float * out, int32_t capacity,
                                                         int32_t * out_count) {
@@ -1691,7 +1803,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * co
         }
         const float * emb = nullptr;
         if (llama_pooling_type(context->ctx) == LLAMA_POOLING_TYPE_NONE) {
-            emb = llama_get_embeddings_ith(context->ctx, -1);
+            const std::vector<int32_t> & outputs = context->seq_outputs;
+            if (outputs.empty()) {
+                emb = llama_get_embeddings_ith(context->ctx, -1);
+            } else if (static_cast<size_t>(seq_id) < outputs.size()) {
+                emb = llama_get_embeddings_ith(context->ctx, outputs[static_cast<size_t>(seq_id)]);
+            }
         } else {
             emb = llama_get_embeddings_seq(context->ctx, seq_id);
         }
