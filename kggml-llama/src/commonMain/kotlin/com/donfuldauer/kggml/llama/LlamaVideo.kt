@@ -33,6 +33,7 @@ public sealed class LlamaVideo : LlamaMedia {
      * @property fps frames per second of [frames] (not of the file they were taken from), in `0.001..1000`.
      * @throws IllegalArgumentException if [frames] is empty or of mixed sizes, or [fps] is out of range.
      */
+    @Suppress("MemberNameEqualsClassName") // The property is the constructor argument callers name: Frames(frames, fps).
     public class Frames(frames: List<LlamaImage.Rgb>, public val fps: Float) : LlamaVideo() {
         /** The frames in presentation order. */
         public val frames: List<LlamaImage.Rgb> = frames.toList()
