@@ -106,6 +106,17 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * `SpeechSynthesizer.speak` of [TEXT] with the model's default voice (text-to-speech, #414): two sentences, so the
+     * first audio arrives before the speech is complete.
+     */
+    data class SpeechSynthesize(override val id: String, val modelPath: String, val projectorPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val TEXT: String = "The quick brown fox jumps over the lazy dog near the river. It is a bright, cold day in April."
+            const val SEED: Int = 42
+        }
+    }
+
     companion object {
         /** The scenario [options] describe; file options are resolved to paths with [resolve]. */
         fun from(options: BenchmarkOptions, resolve: (String) -> String = { it }): BenchmarkScenario {
@@ -136,6 +147,11 @@ internal sealed interface BenchmarkScenario {
                     model(),
                     resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" }),
                     stream = options.workload == WhisperWorkload.STREAM,
+                )
+                BenchmarkEngine.SPEECH -> SpeechSynthesize(
+                    id,
+                    model(),
+                    resolve(requireNotNull(options.projector) { "--${BenchmarkOptions.PROJECTOR} is required" }),
                 )
             }
         }

@@ -112,6 +112,27 @@
       "license": "OpenRAIL++-M",
       "licenseUrl": "https://huggingface.co/akleine/sdxs-512/blob/17ef024d73ebee1db9b0643f9c90454dae6c5772/README.md",
       "set": "ci"
+    },
+    {
+      "id": "speech-kokoro-82m-f32",
+      "engine": "speech",
+      "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/Kokoro-82M-F32.gguf",
+      "sha256": "be19298184f1a2577eb20e4689f1e2b315cbf474c39e113f192991fef3c85c6e",
+      "sizeBytes": 61774240,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/blob/ed4a98eab16351c7d803ff011e88267a5b036666/README.md",
+      "set": "ci",
+      "projector": "speech-kokoro-82m-mmproj-f16"
+    },
+    {
+      "id": "speech-kokoro-82m-mmproj-f16",
+      "engine": "speech-projector",
+      "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/mmproj-Kokoro-82M-F16.gguf",
+      "sha256": "071d20f53b7c5d64b08a24bff5dfb77c2ea0df843a7c6c2356998a735ec6929d",
+      "sizeBytes": 208456512,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/blob/ed4a98eab16351c7d803ff011e88267a5b036666/README.md",
+      "set": "ci"
     }
   ],
   "audio": {

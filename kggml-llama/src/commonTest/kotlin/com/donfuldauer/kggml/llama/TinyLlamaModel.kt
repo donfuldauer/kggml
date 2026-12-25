@@ -159,7 +159,7 @@ internal object TinyLlamaModel {
         kv.bool("tokenizer.ggml.add_eos_token", false)
     }
 
-    /** A GGUF v3 file of [kv] and the F32 [tensors], each tensor's data padded to the 32-byte alignment. */
+    /** A GGUF v3 file of [kv] and the [tensors], each tensor's data padded to the 32-byte alignment. */
     fun assembleGguf(kv: GgufKv, tensors: List<GgufTensor>): ByteArray {
         val out = GgufWriter()
         out.raw(byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte()))
@@ -172,13 +172,13 @@ internal object TinyLlamaModel {
             out.str(t.name)
             out.u32(t.ne.size)
             t.ne.forEach(out::u64)
-            out.u32(0) // GGML_TYPE_F32
+            out.u32(if (t.half == null) 0 else 1) // GGML_TYPE_F32, GGML_TYPE_F16
             out.u64(offset)
-            offset += pad(t.data.size * 4L)
+            offset += pad(t.half?.size?.toLong() ?: (t.data.size * 4L))
         }
         out.padTo(ALIGNMENT)
         for (t in tensors) {
-            t.data.forEach(out::f32)
+            t.half?.let(out::raw) ?: t.data.forEach(out::f32)
             out.padTo(ALIGNMENT)
         }
         return out.toByteArray()
@@ -187,8 +187,8 @@ internal object TinyLlamaModel {
     private fun pad(n: Long): Long = (n + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT
 }
 
-/** One F32 tensor of a synthetic GGUF: [ne] in ggml order (`ne0` is the input dimension). */
-internal class GgufTensor(val name: String, val ne: LongArray, val data: FloatArray) {
+/** One tensor of a synthetic GGUF: [ne] in ggml order (`ne0` is the input dimension), F32 [data] or the F16 bytes [half]. */
+internal class GgufTensor(val name: String, val ne: LongArray, val data: FloatArray, val half: ByteArray? = null) {
     companion object {
         /** A 1-D tensor of [ne0] values if [ne1] is `0`, else `ne0 x ne1`, filled by [value] in order. */
         fun of(name: String, ne0: Int, ne1: Int, value: () -> Float): GgufTensor {

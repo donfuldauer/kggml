@@ -255,4 +255,24 @@ class ModelChoicesTest {
         )
         assertEquals(listOf("llm"), s.choicesFor(ModelSlot.LLM).ids())
     }
+
+    @Test
+    fun textToSpeechFilesAreOfferedOnlyAsVoices() {
+        val voice = model("voice", ModelKind.TEXT_TO_SPEECH, "Kokoro-82M-F32.gguf", projectorId = "voice-proj")
+        val voiceProjector = model("voice-proj", ModelKind.TEXT_TO_SPEECH_PROJECTOR, "mmproj-Kokoro-82M-F16.gguf")
+        val others = listOf("pocket-tts-en.gguf", "mmproj-pocket-tts-en.gguf", "qwen.gguf")
+        val s = state(listOf(installed(voice), installed(voiceProjector)), others)
+        val choices = s.choicesFor(ModelSlot.TEXT_TO_SPEECH)
+        assertEquals(listOf("voice", "pocket-tts-en.gguf"), choices.ids())
+        assertEquals("/m/mmproj-Kokoro-82M-F16.gguf", choices.first().projectorPath)
+        assertEquals("Kokoro-82M-F32.gguf · with its projector", choices.first().detail)
+        assertEquals(listOf("qwen.gguf"), s.choicesFor(ModelSlot.LLM).ids())
+        assertEquals(emptyList(), s.choicesFor(ModelSlot.VISION_PROJECTOR))
+
+        // The catalog's own pair: the projector is in the catalog, and both files are recognised by name too.
+        val catalogVoice = DEFAULT_MODEL_CATALOG.single { it.kind == ModelKind.TEXT_TO_SPEECH }
+        val catalogProjector = DEFAULT_MODEL_CATALOG.single { it.id == catalogVoice.projectorId }
+        assertEquals(ModelKind.TEXT_TO_SPEECH_PROJECTOR, catalogProjector.kind)
+        assertTrue(isTextToSpeechFile(catalogVoice.fileName) && isTextToSpeechFile(catalogProjector.fileName))
+    }
 }

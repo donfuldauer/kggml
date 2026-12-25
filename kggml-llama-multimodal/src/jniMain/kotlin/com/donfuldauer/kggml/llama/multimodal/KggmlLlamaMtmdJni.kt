@@ -18,6 +18,15 @@ internal object KggmlLlamaMtmdJni {
     /** n_tokens, n_pos, n_media. */
     const val CHUNKS_INFO_COUNT: Int = 3
 
+    /** backend, gpu_layers, n_threads, flash_attn, use_mmap. */
+    const val TTS_PARAM_COUNT: Int = 5
+
+    /** sample_rate, n_voices, speaker_reference. */
+    const val TTS_INFO_COUNT: Int = 3
+
+    /** status, done. */
+    const val TTS_NEXT_COUNT: Int = 2
+
     @JvmStatic external fun nativeVersion(): String?
 
     @JvmStatic external fun nativeCheckEngine(): Int
@@ -59,6 +68,32 @@ internal object KggmlLlamaMtmdJni {
         logitsLast: Int,
         out: IntArray,
     ): Int
+
+    @JvmStatic external fun nativeTtsLoad(modelUtf8: ByteArray, projectorUtf8: ByteArray, ints: IntArray, outHandle: LongArray): Int
+
+    @JvmStatic external fun nativeTtsFree(handle: Long)
+
+    @JvmStatic external fun nativeTtsInfo(handle: Long, out: IntArray): Int
+
+    @JvmStatic external fun nativeTtsVoiceName(handle: Long, index: Int): ByteArray?
+
+    /** `kggml_llama_mtmd_tts_begin`. [speaker] (mono, `null` = none) is copied natively, never pinned. */
+    @JvmStatic external fun nativeTtsBegin(
+        handle: Long,
+        textUtf8: ByteArray,
+        voiceUtf8: ByteArray?,
+        speaker: FloatArray?,
+        speakerRate: Int,
+        languageUtf8: ByteArray?,
+        seed: Int,
+    ): Int
+
+    /** `kggml_llama_mtmd_tts_next`: the new samples (`null` = none), with [TTS_NEXT_COUNT] values in [out]. */
+    @JvmStatic external fun nativeTtsNext(handle: Long, out: IntArray): FloatArray?
+
+    @JvmStatic external fun nativeTtsRequestAbort(handle: Long)
+
+    @JvmStatic external fun nativeTtsClearAbort(handle: Long)
 
     /** Test hook: live projectors / chunks of the add-on, or -1 for a library built without test hooks. */
     @JvmStatic external fun nativeTestLiveObjects(): Long

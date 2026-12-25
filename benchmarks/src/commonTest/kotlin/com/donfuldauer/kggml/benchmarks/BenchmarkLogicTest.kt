@@ -309,6 +309,17 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    fun speechTakesAModelAndItsProjector() {
+        val options = BenchmarkOptions.from(
+            mapOf("scenario" to "s", "engine" to "speech", "model" to "tts.gguf", "projector" to "mmproj.gguf"),
+        )
+        val scenario = BenchmarkScenario.SpeechSynthesize("s", "/d/tts.gguf", "/d/mmproj.gguf")
+        assertEquals(scenario, BenchmarkScenario.from(options) { "/d/$it" })
+        assertTrue(BenchmarkOptions.PROJECTOR in BenchmarkOptions.NAMES, "the Android test forwards kggml.bench.projector")
+        assertEquals("tts.gguf and mmproj.gguf", BenchmarkRunner.sanitize("/d/tts.gguf and /d/mmproj.gguf", scenario))
+    }
+
+    @Test
     fun llamaWorkloads() {
         fun options(workload: String?, draft: String?) = BenchmarkOptions.from(
             buildMap {
@@ -369,6 +380,10 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "generate", "draft" to "d"),
             mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "draft" to "d"),
             mapOf("scenario" to "x", "engine" to "transcribe", "model" to "m"),
+            mapOf("scenario" to "x", "engine" to "speech", "model" to "m"),
+            mapOf("scenario" to "x", "engine" to "speech", "model" to "m", "projector" to " "),
+            mapOf("scenario" to "x", "engine" to "speech", "model" to "m", "projector" to "p", "workload" to "stream"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "projector" to "p"),
             mapOf("scenario" to "x", "engine" to "transcribe", "model" to "m", "audio" to "a", "workload" to "speculative"),
         )
         invalid.forEach { values -> assertFailsWith<IllegalArgumentException>(values.toString()) { BenchmarkOptions.from(values) } }

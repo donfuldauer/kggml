@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
+import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
@@ -16,6 +17,8 @@ import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
 import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
+import com.donfuldauer.kggml.samples.showcase.speech.FakeAudioPlayback
+import com.donfuldauer.kggml.samples.showcase.speech.FakeSpeechVoiceFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
@@ -36,7 +39,12 @@ class FakeShowcase(
     catalog: List<CatalogModel> = TEST_CATALOG,
 ) {
     val written = LinkedHashMap<String, ByteArray>()
-    val transcriberFactory = FakeTranscriberFactory()
+
+    /** What a file transcription hears (the question of a voice conversation). */
+    var heard: List<TranscriptionEvent.CommittedSegment> = emptyList()
+    val transcriberFactory = FakeTranscriberFactory { it.fileSegments = heard }
+    val voiceFactory = FakeSpeechVoiceFactory()
+    val playback = FakeAudioPlayback()
 
     /** The LLM chat's microphone ("Attach audio"): 16 kHz mono chunks the test sends. */
     val llmMicrophone = FakeAudioCapture(CaptureFormat(16_000, 1))
@@ -55,6 +63,8 @@ class FakeShowcase(
         audioCapture = llmMicrophone,
         readFile = { files[it] ?: throw IllegalArgumentException("No such file: $it") },
         initialModelPath = llmModelPath,
+        voiceFactory = voiceFactory,
+        playback = playback,
     )
     val diffusion = DiffusionStudioEnvironment(
         generatorFactory = generatorFactory,

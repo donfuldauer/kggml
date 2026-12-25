@@ -158,6 +158,10 @@ fun LlmChatScreen(
     resident: ResidentState,
     modelChoices: List<ModelChoice> = emptyList(),
     projectorChoices: List<ModelChoice> = emptyList(),
+    /** Extra actions under the assistant message with this number and text, e.g. "Speak". */
+    messageActions: @Composable (Int, String) -> Unit = { _, _ -> },
+    /** Shown below the conversation, e.g. the voice conversation. */
+    chatFooter: @Composable () -> Unit = {},
 ) {
     val state by controller.state.collectAsState()
     LlmChatContent(
@@ -168,6 +172,8 @@ fun LlmChatScreen(
         canPickFromGallery = controller.canPickFromGallery,
         canCapture = controller.canCapture,
         actions = controller,
+        messageActions = messageActions,
+        chatFooter = chatFooter,
     )
 }
 
@@ -182,6 +188,8 @@ fun LlmChatContent(
     canPickFromGallery: Boolean,
     canCapture: Boolean,
     actions: LlmChatController,
+    messageActions: @Composable (Int, String) -> Unit = { _, _ -> },
+    chatFooter: @Composable () -> Unit = {},
 ) {
     val destination = ShowcaseDestination.LLM_CHAT
     var panelName by rememberSaveable { mutableStateOf(LlmPanel.CHAT.name) }
@@ -213,7 +221,10 @@ fun LlmChatContent(
             }
         }
         when (panel) {
-            LlmPanel.CHAT -> ChatPanel(state, actions)
+            LlmPanel.CHAT -> {
+                ChatPanel(state, actions, messageActions)
+                chatFooter()
+            }
             LlmPanel.STRUCTURED -> StructuredPanel(state, actions)
             LlmPanel.EMBEDDINGS -> EmbeddingsPanel(state, actions)
             LlmPanel.VISION -> VisionPanel(state, canPickFromGallery, canCapture, actions)
@@ -393,12 +404,12 @@ private fun KvCacheChips(state: LlmChatState, editable: Boolean, actions: LlmCha
 
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
-private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
+private fun ChatPanel(state: LlmChatState, actions: LlmChatController, messageActions: @Composable (Int, String) -> Unit) {
     SectionTitle("Conversation")
     if (state.messages.isEmpty() && state.streaming == null) {
         Text("Say hello to start a multi-turn conversation.", style = MaterialTheme.typography.bodySmall)
     }
-    state.messages.forEachIndexed { index, message -> MessageBubble(message, LlmChatTags.message(index)) }
+    state.messages.forEachIndexed { index, message -> MessageBubble(index, message, messageActions) }
     state.streaming?.let { text ->
         Card(
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(LlmChatTags.STREAMING),
@@ -457,7 +468,8 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
 
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
-private fun MessageBubble(message: ChatMessage, tag: String) {
+private fun MessageBubble(index: Int, message: ChatMessage, actions: @Composable (Int, String) -> Unit) {
+    val tag = LlmChatTags.message(index)
     val user = message.role == ChatRole.USER
     Card(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag),
@@ -484,6 +496,7 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
             }
+            if (message.role == ChatRole.ASSISTANT && message.content.isNotBlank()) actions(index, message.content)
         }
     }
 }

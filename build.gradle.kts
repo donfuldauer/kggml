@@ -361,6 +361,11 @@ dependencyAnalysis {
         project(":kggml-audio") {
             onIncorrectConfiguration { exclude(":kggml-core-api") }
         }
+        // :kggml-llama-multimodal declares :kggml-core-api as `api` (SpeechSynthesizer is an InferenceEngine, #414); the
+        // plugin still reports the `implementation` that kggml.kmp.engine-addon declares for every add-on.
+        project(":kggml-llama-multimodal") {
+            onIncorrectConfiguration { exclude(":kggml-core-api") }
+        }
     }
 }
 
