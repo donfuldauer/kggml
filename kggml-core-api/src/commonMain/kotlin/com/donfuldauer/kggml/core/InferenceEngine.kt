@@ -55,7 +55,8 @@ public interface InferenceEngine : AutoCloseable {
 
     /**
      * Closes the engine and schedules the release of its native resources on the engine thread, without waiting for
-     * it (see [closeAndAwait]). Idempotent and safe from any thread.
+     * it or for a running call (see [closeAndAwait]). Idempotent and safe from any thread, including the engine's own
+     * (where `Dispatchers.Unconfined` resumes a coroutine after an engine call).
      */
     override fun close()
 

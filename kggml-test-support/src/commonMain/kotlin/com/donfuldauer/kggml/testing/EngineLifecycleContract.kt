@@ -10,12 +10,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -235,6 +239,53 @@ public abstract class EngineLifecycleContract<E : InferenceEngine, B : Any> {
         awaitCondition { liveHandles(bridge) == 0 }
     }
 
+    /** #534: `close()` never waits for the engine thread, however long the native call there takes to notice the abort. */
+    @Test
+    public fun closeReturnsWhileANativeCallIsStillRunning(): Unit = runTest(timeout = CLOSE_TEST_TIMEOUT) {
+        val bridge = newBridge()
+        val gate = gate(bridge)
+        val hold = NativeHold()
+        val engine = open(bridge)
+        gate.blocking = true
+        gate.hold = hold
+        val run = async(Dispatchers.Default) { inferFailure(engine) }
+        awaitCondition { hold.isHeld }
+        val closer = async(Dispatchers.Default) { engine.close() }
+        try {
+            awaitCondition(CLOSE_DEADLINE) { closer.isCompleted }
+            assertEquals(1, gate.running, "close() returned only after the native call")
+            assertTrue(liveHandles(bridge) > 0, "native memory freed under a running native call")
+        } finally {
+            hold.release()
+        }
+        assertIs<InferenceCancelledException>(run.await())
+        engine.closeAndAwait()
+        assertEquals(0, liveHandles(bridge))
+    }
+
+    /**
+     * #534: an unconfined coroutine goes on in the engine thread after an engine call, so `close()` there must not
+     * wait for that thread. Launched outside the test's scope: a deadlock fails the wait instead of hanging the test.
+     */
+    @Test
+    public fun closeOnTheEngineThreadReturnsAndFreesEveryNativeHandle(): Unit = runTest(timeout = CLOSE_TEST_TIMEOUT) {
+        val bridge = newBridge()
+        val engine = open(bridge)
+        val closed = CompletableDeferred<Unit>()
+        val _ = CoroutineScope(Dispatchers.Unconfined).launch {
+            val _ = closed.completeWith(
+                runCatching {
+                    infer(engine)
+                    engine.close()
+                },
+            )
+        }
+        awaitCondition(CLOSE_DEADLINE) { closed.isCompleted }
+        closed.await()
+        awaitCondition(CLOSE_DEADLINE) { liveHandles(bridge) == 0 }
+        engine.closeAndAwait()
+    }
+
     @Test
     public fun callsQueuedBehindARunningInferenceFailOnceTheEngineCloses(): Unit = runTest {
         val bridge = newBridge()
@@ -285,5 +336,9 @@ public abstract class EngineLifecycleContract<E : InferenceEngine, B : Any> {
         const val CONCURRENT_CALLS = 8
         const val INSTANCES = 3
         const val QUEUE_SETTLE_MS = 50L
+
+        /** Shorter than [NativeHold]'s own deadline, so a `close()` that waits for the held call is caught. */
+        val CLOSE_DEADLINE = 5.seconds
+        val CLOSE_TEST_TIMEOUT = 30.seconds
     }
 }
