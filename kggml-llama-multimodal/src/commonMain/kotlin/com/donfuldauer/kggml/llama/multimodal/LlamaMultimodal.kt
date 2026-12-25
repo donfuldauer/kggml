@@ -14,7 +14,8 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalBridge
  * Call [install] once, before creating a [com.donfuldauer.kggml.llama.LlamaEngine] with a projector
  * ([com.donfuldauer.kggml.llama.LlamaEngineOptions.projectorPath]); image prompts then work as documented on
  * `LlamaEngine.generate`. Without it, an engine with a projector fails with [InvalidInputException] that names this
- * module. Installing is explicit (no reflection or service loading) and the same on every platform.
+ * module. Installing is explicit (no reflection or service loading) and the same on every platform. Text-to-speech
+ * ([SpeechSynthesizer]) installs the add-on itself.
  *
  * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
  */

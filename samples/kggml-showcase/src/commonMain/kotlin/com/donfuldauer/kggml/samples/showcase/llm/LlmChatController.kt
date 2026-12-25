@@ -24,7 +24,9 @@ import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioGate
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
+import com.donfuldauer.kggml.samples.showcase.whisper.recordClip
 import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,7 +37,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,6 +140,8 @@ data class LlmChatState(
     val loaded: LoadedChatModel? = null,
     /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
+    /** Changes whenever [messages] are replaced (cleared or restored): the same index is another message then. */
+    val conversation: Int = 0,
     /** Assistant text streaming in, `null` when no reply is being generated. */
     val streaming: String? = null,
     /** A reasoning model's thinking streaming in before its answer (#407), `null` when there is none. */
@@ -157,6 +160,8 @@ data class LlmChatState(
     val image: AttachedImage? = null,
     /** A microphone is available to record audio clips for the chat. */
     val micAvailable: Boolean = false,
+    /** The speech feature uses the microphone or the speaker ([LlmChatController.setVoiceActive]). */
+    val voiceActive: Boolean = false,
     /** Length of the clip being recorded in milliseconds, `null` when not recording. */
     val recordingMs: Long? = null,
     /** The recorded clip the next chat message carries, `null` without one. */
@@ -176,12 +181,19 @@ data class LlmChatState(
     val hasModel: Boolean get() = modelPath.isNotBlank()
     val isRecordingAudio: Boolean get() = recordingMs != null
 
+    /** Neither at work nor recording. */
+    val isIdle: Boolean get() = !isBusy && !isRecordingAudio
+
     /** A clip or a text can be sent, once a running recording has stopped. */
     val canSend: Boolean
-        get() = !isBusy && !isRecordingAudio && hasModel && (draft.isNotBlank() || audio != null) && templates.problem == null
+        get() = canAsk && (draft.isNotBlank() || audio != null)
 
-    /** "Attach audio" starts a recording: a microphone and a loaded model whose projector takes audio. */
-    val canRecordAudio: Boolean get() = !isBusy && !isRecordingAudio && micAvailable && loaded?.supportsAudio == true
+    /** A question from elsewhere than the message field can be asked ([LlmChatController.ask]). */
+    val canAsk: Boolean get() = isIdle && hasModel && templates.problem == null
+
+    /** "Attach audio" starts a recording: a free microphone and a loaded model whose projector takes audio. */
+    val canRecordAudio: Boolean
+        get() = isIdle && !voiceActive && micAvailable && loaded?.supportsAudio == true
     val canExtract: Boolean
         get() = !isBusy && hasModel && schema.isNotBlank() && extractionInput.isNotBlank() && templates.problem == null
     val canEmbed: Boolean get() = !isBusy && hasModel && embedTextA.isNotBlank() && embedTextB.isNotBlank()
@@ -281,6 +293,7 @@ class LlmChatController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** The current date and time the clock tool of the tools demo (#408) reports. */
     now: () -> String = { kotlin.time.Clock.System.now().toString() },
+    private val audioGate: AudioGate = AudioGate(),
 ) : AutoCloseable {
     private val showcaseTools = ShowcaseTools(now)
 
@@ -400,9 +413,25 @@ class LlmChatController(
         val text = current.draft.trim()
         // The clip rides on the user message; libmtmd converts it in memory (no file is written).
         val media = listOfNotNull(current.audio?.clip)
-        mutableState.update {
-            it.copy(draft = "", audio = null, messages = it.messages + ChatMessage.user(text, media), status = null)
-        }
+        mutableState.update { it.copy(draft = "", audio = null) }
+        submit(ChatMessage.user(text, media))
+    }
+
+    /**
+     * Asks [question] as a user turn; the message being written and its attached clip stay for the next [send]. Returns
+     * `false`, and changes nothing, when the chat cannot answer now ([LlmChatState.canAsk]).
+     */
+    fun ask(question: String): Boolean {
+        if (closed || !mutableState.value.canAsk || question.isBlank()) return false
+        submit(ChatMessage.user(question.trim()))
+        return true
+    }
+
+    /** Tells the chat that speech uses the microphone or the speaker: no audio clip is recorded meanwhile. */
+    fun setVoiceActive(active: Boolean) = mutableState.update { it.copy(voiceActive = active) }
+
+    private fun submit(message: ChatMessage) {
+        mutableState.update { it.copy(messages = it.messages + message, status = null) }
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
                 // Each round streams one reply; a reply with tool calls is answered with the tools' results and the
@@ -477,8 +506,12 @@ class LlmChatController(
      * [MAX_AUDIO_CLIP_SECONDS] (it stops by itself there). The clip replaces an attached one.
      */
     fun startAudioRecording() {
-        val capture = audioCapture ?: return
-        if (closed || !mutableState.value.canRecordAudio) return
+        val capture = audioCapture
+        if (closed || !mutableState.value.canRecordAudio || capture == null) return
+        audioGate.acquire(AudioGate.CHAT_RECORDING)?.let { reason ->
+            mutableState.update { it.copy(error = reason) }
+            return
+        }
         val stop = CompletableDeferred<Unit>()
         recordingStop = stop
         mutableState.update { it.copy(recordingMs = 0, error = null) }
@@ -502,6 +535,7 @@ class LlmChatController(
                 mutableState.update { it.copy(recordingMs = null) }
             }
         }
+        val _ = recordingJob?.invokeOnCompletion { audioGate.release(AudioGate.CHAT_RECORDING) }
     }
 
     /** Stops the running recording; the clip recorded so far is attached. */
@@ -520,7 +554,15 @@ class LlmChatController(
     /** Clears the conversation and the engine's KV cache. */
     fun clearConversation() {
         if (mutableState.value.isBusy) return
-        mutableState.update { it.copy(messages = emptyList(), streaming = null, status = "Conversation cleared", error = null) }
+        mutableState.update {
+            it.copy(
+                messages = emptyList(),
+                conversation = it.conversation + 1,
+                streaming = null,
+                status = "Conversation cleared",
+                error = null,
+            )
+        }
         if (mutableState.value.loaded == null) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel {
@@ -551,7 +593,13 @@ class LlmChatController(
                 model.restoreSession(snapshot.bytes)
                 // Only once it succeeded: a rejected session (another model or KV cache type) leaves the cache as it was.
                 promptCacheEmpty = false
-                mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
+                mutableState.update {
+                    it.copy(
+                        messages = snapshot.messages,
+                        conversation = it.conversation + 1,
+                        status = "Restored snapshot ${snapshot.label}",
+                    )
+                }
             }
         }
     }
@@ -748,37 +796,9 @@ class LlmChatController(
      * metering the length on the way; `null` when not a single frame arrived.
      */
     private suspend fun record(capture: AudioCapture, format: CaptureFormat, stop: CompletableDeferred<Unit>): AttachedAudio? {
-        val limit = format.sampleRate * format.channels * MAX_AUDIO_CLIP_SECONDS
-        val chunks = ArrayList<FloatArray>()
-        var total = 0
-        coroutineScope {
-            val pump = launch {
-                capture.frames().collect { chunk ->
-                    val take = minOf(chunk.size, limit - total)
-                    if (take > 0) {
-                        chunks += if (take == chunk.size) chunk else chunk.copyOf(take)
-                        total += take
-                        mutableState.update { it.copy(recordingMs = format.durationMs(total)) }
-                    }
-                    if (total >= limit) stop.complete(Unit)
-                }
-            }
-            val stopper = launch {
-                stop.await()
-                pump.cancel()
-            }
-            pump.join()
-            stopper.cancel()
-        }
-        val size = total / format.channels * format.channels
-        if (size == 0) return null
-        val samples = FloatArray(size)
-        var offset = 0
-        for (chunk in chunks) {
-            val count = minOf(chunk.size, size - offset)
-            chunk.copyInto(samples, offset, 0, count)
-            offset += count
-        }
+        val samples = recordClip(capture, format, stop, MAX_AUDIO_CLIP_SECONDS) { ms ->
+            mutableState.update { it.copy(recordingMs = ms) }
+        } ?: return null
         return AttachedAudio(LlamaAudio.Pcm(samples, format.sampleRate, format.channels))
     }
 
@@ -906,7 +926,7 @@ class LlmChatController(
     private fun launchWork(initial: ChatActivity, block: suspend () -> Unit) {
         if (closed) return
         mutableState.update { it.copy(activity = initial, error = null) }
-        job = scope.launch {
+        val work = scope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -914,10 +934,11 @@ class LlmChatController(
                 throw e
             } catch (t: Throwable) {
                 mutableState.update { it.copy(error = t.describe() + projectorHint(t, it.projectorPath)) }
-            } finally {
-                mutableState.update { it.copy(activity = ChatActivity.IDLE) }
             }
         }
+        job = work
+        // Not a `finally`: a cancel() right after this call ends the job before its body has started.
+        val _ = work.invokeOnCompletion { mutableState.update { it.copy(activity = ChatActivity.IDLE) } }
     }
 
     /**

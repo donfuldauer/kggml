@@ -18,6 +18,9 @@ import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaPooling
+import com.donfuldauer.kggml.llama.multimodal.SpeechOptions as SynthesisOptions
+import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizer
+import com.donfuldauer.kggml.llama.multimodal.SpeechSynthesizerOptions
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
 import com.donfuldauer.kggml.transcribe.TranscribeEngine
@@ -111,6 +114,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.LlamaEmbeddings -> llamaEmbeddings(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
         is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
+        is BenchmarkScenario.SpeechSynthesize -> speech(scenario)
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -292,6 +296,65 @@ internal class BenchmarkRunner(
                     "transcriptChars" to JsonPrimitive(text.length),
                     "wordErrorRate" to JsonPrimitive(WordErrorRate.of(BenchmarkScenario.WhisperStream.REFERENCE, text)),
                 ),
+            )
+        }
+    }
+
+    /** `SpeechSynthesizer` (#414): one [BenchmarkScenario.SpeechSynthesize.TEXT] per repetition, the audio discarded. */
+    @OptIn(ExperimentalKggmlApi::class)
+    private suspend fun speech(scenario: BenchmarkScenario.SpeechSynthesize): Measurement {
+        val config = options.backendConfig
+        val (synthesizer, loads) = openMeasured {
+            SpeechSynthesizer(
+                scenario.modelPath,
+                scenario.projectorPath,
+                config,
+                SpeechSynthesizerOptions(allowBackendFallback = false),
+            )
+        }
+        return synthesizer.closing {
+            val speech = SynthesisOptions(seed = BenchmarkScenario.SpeechSynthesize.SEED)
+            val firstAudio = mutableListOf<Double>()
+            val times = mutableListOf<Double>()
+            var chunks = 0
+            var samples = 0
+            var peak = 0f
+            repeat(options.warmup + options.repetitions) { iteration ->
+                chunks = 0
+                samples = 0
+                var first = 0.0
+                val mark = timeSource.markNow()
+                synthesizer.speak(BenchmarkScenario.SpeechSynthesize.TEXT, speech).collect { chunk ->
+                    if (chunks++ == 0) first = mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+                    samples += chunk.size
+                    chunk.forEach { peak = maxOf(peak, it) }
+                }
+                if (iteration >= options.warmup) {
+                    times += mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+                    firstAudio += first
+                }
+            }
+            val audioMs = samples * MS_PER_S / synthesizer.sampleRate
+            Measurement(
+                backend = BackendSection(
+                    requested = options.backend.name,
+                    active = synthesizer.activeBackend.name,
+                    threads = resolvedThreads(synthesizer.backendConfig),
+                    flashAttention = synthesizer.backendConfig.useFlashAttention,
+                ),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    "firstAudioMs" to firstAudio,
+                    "synthesizeMs" to times,
+                    "realTimeFactor" to times.map { it / audioMs },
+                ),
+                details = mapOf(
+                    "audioMs" to JsonPrimitive(audioMs),
+                    "chunks" to JsonPrimitive(chunks),
+                    "textChars" to JsonPrimitive(BenchmarkScenario.SpeechSynthesize.TEXT.length),
+                    "voice" to JsonPrimitive(synthesizer.supportedVoices.firstOrNull()),
+                ),
+                valid = peak > SILENCE,
             )
         }
     }
@@ -596,6 +659,9 @@ internal class BenchmarkRunner(
 
         private const val MS_PER_S = 1000.0
 
+        /** A speech whose loudest sample stays below this is silence, not a measurement. */
+        private const val SILENCE = 0.05f
+
         /** `0` when the runtime cannot be loaded (the scenario then reports why); [log] says why. */
         fun recommendedThreadsOrZero(log: (String) -> Unit): Int = try {
             KggmlRuntime.recommendedThreadCount()
@@ -661,14 +727,14 @@ internal class BenchmarkRunner(
                 is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
                 is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
+                is BenchmarkScenario.SpeechSynthesize -> listOf(scenario.modelPath, scenario.projectorPath)
             }
+            fun name(path: String) = path.substringAfterLast('/').substringAfterLast('\\')
             var result = message
-            paths.sortedByDescending { it.length }.forEach { path ->
-                val name = path.substringAfterLast('/').substringAfterLast('\\')
-                result = result.replace(path, name)
-                val directory = path.removeSuffix(name).trimEnd('/', '\\')
-                if (directory.isNotEmpty()) result = result.replace(directory, "<dir>")
-            }
+            // Every file before any directory: files may share one.
+            paths.sortedByDescending { it.length }.forEach { result = result.replace(it, name(it)) }
+            paths.map { it.removeSuffix(name(it)).trimEnd('/', '\\') }.filter { it.isNotEmpty() }.sortedByDescending { it.length }
+                .forEach { result = result.replace(it, "<dir>") }
             return result
         }
     }

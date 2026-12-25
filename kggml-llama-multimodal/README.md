@@ -1,9 +1,10 @@
 # kggml-llama-multimodal
 
 Optional, experimental add-on of [`kggml-llama`](../kggml-llama/README.md) (#450): libmtmd, llama.cpp's projector
-runtime, which gives vision-language models their image input and audio-language models their audio input (#297).
-It lives in its own native library so that text-only apps do not ship it: per Android ABI it is 2.46 MB (`arm64-v8a`) / 2.75 MB (`x86_64`) stripped, and `kggml-llama`
-without it is 4.86 / 5.26 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
+runtime, which gives vision-language models their image input and audio-language models their audio input (#297), and
+text-to-speech with [`SpeechSynthesizer`](#text-to-speech) (#414, from 0.7.0 on).
+It lives in its own native library so that text-only apps do not ship it: per Android ABI it is 2.50 MB (`arm64-v8a`) / 2.79 MB (`x86_64`) stripped, and `kggml-llama`
+without it is 4.97 / 5.38 MB ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
 
 ## Usage
 
@@ -37,6 +38,57 @@ formats, conversion, the 30 s chunk cost) in [`kggml-llama/README.md`, "Audio"](
   (`InvalidInputException` otherwise); import both through `kggml-bom`.
 - **Registration is explicit** (no `ServiceLoader` or reflection), the same on Android, iOS, macOS and the JVM.
 
+## Text-to-speech
+
+`SpeechSynthesizer` (#414, from 0.7.0 on) speaks text with **Kokoro** or **Pocket TTS** and returns mono PCM. It is an
+engine of its own: it needs no `LlamaEngine`, and it registers the add-on itself (no `LlamaMultimodal.install()`). An
+app that only speaks depends on the same two modules, `kggml-llama` and `kggml-llama-multimodal`, since llama.cpp runs
+the models.
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun speak(text: String, play: suspend (FloatArray) -> Unit) {
+    SpeechSynthesizer("Kokoro-82M-F32.gguf", "mmproj-Kokoro-82M-F16.gguf").use { speech ->
+        // speech.sampleRate is 24_000 for both models; play the chunks back to back.
+        speech.speak(text, SpeechOptions(voice = "af_heart")).collect { chunk -> play(chunk) }
+    }
+}
+```
+
+- **Playback is the app's:** `AudioTrack` (`ENCODING_PCM_FLOAT`), `AVAudioEngine` or `javax.sound.sampled`; the showcase
+  has all three ([`Playback.*.kt`](../samples/kggml-showcase/README.md#speak-and-voice-conversation)).
+- **Text** is split into sentences and spoken one after another, so the first audio does not wait for the whole text.
+  Kokoro emits a sentence at a time, Pocket TTS 0.64 s at a time. Markup is not interpreted: remove Markdown first.
+- **Voices:** `supportedVoices`, the default voice first. Kokoro takes its language from the voice, or from
+  `SpeechOptions.language` (e.g. `"en-gb"`). It turns only **English** text into sounds: for a voice of another language
+  pass phonemes (e.g. from espeak-ng) as the text.
+- **Cancellation:** cancelling the collector, `abortActiveSpeech()` and `close()` stop the model inside its compute
+  graphs. The synthesizer stays usable after the first two.
+- **Backends:** `AUTO` is the CPU. An explicit GPU backend is used, with the usual fallback, but speech on GPUs has not
+  been measured.
+
+| Model | License | Files | Voices | Speed¹ | Peak memory¹ |
+| --- | --- | --- | --- | --- | --- |
+| Kokoro-82M | Apache-2.0 | [`ggml-org/Kokoro-82M-GGUF`](https://huggingface.co/ggml-org/Kokoro-82M-GGUF): `Kokoro-82M-F32.gguf` (62 MB) + `mmproj-Kokoro-82M-F16.gguf` (208 MB) | 54 built in | real-time factor 0.76–0.86, first audio after the first sentence (4.3–4.9 s for 5 s of audio) | 565 MB |
+| Pocket TTS (English) | CC-BY-4.0, attribution required | converted by you, below (159 MB + 43 MB) | built in | real-time factor 0.35–0.36, first audio after 0.6 s | 326 MB |
+
+¹ One sentence on a 4-vCPU Intel Xeon at 2.10 GHz, not a phone ([docs/spikes/TTS.md](../docs/spikes/TTS.md)). Below 1 is
+faster than real time.
+
+**Pocket TTS** has no GGUF files published by its authors. Convert one language directory of
+[`kyutai/pocket-tts-without-voice-cloning`](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) with the
+script of the llama.cpp version Kggml pins, and credit Kyutai in your app as CC-BY-4.0 asks:
+
+```bash
+python convert_hf_to_gguf.py path/to/languages/english --outfile pocket-tts.gguf
+python convert_hf_to_gguf.py path/to/languages/english --mmproj --outfile mmproj-pocket-tts.gguf
+```
+
+**Voice cloning:** a Pocket TTS projector converted from the gated `kyutai/pocket-tts` weights speaks with the voice of
+a recording, `SpeechOptions(speakerReference = SpeakerReference(samples, sampleRate))`: mono, a few seconds, at most
+30 s (`supportsSpeakerReference`). Clone a voice only with the consent of the person who is recorded, and follow the
+terms you accept with those weights. A model without built-in voices needs a speaker reference for every speech.
+
 ## How it is built
 
 The native library is built by `kggml-llama/native` (target `kggml_llama_mtmd`, C ABI in
@@ -48,3 +100,26 @@ and `kggml-runtime` klibs. On the JVM, its jar carries `kggml_llama_mtmd` and `k
 desktop platforms. Lookup: `-Dkggml.llama_mtmd.native.path` (or `KGGML_LLAMA_MTMD_NATIVE_PATH`), then the engine's
 `kggml.llama.native.path` (or `KGGML_LLAMA_NATIVE_PATH`) directory when it holds them (a host build tree has both),
 then `kggml.native.path`, then the jar, then `java.library.path`.
+
+## Manual verification
+
+Deferred to the release acceptance pass ([docs/MANUAL_VERIFICATION.md](../docs/MANUAL_VERIFICATION.md)).
+
+### Text-to-speech on devices
+
+1. Run the [showcase](../samples/kggml-showcase/README.md) on a mid-range Android phone, an iPhone and the desktop.
+   Download **Kokoro 82M (text-to-speech)**, its projector and a chat model in the Model Manager.
+2. Ask the chat for two or three sentences and press **Speak** under the answer. Repeat with a voice of another
+   language group (`bf_…` for British English).
+3. Expected: the words are understandable and complete, without clicks or gaps inside a sentence, and **Stop** silences
+   the audio at once. A pause between sentences means that the device speaks slower than real time: note it.
+4. Note the first-audio time and the speech length from the status line and the app's peak memory (Android Studio /
+   Xcode memory gauge).
+5. Measure the real-time factor (synthesis time / audio length) on the CPU and on GPUs. The showcase speaks on the CPU
+   and does not show the synthesis time, so use the [benchmark suite](../benchmarks/README.md), whose report has
+   `realTimeFactor`, `firstAudioMs` and `peakRssMb`: `python3 -I scripts/ci/benchmark.py android --serial <serial>
+   --scenarios speech-kokoro-82m-f32 --backends cpu,vulkan,opencl` on the phone, and `run` with `--backends cpu,metal`
+   on a Mac or `cpu,vulkan` on a PC. The suite has no iOS target: on the iPhone note only whether there are pauses
+   between sentences. Compare each GPU with the CPU and put the numbers into the table above.
+6. Optional, with a Pocket TTS conversion copied to the device and entered as custom paths: the same checks. The audio
+   should start within about a second.

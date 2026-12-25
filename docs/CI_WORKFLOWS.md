@@ -405,7 +405,7 @@ noisy benchmark must never block a pull request, or `snapshot.yml`, which follow
   the same metric of the same scenario regressed in the two most recent records of a fingerprint.
 - **Pull requests (`ci:bench`)** are report-only: the summary compares with the latest records and never fails. Create
   the label once with `gh label create ci:bench --description "Run the benchmark workflow on this PR (report-only)"`.
-- **Locally:** `./scripts/ci-local.sh --only bench` (opt-in, never part of the default or `--full` run: a 1.4 GB
+- **Locally:** `./scripts/ci-local.sh --only bench` (opt-in, never part of the default or `--full` run: a 1.7 GB
   download and a long run), or the `benchmark.py` commands of `benchmarks/README.md`.
 
 ---

@@ -101,6 +101,17 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinSpeechModelsAreByteIdenticalToTheNativeTestModels() {
+        fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUFs written by kggml-llama/native/tests/tiny_tts_model.cpp (#414).
+        assertEquals("605446fc16445423251460435633c9fbc763b564d92a0bab1e2c99b0ad7f3146", sha(TinySpeechModels.kokoro()))
+        assertEquals("65641ef75cfb59cad2a331b2b2481f4ed1fd28b370f42c5efe1d1bb623007e1d", sha(TinySpeechModels.kokoroMmproj()))
+        assertEquals("8b2b3e9efe01d872b78fb530639935c6cbf2f2ce72c8318c26e14adb2d7c5d2c", sha(TinySpeechModels.pocket()))
+        assertEquals("e3621128fb898d11b72f1ee161a18cb7427279d3acec2384e292caca25964ade", sha(TinySpeechModels.pocketMmproj()))
+        assertEquals("ff168b19a6d24dd83a62c1bee9c98db45a43db6ffa7ac98aff3fcaa4255a8e96", sha(TinySpeechModels.pocketMmproj(false)))
+    }
+
+    @Test
     fun kotlinAudioProjectorIsByteIdenticalToTheNativeTestFixture() {
         val bytes = TinyAudioMmproj.bytes()
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
