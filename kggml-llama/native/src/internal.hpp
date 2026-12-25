@@ -147,6 +147,12 @@ kggml_status check_live_sampler(const kggml_llama_sampler * sampler) noexcept;
 /// possibly on ggml worker threads, so it only touches atomics.
 bool abort_callback(void * user_data);
 
+/// INVALID_ARGUMENT unless `model` is a loaded model. Defined in kggml_llama.cpp.
+kggml_status check_model(const kggml_llama_model * model) noexcept;
+
+/// True if the model has a classification head that RANK pooling can score with (#416). Defined in rerank.cpp.
+bool is_reranker(const kggml_llama_model * model) noexcept;
+
 /// INVALID_ARGUMENT unless `context` is a live context.
 kggml_status check_context(const kggml_llama_context * context) noexcept;
 

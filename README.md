@@ -102,7 +102,7 @@ flowchart TD
 | `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux and Windows x86_64. The runtime finds and registers it at load; no code is needed. |
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
-| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
+| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, reranking, vision- and audio-language models (with `kggml-llama-multimodal`). |
 | `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models, and text-to-speech (`SpeechSynthesizer`, from 0.7.0 on). Add it and call `LlamaMultimodal.install()` once (from 0.6.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-llama-agent` | Optional, experimental add-on: llama.cpp's chat parser, which separates a reasoning model's chain of thought from its answer and parses tool calls (`LlamaEngine.chatEvents`). Add it and call `LlamaAgent.install()` once (from 0.6.0 on). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
@@ -637,6 +637,20 @@ suspend fun index(passages: List<String>): List<FloatArray> = LlamaEngine(
     // One batch holds up to 2048 tokens and 64 passages; a single passage may use all 2048.
     contextConfig = LlamaContextConfig(embeddingContextLength = 2048, embeddingMaxSequences = 64),
 ).use { engine -> engine.embed(passages) } // one L2-normalized vector per passage, in order
+```
+
+To put the best hits of such a search in order, score them with a cross-encoder reranker model, which reads the query and
+each passage together ([module README](kggml-llama/README.md#reranking)):
+
+<!-- snippet: llama-rerank -->
+```kotlin
+// Reranking is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun best(query: String, passages: List<String>): List<String> = LlamaEngine(
+    modelPath = modelPath, // a reranker GGUF, e.g. bge-reranker-v2-m3
+    // The query and one passage must fit in this many tokens together.
+    contextConfig = LlamaContextConfig(embeddingContextLength = 2048),
+).use { engine -> engine.rerank(query, passages, topN = 3).map { passages[it.index] } } // most relevant first
 ```
 
 To generate several texts at once, open the engine with `LlamaContextConfig.maxSequences`: `generateBatch` answers

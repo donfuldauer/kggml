@@ -382,6 +382,62 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenize)(JNIEnv * env, jclass, jlong mod
     });
 }
 
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelIsReranker)(JNIEnv *, jclass, jlong model) {
+    return kggml_llama_model_is_reranker(from_handle<const kggml_llama_model>(model));
+}
+
+/// The classifier labels as UTF-8 byte arrays (a label is the model author's text, not NewStringUTF()'s encoding).
+JNIEXPORT jobjectArray JNICALL KGGML_JNI(nativeClassifierLabels)(JNIEnv * env, jclass, jlong model) {
+    return static_cast<jobjectArray>(jni_guard_object([&]() -> jobject {
+        const auto * m = from_handle<const kggml_llama_model>(model);
+        const int32_t count = kggml_llama_model_n_classifier_labels(m);
+        jclass bytes_class = env->FindClass("[B");
+        if (bytes_class == nullptr) return nullptr;
+        jobjectArray array = env->NewObjectArray(count, bytes_class, nullptr);
+        env->DeleteLocalRef(bytes_class);
+        if (array == nullptr) return nullptr;
+        for (int32_t k = 0; k < count; ++k) {
+            const char * label = kggml_llama_model_classifier_label(m, k);
+            const auto length = static_cast<jsize>(label != nullptr ? std::strlen(label) : 0);
+            jbyteArray bytes = env->NewByteArray(length);
+            if (bytes == nullptr) return nullptr;
+            if (length > 0) env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte *>(label));
+            env->SetObjectArrayElement(array, k, bytes);
+            env->DeleteLocalRef(bytes);
+        }
+        return array;
+    }));
+}
+
+/// Tokenizes a UTF-8 (query, document) pair in the model's rerank format; `out[0]` receives the token ids.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeRerankTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray query,
+                                                       jbyteArray document, jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        if (query == nullptr || document == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const Utf8Bytes q(env, query);
+        const Utf8Bytes d(env, document);
+        const auto * m = from_handle<const kggml_llama_model>(model);
+        std::vector<kggml_llama_token> tokens(q.value.size() + d.value.size() + 64);
+        int32_t count = 0;
+        const auto call = [&]() {
+            return kggml_llama_rerank_tokenize(m, q.value.data(), q.value.size(), d.value.data(), d.value.size(),
+                                               tokens.data(), static_cast<int32_t>(tokens.size()), &count);
+        };
+        kggml_status s = call();
+        if (s == KGGML_STATUS_BUFFER_TOO_SMALL && count > 0) {
+            tokens.resize(static_cast<size_t>(count));
+            s = call();
+        }
+        if (s != KGGML_STATUS_OK) return s;
+        jintArray array = env->NewIntArray(count);
+        if (array == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
+        if (count > 0) env->SetIntArrayRegion(array, 0, count, reinterpret_cast<const jint *>(tokens.data()));
+        env->SetObjectArrayElement(out, 0, array);
+        env->DeleteLocalRef(array);
+        return KGGML_STATUS_OK;
+    });
+}
+
 /// `out[0]` receives the raw UTF-8 bytes of `token` (possibly an incomplete multi-byte sequence).
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint token, jint special,
                                                      jobjectArray out) {

@@ -162,6 +162,21 @@ constexpr int32_t kTinyMambaDtRank = 4;
 /// port: same KVs, tensors and xorshift stream).
 const std::string & tiny_mamba_model_path();
 
+// The tiny rerankers (#416): one block, 32-wide state, the tiny vocabulary, a training context of 64 tokens, F32
+// pseudo-random weights and a classification head, so their scores are meaningless but reproducible. Generated, MIT
+// (NOTICE); the Kotlin port is TinyRerankerModel.bytes().
+constexpr int32_t kTinyRerankCtxTrain = 64;
+
+/// The rerank template of the Qwen3 reranker. The control tokens show that they are parsed.
+constexpr const char * kTinyRerankTemplate = "<s>q {query} d {document}</s>";
+
+/// A BERT cross-encoder as converted from bge-reranker and the like: non-causal, absolute positions, one score, neither
+/// a pooling type nor labels in the file, pairs as `<s> query </s> </s> document </s>`.
+const std::string & tiny_bert_reranker_path();
+
+/// A causal Qwen3 reranker: labels "yes" and "no" (scored with a softmax) and kTinyRerankTemplate.
+const std::string & tiny_qwen3_reranker_path();
+
 /// Path of a tiny T5 (encoder-decoder) GGUF: one encoder and one decoder block over the tiny model's 32-wide state and
 /// vocabulary, F32 weights. Generated once per test process.
 const std::string & tiny_t5_model_path();

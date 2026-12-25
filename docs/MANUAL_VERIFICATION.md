@@ -472,6 +472,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
   `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
   [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")
+- [ ] [#416] Real rerankers (bge-reranker-v2-m3, Qwen3-Reranker-0.6B) on Android, an iPhone and the desktop order the
+  documents as `llama-server --rerank` does, on the CPU and the GPU (step 15) —
+  [`kggml-llama/README.md`](../kggml-llama/README.md)
 - [ ] [#421] Speed-up of parallel sequences on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
   `llama-qwen05-q4km-parallel` and add `batchedSpeedup` to the module README —
   [`benchmarks/README.md`](../benchmarks/README.md) ("Parallel workload")

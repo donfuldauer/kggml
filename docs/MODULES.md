@@ -17,7 +17,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | --- | --- |
 | Speech-to-text from files or PCM | `kggml-whisper` |
 | Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
-| Text generation, structured output, embeddings | `kggml-llama` |
+| Text generation, structured output, embeddings, reranking | `kggml-llama` |
 | Image understanding (vision-language models) | `kggml-llama`, `kggml-llama-multimodal` (call `LlamaMultimodal.install()` once) |
 | Text-to-speech, also without text generation | `kggml-llama`, `kggml-llama-multimodal` (`SpeechSynthesizer`; no `install()` needed) |
 | Reasoning models: the chain of thought separated from the answer | `kggml-llama`, `kggml-llama-agent` (call `LlamaAgent.install()` once) |

@@ -342,6 +342,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
 
+    /** #416: scores of the tiny rerankers (bodies in NativeRerankChecks.kt). */
+    @Test
+    fun reranking() = nativeTest { NativeRerankChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
+
     /** #421: several sequences in one context (bodies in NativeBatchChecks.kt). */
     @Test
     fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)

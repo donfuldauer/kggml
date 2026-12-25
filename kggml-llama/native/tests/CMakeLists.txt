@@ -39,6 +39,7 @@ add_executable(
     test_kv_cache.cpp
     test_recurrent.cpp
     test_lora.cpp
+    test_rerank.cpp
     test_speculative.cpp
     tiny_model.cpp
 )

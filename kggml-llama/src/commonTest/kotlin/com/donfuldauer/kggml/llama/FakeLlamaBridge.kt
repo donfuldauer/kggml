@@ -441,6 +441,22 @@ internal class FakeLlamaBridge(
         return RawTokensResult(LlamaStatus.OK, (if (addSpecial) listOf(BOS) + body else body).toIntArray())
     }
 
+    /** The model's classification head (#416); by default it has none. */
+    var classifier = RawClassifier(reranker = false)
+
+    override fun classifier(model: Long): RawClassifier {
+        checkLive(model, "model")
+        return classifier
+    }
+
+    /** `BOS query EOS document`; each sequence's raw "score" is its token count, like every [embeddings] vector. */
+    override fun rerankTokenize(model: Long, query: ByteArray, document: ByteArray): RawTokensResult {
+        checkLive(model, "model")
+        check(classifier.reranker) { "not a reranker" }
+        onTokenize()
+        return RawTokensResult(LlamaStatus.OK, rerankTokens(query.decodeToString(), document.decodeToString()).toIntArray())
+    }
+
     override fun tokenToPiece(model: Long, token: Int, special: Boolean): RawBytesResult {
         pieces.add(token)
         return tokenPiece(token, special)
@@ -855,6 +871,9 @@ internal class FakeLlamaBridge(
             FloatArray(n) { -(it + 1) / 10f },
             n,
         )
+
+        /** The tokens [rerankTokenize] gives for a pair. */
+        fun rerankTokens(query: String, document: String): List<Int> = listOf(BOS) + tokensOf(query) + EOS + tokensOf(document)
 
         /** Token ids spelling [text] in the fake vocabulary. */
         fun tokensOf(text: String): List<Int> = text.encodeToByteArray().map { (it.toInt() and 0xFF) + BYTE_BASE }

@@ -60,7 +60,8 @@ struct Rng {
 
 /// The tiny SentencePiece vocabulary with byte fallback (kTinyVocab tokens, see tiny_model.hpp) and its special
 /// token KVs, appended in this order (the tiny model's byte layout depends on it).
-void set_spm_vocab(struct gguf_context * gguf, bool incompatible = false) {
+/// With `pair_specials` it separates sentence pairs the way BERT-style vocabularies do (EOS and SEP added).
+void set_spm_vocab(struct gguf_context * gguf, bool incompatible = false, bool pair_specials = false) {
     std::vector<std::string> tokens;
     std::vector<float> scores;
     std::vector<int32_t> types;
@@ -100,7 +101,11 @@ void set_spm_vocab(struct gguf_context * gguf, bool incompatible = false) {
     gguf_set_val_u32(gguf, "tokenizer.ggml.bos_token_id", kTinyBos);
     gguf_set_val_u32(gguf, "tokenizer.ggml.eos_token_id", kTinyEos);
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_bos_token", true);
-    gguf_set_val_bool(gguf, "tokenizer.ggml.add_eos_token", false);
+    gguf_set_val_bool(gguf, "tokenizer.ggml.add_eos_token", pair_specials);
+    if (pair_specials) {
+        gguf_set_val_u32(gguf, "tokenizer.ggml.seperator_token_id", kTinyEos); // sic, the key's spelling
+        gguf_set_val_bool(gguf, "tokenizer.ggml.add_sep_token", true);
+    }
 }
 
 /// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()), with
@@ -291,6 +296,94 @@ std::string write_tiny_mamba_model() {
     tensor("blk.0.ssm_a", kTinyMambaState, kTinyMambaInner, 0.5f, -1.0f); // A = -exp(A_log): negative
     tensor("blk.0.ssm_d", kTinyMambaInner, 0, 0.0f, 1.0f);
     tensor("blk.0.ssm_out.weight", kTinyMambaInner, kTinyEmbd, 0.25f, 0.0f);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
+/// The tiny rerankers (see tiny_bert_reranker_path() and tiny_qwen3_reranker_path()); ported KV for KV and tensor for
+/// tensor by TinyRerankerModel.bytes().
+std::string write_tiny_reranker_model(bool qwen3) {
+    const std::string path =
+        temp_path(qwen3 ? "kggml-llama-tiny-qwen3-reranker-" : "kggml-llama-tiny-bert-reranker-", ".gguf");
+    const std::string arch = qwen3 ? "qwen3" : "bert";
+    const auto key = [&](const char * name) { return arch + "." + name; };
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", arch.c_str());
+    gguf_set_val_str(gguf, "general.name", qwen3 ? "kggml-tiny-qwen3-reranker" : "kggml-tiny-bert-reranker");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, key("context_length").c_str(), kTinyRerankCtxTrain);
+    gguf_set_val_u32(gguf, key("embedding_length").c_str(), kTinyEmbd);
+    gguf_set_val_u32(gguf, key("block_count").c_str(), 1);
+    gguf_set_val_u32(gguf, key("feed_forward_length").c_str(), kFf);
+    gguf_set_val_u32(gguf, key("attention.head_count").c_str(), kHeads);
+    gguf_set_val_u32(gguf, key("attention.head_count_kv").c_str(), kHeads);
+    if (qwen3) {
+        gguf_set_val_f32(gguf, "qwen3.attention.layer_norm_rms_epsilon", 1e-6f);
+        gguf_set_val_u32(gguf, "qwen3.rope.dimension_count", kTinyEmbd / kHeads);
+        gguf_set_val_f32(gguf, "qwen3.rope.freq_base", 10000.0f);
+        gguf_set_val_u32(gguf, "qwen3.vocab_size", kTinyVocab);
+        gguf_set_val_u32(gguf, "qwen3.pooling_type", 4); // LLAMA_POOLING_TYPE_RANK
+        const char * labels[] = {"yes", "no"};
+        gguf_set_arr_str(gguf, "qwen3.classifier.output_labels", labels, 2);
+        set_spm_vocab(gguf);
+        gguf_set_val_str(gguf, "tokenizer.chat_template.rerank", kTinyRerankTemplate);
+    } else {
+        // As converted BERT rerankers: no pooling_type and no labels, only the head's tensors tell.
+        gguf_set_val_f32(gguf, "bert.attention.layer_norm_epsilon", 1e-5f);
+        gguf_set_val_bool(gguf, "bert.attention.causal", false);
+        gguf_set_val_u32(gguf, "bert.vocab_size", kTinyVocab);
+        gguf_set_val_u32(gguf, "tokenizer.ggml.token_type_count", 1);
+        set_spm_vocab(gguf, false, true);
+    }
+
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x3C6EF372u};
+    // offset + uniform [-scale, scale]; scale 0 with offset 1 is a norm weight.
+    auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, float scale, float offset) {
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_set_name(t, name);
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = offset + (scale != 0.0f ? rng.next(scale) : 0.0f);
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    if (qwen3) {
+        tensor("output_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("cls.output.weight", kTinyEmbd, 2, 0.5f, 0.0f);
+        tensor("blk.0.attn_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("blk.0.attn_q_norm.weight", kTinyEmbd / kHeads, 0, 0.0f, 1.0f);
+        tensor("blk.0.attn_k_norm.weight", kTinyEmbd / kHeads, 0, 0.0f, 1.0f);
+        tensor("blk.0.ffn_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("blk.0.ffn_gate.weight", kTinyEmbd, kFf, 0.5f, 0.0f);
+    } else {
+        tensor("position_embd.weight", kTinyEmbd, kTinyRerankCtxTrain, 0.25f, 0.0f);
+        tensor("token_embd_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("token_embd_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+        tensor("cls.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+        tensor("cls.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+        tensor("cls.output.weight", kTinyEmbd, 1, 0.5f, 0.0f);
+        tensor("cls.output.bias", 1, 0, 0.1f, 0.0f);
+        tensor("blk.0.attn_output_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("blk.0.attn_output_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+        tensor("blk.0.layer_output_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+        tensor("blk.0.layer_output_norm.bias", kTinyEmbd, 0, 0.1f, 0.0f);
+    }
+    tensor("blk.0.attn_q.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_k.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_v.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.attn_output.weight", kTinyEmbd, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.ffn_down.weight", kFf, kTinyEmbd, 0.5f, 0.0f);
+    tensor("blk.0.ffn_up.weight", kTinyEmbd, kFf, 0.5f, 0.0f);
 
     const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
     ggml_free(ctx);
@@ -640,6 +733,16 @@ const std::string & tiny_qwen2_model_path() {
 
 const std::string & tiny_mamba_model_path() {
     static const std::string path = write_tiny_mamba_model();
+    return path;
+}
+
+const std::string & tiny_bert_reranker_path() {
+    static const std::string path = write_tiny_reranker_model(false);
+    return path;
+}
+
+const std::string & tiny_qwen3_reranker_path() {
+    static const std::string path = write_tiny_reranker_model(true);
     return path;
 }
 
