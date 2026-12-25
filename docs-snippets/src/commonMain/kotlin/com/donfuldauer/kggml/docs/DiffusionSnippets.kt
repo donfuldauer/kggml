@@ -63,3 +63,15 @@ internal fun diffusionLora(modelPath: String) {
         }
     // snippet:end diffusion-lora
 }
+
+internal fun diffusionBatch(modelPath: String) {
+    // snippet:start diffusion-batch
+    // Several images per call are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun variations(prompt: String): List<DiffusionImage> =
+        DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+            // Image i uses seed + i, so any of them can be made again on its own.
+            engine.generateImages(DiffusionGenerationParams(prompt = prompt, seed = 42, count = 4))
+        }
+    // snippet:end diffusion-batch
+}

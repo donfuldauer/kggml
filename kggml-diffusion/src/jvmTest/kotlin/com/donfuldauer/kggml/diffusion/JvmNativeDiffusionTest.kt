@@ -98,8 +98,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
             val blocking = listener?.let { inner ->
                 object : DiffusionProgressListener {
-                    override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
-                        inner.onProgress(phase, step, totalSteps, secondsPerStep)
+                    override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int) {
+                        inner.onProgress(phase, step, totalSteps, secondsPerStep, imageIndex)
                         if (step == blockAtStep) {
                             blocked.set(true)
                             val deadline = System.nanoTime() + 10_000_000_000L
@@ -107,8 +107,11 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                         }
                     }
 
-                    override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) =
-                        inner.onPreview(step, totalSteps, width, height, pixels)
+                    override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) =
+                        inner.onPreview(step, totalSteps, width, height, pixels, imageIndex)
+
+                    override fun onImage(index: Int, seed: Long, width: Int, height: Int, pixels: ByteArray) =
+                        inner.onImage(index, seed, width, height, pixels)
                 }
             }
             val preview = intArrayOf(params.previewMode, params.previewInterval, if (params.previewNoisy) 1 else 0)
@@ -120,6 +123,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                     0,
                     params.width,
                     params.height,
+                    params.count,
                     preview,
                     blocking,
                     dims,
@@ -183,7 +187,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             )
 
             // width, height, steps, ...: 7x7 is rejected by kggml_diffusion_generate().
-            assertEquals(DiffusionStatus.INVALID_ARGUMENT, generate(intArrayOf(7, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0)))
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, generate(intArrayOf(7, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1)))
             assertTrue("7x7" in KggmlDiffusionJni.nativeLastError().orEmpty(), KggmlDiffusionJni.nativeLastError())
 
             // Too few parameters: rejected before any kggml_diffusion call.
@@ -312,7 +316,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestContextCreateStub(out))
         try {
             val steps = java.util.concurrent.atomic.AtomicInteger()
-            val result = real.generate(out[0], params.toRaw(), DiffusionProgressListener { _, _, _, _ -> steps.incrementAndGet() })
+            val result = real.generate(out[0], params.toRaw(), DiffusionProgressListener { _, _, _, _, _ -> steps.incrementAndGet() })
             assertEquals(DiffusionStatus.INVALID_ARGUMENT, result.status)
             assertTrue(real.lastError().contains("context has no model"), real.lastError())
             assertEquals(0, steps.get())
@@ -336,12 +340,12 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestContextCreateStub(out))
         try {
             val calls = java.util.concurrent.atomic.AtomicInteger()
-            val listener = DiffusionProgressListener { _, step, _, _ ->
+            val listener = DiffusionProgressListener { _, step, _, _, _ ->
                 calls.incrementAndGet()
                 if (step == 2) throw IllegalStateException("listener bug")
             }
             val result = JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(out[0], 0, 6, 0, 16, 16, null, listener, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(out[0], 0, 6, 0, 16, 16, 1, null, listener, dims, pixels)
             }
             assertEquals(DiffusionStatus.CANCELLED, result.status)
             assertEquals(3, calls.get(), "no progress point is delivered after the throwing one")
@@ -392,13 +396,13 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     }
 
     @Test
-    fun phasesArriveThroughTheFourArgumentListenerInOrder() = nativeTest {
+    fun phasesArriveThroughTheListenerInOrder() = nativeTest {
         requireHooks()
         withStub { ctx ->
             val seen = java.util.concurrent.ConcurrentLinkedQueue<Pair<Int, Int>>()
-            val listener = DiffusionProgressListener { phase, step, _, _ -> seen += phase to step }
+            val listener = DiffusionProgressListener { phase, step, _, _, _ -> seen += phase to step }
             val result = JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 2, 3, 1, 8, 8, null, listener, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 2, 3, 1, 8, 8, 1, null, listener, dims, pixels)
             }
             assertEquals(DiffusionStatus.OK, result.status)
             val (e, d, v) = Triple(DiffusionNativePhase.VAE_ENCODE, DiffusionNativePhase.DENOISING, DiffusionNativePhase.VAE_DECODE)
@@ -532,11 +536,11 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
     private fun recordingListener(into: MutableList<RawPreview>, progress: MutableList<Int>? = null) =
         object : DiffusionProgressListener {
-            override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+            override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int) {
                 progress?.add(step)
             }
 
-            override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {
+            override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) {
                 into += RawPreview(step, totalSteps, width, height, pixels)
             }
         }
@@ -608,15 +612,15 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         withStub { ctx ->
             val progress = java.util.concurrent.atomic.AtomicInteger()
             val listener = object : DiffusionProgressListener {
-                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int) {
                     progress.incrementAndGet()
                 }
 
-                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) =
+                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray, imageIndex: Int) =
                     throw IllegalStateException("preview listener bug")
             }
             val result = JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 0, 6, 0, 16, 16, intArrayOf(1, 2, 0), listener, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 0, 6, 0, 16, 16, 1, intArrayOf(1, 2, 0), listener, dims, pixels)
             }
             assertEquals(DiffusionStatus.CANCELLED, result.status)
             assertEquals(2, progress.get(), "steps 0 and 1 only: the preview of step 2 threw")
@@ -631,6 +635,87 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             assertEquals(DiffusionStatus.INVALID_ARGUMENT, tae.status)
             assertTrue("taesd_path" in real.lastError(), real.lastError())
             assertIs<InvalidInputException>(real.nativeError(tae.status, "kggml_diffusion_generate"))
+        }
+    }
+
+    /** Contexts run stable-diffusion.cpp's real `generate_image()` on a fake model whose image depends on the seed (#422). */
+    private class ImageModelBridge(private val real: NativeDiffusionBridge) : NativeDiffusionBridge by real {
+        override fun contextCreate(params: RawContextParams): RawHandleResult {
+            val out = LongArray(1)
+            return RawHandleResult(KggmlDiffusionJni.nativeTestContextCreateImageModel(out), out[0])
+        }
+    }
+
+    @Test
+    fun imageIOfABatchEqualsASingleGenerationWithSeedPlusI() = nativeTest {
+        requireHooks()
+        val engine = DiffusionEngine.open(
+            DiffusionModelFiles(modelPath = "/image-model.gguf"),
+            BackendConfig.CPU,
+            DiffusionEngineOptions(),
+            DiffusionBridgeHolder { ImageModelBridge(createPlatformDiffusionBridge()) },
+            { setOf(ComputeBackend.CPU_ONLY) },
+            SerialDispatcherFactory.Default,
+        ).also { opened += it }
+        engine.use {
+            val request = DiffusionGenerationParams(prompt = "a batch", width = 64, height = 64, sampleSteps = 3, seed = 42)
+            val events = engine.generate(request.copy(count = 3)).toList()
+            val ready = events.filterIsInstance<DiffusionEvent.ImageReady>()
+            assertEquals(listOf(0 to 42L, 1 to 43L, 2 to 44L), ready.map { it.index to it.seed }, "events: $events")
+            assertEquals(ready.map { it.image }, assertIs<DiffusionEvent.Completed>(events.last()).images)
+            val singles = ready.map { engine.generateImage(request.copy(seed = it.seed)) }
+            ready.zip(singles).forEach { (batch, single) ->
+                assertContentEquals(single.pixels, batch.image.pixels, "image ${batch.index}")
+            }
+            assertEquals(3, singles.map { it.pixels.toList() }.distinct().size, "the fake model's image depends on the seed")
+            assertEquals(singles, engine.generateImages(request.copy(count = 3)))
+        }
+    }
+
+    @Test
+    fun aBatchArrivesImageByImageAndCanBeCancelledBetweenSteps() = nativeTest {
+        requireHooks()
+        stubEngine().use { engine ->
+            val events = engine.generate(params.copy(count = 3)).toList()
+            val ready = events.filterIsInstance<DiffusionEvent.ImageReady>()
+            // The simulated sampler always picks a random first seed; the images follow it.
+            assertEquals(List(3) { it to ready.first().seed + it }, ready.map { it.index to it.seed })
+            val progress = events.filterIsInstance<DiffusionEvent.Progress>().map { it.imageIndex to it.step }
+            assertEquals((0..2).flatMap { image -> (0..6).map { image to it } }, progress)
+
+            bridge.blockAtStep = 3
+            val aborted = async { engine.generate(params.copy(count = 2)).toList() }
+            withTimeout(10_000) { while (!(engine.isGenerating && bridge.isBlockedAtStep)) delay(1) }
+            assertTrue(engine.abortActiveGeneration())
+            assertIs<InferenceCancelledException>(assertIs<DiffusionEvent.Error>(aborted.await().last()).exception)
+            bridge.blockAtStep = -1
+        }
+    }
+
+    @Test
+    fun aThrowingImageListenerAndBadBatchesAreTyped() = nativeTest {
+        requireHooks()
+        val real = createPlatformDiffusionBridge()
+        withStub { ctx ->
+            val delivered = mutableListOf<Int>()
+            val listener = object : DiffusionProgressListener {
+                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float, imageIndex: Int) = Unit
+
+                override fun onImage(index: Int, seed: Long, width: Int, height: Int, pixels: ByteArray) {
+                    delivered += index
+                    error("image listener bug")
+                }
+            }
+            val raw = params.toRaw()
+            assertEquals(DiffusionStatus.CANCELLED, bridge.generate(ctx, raw.copy(count = 3), listener).status)
+            assertEquals(listOf(0), delivered)
+            KggmlDiffusionJni.nativeClearAbort(ctx)
+
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.generate(ctx, raw.copy(count = 2), null).status)
+            assertTrue("image_cb" in real.lastError(), real.lastError())
+            val tooMany = real.generate(ctx, raw.copy(count = DiffusionGenerationParams.MAX_COUNT + 1), listener).status
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, tooMany)
+            assertTrue("batch_count" in real.lastError(), real.lastError())
         }
     }
 

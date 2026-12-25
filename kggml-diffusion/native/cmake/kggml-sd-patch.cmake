@@ -86,6 +86,12 @@
 # preview TAESD's tensors, and its preview_image() decoded VAE previews with that TAESD too; the patched copy uses the
 # full VAE for them. Without a preview request every result is exactly as before.
 #
+# #422: generate_image() samples batch_count images, decodes them all and returns them together, and its progress does not
+# say which image it is working on. The patched copy calls kggml_sd_image_begin() (src/sd_batch.hpp) at the top of the
+# sampling loop and of decode_image_outputs()'s decode loop, and hands each image to kggml_sd_image_ready() right after its
+# decode when the generation has an image callback (the returned array then holds no pixels), so a batch delivers its
+# images one by one and never holds more than one decoded image. Without an image callback every result is as before.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -355,6 +361,47 @@ ${_content}"
     )
 endfunction()
 
+# #422: tells the generation which image of a batch is worked on, and hands each decoded image over right away.
+function(_kggml_sd_patch_batch content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[        LOG_INFO("generating image: %i/%i - seed %" PRId64, b + 1, request.batch_count, cur_seed);
+]=]
+[=[        LOG_INFO("generating image: %i/%i - seed %" PRId64, b + 1, request.batch_count, cur_seed);
+        kggml_sd_image_begin(b);  // kggml #422
+]=]
+        "#422 batch sampling loop"
+    )
+    _kggml_sd_replace_once(_content
+[=[        sd::Tensor<float> image = sd_ctx->sd->decode_first_stage(final_latents[i]);
+]=]
+[=[        kggml_sd_image_begin(static_cast<int>(i));  // kggml #422
+        sd::Tensor<float> image = sd_ctx->sd->decode_first_stage(final_latents[i]);
+]=]
+        "#422 batch decode loop"
+    )
+    _kggml_sd_replace_once(_content
+[=[        decoded_images.push_back(std::move(image));
+        int64_t t2 = ggml_time_ms();
+]=]
+[=[        if (kggml_sd_wants_images()) {  // kggml #422: delivered now, not collected
+            kggml_sd_image_ready(static_cast<int>(i), tensor_to_sd_image(image));
+        } else {
+            decoded_images.push_back(std::move(image));
+        }
+        int64_t t2 = ggml_time_ms();
+]=]
+        "#422 decoded image hand-over"
+    )
+    cmake_path(SET _kggml_sd_batch_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_batch.hpp")
+    set(${content_var}
+        "// kggml #422: batches (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_batch_header}\"
+${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
 # #291: opens a VAE phase scope at the start of encode_to_vae_latents() and decode_first_stage().
 function(_kggml_sd_patch_phases content_var)
     set(_content "${${content_var}}")
@@ -613,6 +660,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_patch_lora(_kggml_sd_lora_hpp)
     _kggml_sd_patch_phases(_sd)
     _kggml_sd_patch_previews(_sd)
+    _kggml_sd_patch_batch(_sd)
     _kggml_sd_replace_once(_sd
         "        ggml_log_set(ggml_log_callback_default, nullptr);\n"
         "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"

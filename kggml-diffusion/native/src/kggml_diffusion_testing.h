@@ -224,6 +224,14 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_lora(const char * lo
 KGGML_DIFFUSION_API kggml_status
 kggml_diffusion_test_context_create_merge_model(int32_t weight_type, kggml_diffusion_context ** out_context);
 
+/**
+ * Like kggml_diffusion_test_context_create_merge_model(GGML_TYPE_F32), but complete enough for a real
+ * kggml_diffusion_generate() (txt2img, #422): a text encoder returning a constant, SD 1.x's noise schedule and a VAE
+ * whose decode enlarges the latent, so the pixels depend on the seed. Sizes are multiples of 64, as for SD 1.x.
+ */
+KGGML_DIFFUSION_API kggml_status
+kggml_diffusion_test_context_create_image_model(kggml_diffusion_context ** out_context);
+
 /** Copies that weight, dequantized (KGGML_DIFFUSION_TEST_MODEL_WEIGHT_FLOATS floats), to `out`. */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,
                                                                          float * out, size_t n_floats);

@@ -77,6 +77,41 @@ struct ZeroTaesd : public TinyImageAutoEncoder {
     bool holds_compute_buffer() const { return compute_allocr != nullptr; }
 };
 
+/// A text encoder whose embedding is the same for every prompt.
+struct ConstantConditioner : public Conditioner {
+    SDCondition get_learned_condition(int, const ConditionerParams &) override {
+        SDCondition cond;
+        cond.c_crossattn = sd::Tensor<float>({4, 1}, std::vector<float>(4, 1.0f));
+        return cond;
+    }
+    void alloc_params_buffer() override {}
+    void free_params_buffer() override {}
+    void get_param_tensors(std::map<std::string, ggml_tensor *> &) override {}
+    size_t get_params_buffer_size() override { return 0; }
+    void set_flash_attention_enabled(bool) override {}
+};
+
+/// A VAE whose decode enlarges the first three latent channels 8 times (nearest neighbour).
+struct EnlargingVae : public FakeVAE {
+    explicit EnlargingVae(ggml_backend_t backend) : FakeVAE(VERSION_SD1, backend, backend) {}
+    sd::Tensor<float> _compute(const int, const sd::Tensor<float> & z, bool decode_graph) override {
+        if (!decode_graph) return z;
+        const int64_t scale = get_scale_factor();
+        const int64_t w = z.shape()[0];
+        const int64_t h = z.shape()[1];
+        std::vector<float> pixels;
+        pixels.reserve(static_cast<size_t>(w * scale * h * scale * 3));
+        for (int64_t c = 0; c < 3; ++c) {
+            for (int64_t y = 0; y < h * scale; ++y) {
+                for (int64_t x = 0; x < w * scale; ++x) {
+                    pixels.push_back(z[(c * h + y / scale) * w + x / scale]);
+                }
+            }
+        }
+        return sd::Tensor<float>({w * scale, h * scale, 3, 1}, std::move(pixels));
+    }
+};
+
 FakeDiffusionModel & fake_model(const sd_ctx_t * sd_ctx) {
     return static_cast<FakeDiffusionModel &>(*sd_ctx->sd->diffusion_model);
 }
@@ -103,6 +138,22 @@ sd_ctx_t * kggml_sd_test_model_create(int32_t weight_type) {
     if (sd_ctx == nullptr) throw std::bad_alloc();
     sd_ctx->sd = sd.release();
     return sd_ctx;
+}
+
+void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx) {
+    namespace tm = kggml::diffusion::test_model;
+    StableDiffusionGGML & sd = *sd_ctx->sd;
+    sd.cond_stage_model = std::make_shared<tm::ConstantConditioner>();
+    sd.first_stage_model = std::make_shared<tm::EnlargingVae>(sd.backend_for(SDBackendModule::VAE));
+    // The schedule StableDiffusionGGML::init() computes.
+    std::vector<float> alphas_cumprod(TIMESTEPS);
+    calculate_alphas_cumprod(alphas_cumprod.data());
+    auto denoiser = std::make_shared<CompVisDenoiser>();
+    for (int i = 0; i < TIMESTEPS; ++i) {
+        denoiser->sigmas[i] = std::sqrt((1 - alphas_cumprod[i]) / alphas_cumprod[i]);
+        denoiser->log_sigmas[i] = std::log(denoiser->sigmas[i]);
+    }
+    sd.denoiser = denoiser;
 }
 
 std::vector<float> kggml_sd_test_model_weight(const sd_ctx_t * sd_ctx) {

@@ -38,7 +38,7 @@ engine.generate(params).collect { event ->
         is DiffusionEvent.Progress -> println("${event.phase} ${event.step}/${event.totalSteps}")
         is DiffusionEvent.Completed -> show(event.image) // RGB8: width * height * 3 bytes
         is DiffusionEvent.Error -> throw event.exception
-        else -> Unit // DiffusionEvent.Preview: only with DiffusionGenerationParams.preview (see "Live previews")
+        else -> Unit // Preview and ImageReady: only when asked for (see "Live previews", "Several images per call")
     }
 }
 
@@ -57,6 +57,7 @@ engine.close()
 | `generate(params, DiffusionImageToImageParams)` / `generateImage(params, imageToImage, onProgress)` | Image-to-image and inpainting (experimental, [below](#image-to-image-and-inpainting)): starts from an init image instead of noise. Needs `DiffusionEngineOptions(imageToImage = true)`. With `vaeTiling = true`, `VAE_ENCODE_TILES` progress comes before the denoising steps. |
 | `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
 | `DiffusionPreview` / `DiffusionEvent.Preview` | Live previews while denoising (experimental, [below](#live-previews)): `DiffusionGenerationParams(preview = DiffusionPreview(...))` adds `Preview(step, totalSteps, image)` events before the step's `Progress`. |
+| `DiffusionEvent.ImageReady` / `generateImages(params, onProgress)` | Several images per call (experimental, [below](#several-images-per-call)): `DiffusionGenerationParams(count = n)` emits one `ImageReady(index, seed, image)` per image, and `Completed.images` / `generateImages` hold all of them. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. Also the input of image-to-image: an RGB init image and a 1-channel mask. |
 | `DiffusionPhase` | `DENOISING` (sampler steps), `VAE_TILES` (tiles of a tiled VAE decode, after the steps), `VAE_ENCODE_TILES` (experimental: tiles of the tiled VAE encode of an image-to-image request, before the steps). The phase comes from native code (`kggml_diffusion_progress_phase()`). |
 | `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
@@ -200,6 +201,44 @@ engine.generate(params).collect { event ->
 
 The showcase's Image Studio shows the projection preview of every step ("Live preview while denoising").
 
+## Several images per call
+
+`count` makes several variations of one prompt in one generation (#422, `@ExperimentalKggmlApi`): the prompt is encoded
+and the LoRAs are applied once, and image `i` uses the seed `seed + i`.
+
+```kotlin
+val params = DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", seed = 42, count = 4)
+engine.generate(params).collect { event ->
+    when (event) {
+        is DiffusionEvent.Progress -> updateBar(event.imageIndex, event.step, event.totalSteps)
+        is DiffusionEvent.ImageReady -> addToGallery(event.index, event.seed, event.image)
+        is DiffusionEvent.Completed -> done(event.images) // all four; event.image is the first
+        is DiffusionEvent.Error -> throw event.exception // images received before it are complete
+        else -> Unit
+    }
+}
+
+// Or, without the event stream:
+val images: List<DiffusionImage> = engine.generateImages(params)
+```
+
+- `count` is `1..DiffusionGenerationParams.MAX_COUNT` (16). With `seed < 0` one random seed is picked for the first
+  image; `ImageReady.seed` is the seed to pass (with `count = 1`) to make that image again.
+- **Order:** stable-diffusion.cpp denoises all images first and then decodes them one by one. The first `ImageReady`
+  therefore comes after the denoising steps of the whole batch, and the following ones a VAE decode apart. For a first
+  picture as early as possible, generate the images one at a time.
+- `Progress.imageIndex` (and `Preview.imageIndex`) names the image being worked on. It counts up while denoising and
+  starts again at 0 for the decodes (`VAE_TILES`, with `vaeTiling = true`).
+- With the default `count = 1` there is no `ImageReady`: the image arrives with `Completed`, as before.
+  `generateImage` always makes one image, whatever `count` says.
+- **Memory:** the images are computed one after the other, so the native peak is that of a single image plus one small
+  latent per image. The finished images stay on the Kotlin heap until `Completed` (`width * height * 3` bytes each:
+  0.8 MB at 512x512, 3 MB at 1024x1024).
+- **Image to image:** the init image is encoded once per batch. The VAE of SD 1.x / 2.x / XL draws a random sample for
+  that from the first image's seed, so later images can differ slightly from single generations with `seed + i`.
+- Cancellation stops the batch at the next step, tile or image. Images already received are complete; an abort during
+  image 2 of 4 leaves the flow with an `Error` and no `Completed`.
+
 ## Backends
 
 `BackendConfig` is applied when the model is loaded:
@@ -254,8 +293,8 @@ Progress callbacks are delivered from native code on the engine thread and forwa
 
 - **Android / JVM Desktop**: `kggml_diffusion_jni` (`native/jni/kggml_diffusion_jni.cpp`). Every entry point is
   `extern "C"` behind a `try` / `catch` returning `kggml_status`; prompts and paths cross as UTF-8 `byte[]`; progress
-  calls `DiffusionProgressListener.onProgress(int, int, float)` by name (kept by `consumer-rules.pro`), and a Java
-  exception there is cleared and turned into an abort. The JVM loader looks in `kggml.diffusion.native.path` /
+  calls `DiffusionProgressListener.onProgress(int, int, int, float, int)` (and `onPreview` / `onImage`) by name (kept by
+  `consumer-rules.pro`), and a Java exception there is cleared and turned into an abort. The JVM loader looks in `kggml.diffusion.native.path` /
   `KGGML_DIFFUSION_NATIVE_PATH`, then the runtime's `kggml.native.path`, then the jar's `/kggml/native/<os>-<arch>/`
   (`index-diffusion.txt`, #389), then `java.library.path`. With `-Pkggml.bundleNative=true` the AAR bundles
   `libkggml_diffusion(+_jni).so` and the JVM jar the release desktop libraries.
@@ -281,7 +320,8 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   host build (a model-less stub context + the wrapper's simulated sampler, which runs the real progress dispatch,
   latched abort, image hand-over and `kggml_diffusion_image_free` path): progress and RGB8 pixels across JNI,
   mid-generation cancellation and `abortActiveGeneration` at the native step, close during a generation, concurrent
-  engines, a throwing progress listener, invalid JNI arguments, and the native live-context count returning to its
+  engines, a throwing progress listener, batches (`count`, #422: also through stable-diffusion.cpp's real
+  `generate_image()` on a fake model, image `i` compared with a single generation of `seed + i`), invalid JNI arguments, and the native live-context count returning to its
   baseline. It needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.
 - `androidHostTest`: the Android binding degrades into a typed `NativeFailureException` on the host JVM, and the Kotlin
@@ -376,6 +416,17 @@ With SD-Turbo (`sd_turbo-f16-q8_0.gguf`) and an SD 1.5 checkpoint, on the deskto
 4. Cancel after the third preview: no further preview or progress arrives after the step in flight.
 5. In the showcase's Diffusion Studio, "Live preview while denoising" shows the forming picture below the progress bar
    and the result replaces it when the generation finishes.
+
+### Manual check: several images per call (#422)
+
+With an SD 1.5 checkpoint, on the desktop, an Android phone and an iPhone:
+
+1. `generate(DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", sampleSteps = 20, seed = 42,
+   count = 3))`: three `ImageReady` events (seeds 42, 43, 44) with three different pictures, the first after all 60
+   denoising steps, then `Completed` with the same three.
+2. `generateImage` with `seed = 43` gives the picture of image 1.
+3. Cancel during the decodes, after the first `ImageReady`: the generation ends within one VAE decode, the received
+   picture is intact, and the next generation works.
 
 ### Manual check: OpenCL on an Adreno phone
 

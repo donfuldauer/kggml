@@ -45,7 +45,9 @@ internal data class GenerateCall(val context: Long, val params: RawGenerateParam
  *   stops with CANCELLED at the first point after an abort was latched. With a live-preview request
  *   ([RawGenerateParams.previewMode], #410) each denoising step that is a multiple of the interval first hands
  *   [previewPixels] to the listener's `onPreview`, like the native dispatch. On success it "allocates" a native image,
- *   copies a deterministic gradient out of it and "frees" it, so tests can assert that no image buffer leaks.
+ *   copies a deterministic gradient out of it and "frees" it, so tests can assert that no image buffer leaks. A batch
+ *   ([RawGenerateParams.count], #422) samples every image, then decodes each and hands it to the listener's `onImage`
+ *   ([deliveredImages] of them), its gradient made with `seed + index`.
  * - Every handle is tracked so tests can assert that each context is freed exactly once.
  */
 internal class FakeDiffusionBridge(
@@ -73,6 +75,8 @@ internal class FakeDiffusionBridge(
      * [DiffusionNativePhase.VAE_ENCODE]), `0..encodeTiles`.
      */
     var encodeTiles: Int = 0,
+    /** How many images of a batch reach the listener (`null` = all; fewer simulates a misbehaving native layer). */
+    var deliveredImages: Int? = null,
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = ConcurrentSet<Long>()
@@ -183,14 +187,14 @@ internal class FakeDiffusionBridge(
     }
 
     private fun render(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
-        fun phase(total: Int, nativePhase: Int = DiffusionNativePhase.DENOISING): Boolean {
+        fun phase(total: Int, nativePhase: Int = DiffusionNativePhase.DENOISING, image: Int = 0): Boolean {
             for (step in 0..total) {
                 val previewDue = nativePhase == DiffusionNativePhase.DENOISING && step > 0 &&
                     params.previewMode != RawGenerateParams.PREVIEW_NONE && step % params.previewInterval == 0
                 if (previewDue) {
-                    listener?.onPreview(step, total, params.width, params.height, previewPixels(params.width, params.height, step))
+                    listener?.onPreview(step, total, params.width, params.height, previewPixels(params.width, params.height, step), image)
                 }
-                listener?.onProgress(nativePhase, step, total, 0.25f)
+                listener?.onProgress(nativePhase, step, total, 0.25f, image)
                 onStep(this, context, step)
                 if (abortRequested(context)) {
                     lastErrorText = "generation aborted at progress step $step/$total"
@@ -207,7 +211,14 @@ internal class FakeDiffusionBridge(
         if (params.initImage != null && encodeTiles > 0 && !phase(encodeTiles, DiffusionNativePhase.VAE_ENCODE)) {
             return RawImageResult(DiffusionStatus.CANCELLED)
         }
-        if (!phase(params.sampleSteps)) return RawImageResult(DiffusionStatus.CANCELLED)
+        for (image in 0 until params.count) {
+            if (!phase(params.sampleSteps, image = image)) return RawImageResult(DiffusionStatus.CANCELLED)
+        }
+        if (params.count > 1) {
+            return renderBatch(params, listener) { image ->
+                vaeTiles == 0 || phase(vaeTiles, DiffusionNativePhase.VAE_DECODE, image)
+            }
+        }
         if (vaeTiles > 0 && !phase(vaeTiles, DiffusionNativePhase.VAE_DECODE)) return RawImageResult(DiffusionStatus.CANCELLED)
         if (generateStatus != DiffusionStatus.OK) {
             lastErrorText = generateError
@@ -220,6 +231,25 @@ internal class FakeDiffusionBridge(
         } finally {
             imagesFreed += 1 // kggml_diffusion_image_free()
         }
+    }
+
+    /** Decodes the images of a batch one by one; a listener that throws latches an abort, like in the real bridges. */
+    private fun renderBatch(params: RawGenerateParams, listener: DiffusionProgressListener?, decode: (Int) -> Boolean): RawImageResult {
+        for (image in 0 until (deliveredImages ?: params.count)) {
+            if (!decode(image)) return RawImageResult(DiffusionStatus.CANCELLED)
+            val (w, h, c) = imageDims?.invoke(params) ?: Triple(params.width, params.height, 3)
+            val seed = params.seed + image
+            imagesAllocated += 1
+            try {
+                listener?.onImage(image, seed, w, h, gradient(w, h, c, seed))
+            } catch (_: RuntimeException) {
+                return RawImageResult(DiffusionStatus.CANCELLED)
+            } finally {
+                imagesFreed += 1
+            }
+        }
+        if (generateStatus != DiffusionStatus.OK) lastErrorText = generateError
+        return RawImageResult(generateStatus)
     }
 
     companion object {

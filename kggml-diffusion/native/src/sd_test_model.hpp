@@ -15,6 +15,10 @@
 /// free_sd_ctx().
 sd_ctx_t * kggml_sd_test_model_create(int32_t weight_type);
 
+/// Completes `sd_ctx` for generate_image() (txt2img): a text encoder returning a constant, SD 1.x's noise schedule and a
+/// VAE whose decode enlarges the first three latent channels 8 times, so the image depends on the seed.
+void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx);
+
 /// The weight's 2048 values, dequantized.
 std::vector<float> kggml_sd_test_model_weight(const sd_ctx_t * sd_ctx);
 

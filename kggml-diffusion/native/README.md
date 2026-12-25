@@ -272,8 +272,25 @@ and the context is left in a state that broke the next generation. Two guards:
   wrong tensors (`get_param_tensors_p(first_stage_model, ...)` instead of the preview VAE's) and failed with
   "tensor ... not in model file". With both decoders loaded, upstream also decoded `_VAE` previews with the TAESD; the patched
   `preview_image()` uses the full VAE for them and the TAESD only for `_TAE`.
-- JNI: `DiffusionProgressListener.onPreview(step, totalSteps, width, height, pixels)` (`(IIII[B)V`), the frame copied
-  once into a new `byte[]`; the Kotlin/Native bridge copies it with `readBytes`.
+- JNI: `DiffusionProgressListener.onPreview(step, totalSteps, width, height, pixels, imageIndex)` (`(IIII[BI)V`), the
+  frame copied once into a new `byte[]`; the Kotlin/Native bridge copies it with `readBytes`.
+
+## Several images per call (#422)
+
+- `kggml_diffusion_generate_params.batch_count` (`1..KGGML_DIFFUSION_MAX_BATCH`) and `image_cb`
+  (`kggml_diffusion_image_callback(index, seed, image, user_data)`, the same `user_data` as the progress callback).
+  With an `image_cb` every image goes to it and `*out_image` stays zeroed; `batch_count > 1` needs one. A bad count, or
+  a seed for which `seed + batch_count - 1` overflows, is `KGGML_STATUS_INVALID_ARGUMENT`. The fields were appended to
+  the struct: initialise it with `kggml_diffusion_generate_default_params()`.
+- Upstream's `generate_image()` samples every latent, decodes them all and only then returns the images. The patch
+  ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake), [`src/sd_batch.hpp`](src/sd_batch.hpp)) hands each image
+  over right after its decode (`kggml_sd_image_ready()`, which owns the pixels from then on) and tells the wrapper which
+  image is being sampled or decoded (`kggml_sd_image_begin()`), which `kggml_diffusion_progress_image_index()` reports
+  inside a callback (`-1` outside a generation).
+- The image view is borrowed and valid only during the callback. A callback that throws, or an abort requested in it,
+  stops the batch before the next image (`KGGML_STATUS_CANCELLED`); images delivered before stay valid.
+- JNI: `DiffusionProgressListener.onImage(index, seed, width, height, pixels)` (`(IJII[B)V`), the pixels copied once
+  into a new `byte[]`; a failed allocation ends the generation with `KGGML_STATUS_OUT_OF_MEMORY`.
 
 ## Error handling, threading and cancellation
 

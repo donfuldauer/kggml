@@ -18,6 +18,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_batch.hpp"
 #include "sd_compute_buffers.hpp"
 #include "sd_lora.hpp"
 #include "sd_phase.hpp"
@@ -117,7 +118,16 @@ struct Generation {
     int32_t width = 0;             // request size: previews are scaled up to it
     int32_t height = 0;            //
     int32_t denoise_total = 0;     // total of the last denoising progress point
-    int32_t last_preview_step = 0; // step of the last preview handed out (at most one per step)
+    int32_t last_preview_step = 0; // step of the last preview handed out (at most one per step of an image)
+    // Batches (#422).
+    kggml_diffusion_image_callback image_cb = nullptr;
+    int32_t batch_count = 1;
+    int64_t seed = 0;             // resolved seed of image 0
+    int32_t image_index = 0;      // image being encoded / sampled / decoded
+    int32_t images_delivered = 0; // images image_cb received
+    // ggml log state when the generation started (#239), see run_generation().
+    uint64_t tap_epoch = 0;
+    uint64_t nil_lines_before = 0;
     /// The preview callback threw: the generation stops at its next progress point.
     bool callback_failed = false;
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
@@ -508,6 +518,8 @@ kggml_diffusion_generate_params default_generate_params() {
     p.preview_interval = 1;
     p.preview_noisy = 0;
     p.preview_cb = nullptr;
+    p.batch_count = 1;
+    p.image_cb = nullptr;
     return p;
 }
 
@@ -852,6 +864,25 @@ kggml_status validate_preview(const kggml_diffusion_context & context, const kgg
     return KGGML_STATUS_OK;
 }
 
+/// Rejects a batch (#422) that is not well-formed.
+kggml_status validate_batch(const kggml_diffusion_generate_params & p) {
+    if (p.batch_count < 1 || p.batch_count > KGGML_DIFFUSION_MAX_BATCH) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("batch_count must be in [1, " + std::to_string(KGGML_DIFFUSION_MAX_BATCH) + "], got " +
+                     std::to_string(p.batch_count))
+                        .c_str());
+    }
+    if (p.batch_count > 1 && p.image_cb == nullptr) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "batch_count > 1 needs an image_cb to receive the images");
+    }
+    if (p.seed > std::numeric_limits<int64_t>::max() - (p.batch_count - 1)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("seed " + std::to_string(p.seed) + " is too large for a batch of " +
+                                                    std::to_string(p.batch_count) + " (image i uses seed + i)")
+                                                       .c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
 /// Copies the live-preview settings (#410) and the request size of `p` into `g`.
 void set_preview(Generation & g, const kggml_diffusion_generate_params & p) {
     g.width = p.width;
@@ -1033,6 +1064,13 @@ int64_t resolve_seed(int64_t seed) {
     return std::uniform_int_distribution<int64_t>(0, std::numeric_limits<int32_t>::max())(random); // rand()'s range
 }
 
+/// Copies the batch (#422) of `p` into `g` and resolves its seed.
+void set_batch(Generation & g, const kggml_diffusion_generate_params & p) {
+    g.image_cb = p.image_cb;
+    g.batch_count = p.batch_count;
+    g.seed = resolve_seed(p.seed);
+}
+
 /// Owns the sd_image_t array returned by generate_image() (malloc'd array + malloc'd pixel buffers).
 struct SdImages {
     sd_image_t * images = nullptr;
@@ -1091,16 +1129,17 @@ kggml_status check_can_generate(const Generation & g) {
 }
 
 /// Shared by kggml_diffusion_generate() and the simulation test hook: check_can_generate(), the per-thread
-/// dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller. `body` returns
-/// the generate_image()-style malloc'd array (one image) or NULL on failure.
+/// dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the RGB8 image to the caller. `body` returns the
+/// generate_image()-style malloc'd array (g.batch_count images, without pixels when g.image_cb took them) or NULL on
+/// failure.
 template <typename Body>
 kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, Body && body) {
     install_hooks();
     if (const auto s = check_can_generate(g); s != KGGML_STATUS_OK) return s;
 
     ensure_ggml_log_tap();
-    const uint64_t tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
-    const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
+    g.tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
+    g.nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
     // An exception (abort, failed allocation, ...) skips the places where stable-diffusion.cpp frees its compute buffers.
     struct FreeComputeBuffersOnThrow {
@@ -1119,13 +1158,16 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
         GenerationScope scope(g);
         const FreeComputeBuffersOnThrow free_compute_buffers(g.context->sd);
         result.images = std::forward<Body>(body)();
-        result.count = result.images != nullptr ? 1 : 0;
+        result.count = result.images != nullptr ? g.batch_count : 0;
     } catch (const AbortSignal &) {
         // Still cancelled, but a context whose backend computed on nil buffers is retired all the same.
-        static_cast<void>(poison_on_nil_buffers(*g.context, nil_lines_before));
-        return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
-                                             "/" + std::to_string(g.last_total))
-                                                .c_str());
+        static_cast<void>(poison_on_nil_buffers(*g.context, g.nil_lines_before));
+        return fail(
+            KGGML_STATUS_CANCELLED,
+            ("generation aborted at progress step " + std::to_string(g.last_step) + "/" + std::to_string(g.last_total) +
+             (g.batch_count > 1 ? " of image " + std::to_string(g.image_index + 1) + "/" + std::to_string(g.batch_count)
+                                : std::string()))
+                .c_str());
     } catch (const LoraMismatch & e) {
         // #411: a LoRA delta that does not fit its weight (kggml_sd_check_lora() rejects such files first).
         return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
@@ -1139,7 +1181,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     } catch (...) {
         // e.g. #238's "a graph compute failed" from a conditioner that ran on nil buffers: still reported as thrown
         // (guarded() maps it), but the context is no longer used.
-        if (!poison_on_nil_buffers(*g.context, nil_lines_before) && kggml_sd_lora_merge_incomplete(g.context->sd)) {
+        if (!poison_on_nil_buffers(*g.context, g.nil_lines_before) && kggml_sd_lora_merge_incomplete(g.context->sd)) {
             g.context->failed_reason = "merging a LoRA into the model's weights failed part-way";
         }
         throw;
@@ -1147,11 +1189,11 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
 
     // Checked before the result, which may look complete: the graph ran on unbacked buffers, so the pixels are
     // garbage, and the backend state cannot be trusted for another generation (#239).
-    if (poison_on_nil_buffers(*g.context, nil_lines_before)) {
+    if (poison_on_nil_buffers(*g.context, g.nil_lines_before)) {
         return fail(KGGML_STATUS_NATIVE_FAILURE,
                     ("generation failed: " + g.context->failed_reason + "; the result was discarded").c_str());
     }
-    if (g.context->watch_gpu_log && !tap_watched_since(tap_epoch)) {
+    if (g.context->watch_gpu_log && !tap_watched_since(g.tap_epoch)) {
         // Not a retirement: nothing is known to be wrong, the result just cannot be vouched for.
         return fail(KGGML_STATUS_NATIVE_FAILURE,
                     "generation failed: ggml's logger was replaced while it ran (another model loading?), so the "
@@ -1164,6 +1206,15 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     // An abort that arrived after the last progress point (e.g. during the VAE decode) still cancels the call.
     if (g.context->abort.load(std::memory_order_acquire)) {
         return fail(KGGML_STATUS_CANCELLED, "generation aborted after the last denoising step");
+    }
+    if (g.image_cb != nullptr) { // #422: kggml_sd_image_ready() handed the images over
+        if (g.images_delivered != g.batch_count) {
+            return fail(KGGML_STATUS_NATIVE_FAILURE,
+                        ("stable-diffusion.cpp returned " + std::to_string(g.images_delivered) + " of " +
+                         std::to_string(g.batch_count) + " images")
+                            .c_str());
+        }
+        return KGGML_STATUS_OK;
     }
     sd_image_t & img = result.images[0];
     if (img.data == nullptr || img.width == 0 || img.height == 0 || img.channel != 3) {
@@ -1296,6 +1347,55 @@ kggml_sd_preview_scope::~kggml_sd_preview_scope() {
     kggml::diffusion::t_in_preview = saved_;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Batches: the hooks the patched stable-diffusion.cpp calls (src/sd_batch.hpp, #422)
+// ---------------------------------------------------------------------------------------------------------
+
+void kggml_sd_image_begin(int index) noexcept {
+    kggml::diffusion::Generation * g = kggml::diffusion::t_generation;
+    if (g == nullptr) {
+        return;
+    }
+    g->image_index = index;
+    g->last_preview_step = 0;
+}
+
+bool kggml_sd_wants_images() noexcept {
+    const kggml::diffusion::Generation * g = kggml::diffusion::t_generation;
+    return g != nullptr && g->image_cb != nullptr;
+}
+
+void kggml_sd_image_ready(int index, sd_image_t image) {
+    namespace d = kggml::diffusion;
+    struct Free {
+        void operator()(uint8_t * p) const noexcept { std::free(p); }
+    };
+    const std::unique_ptr<uint8_t, Free> pixels(image.data);
+    d::Generation * g = d::t_generation;
+    if (g == nullptr || g->image_cb == nullptr) {
+        return;
+    }
+    if (g->abort_requested()) {
+        throw d::AbortSignal{};
+    }
+    if (g->context->watch_gpu_log &&
+        (d::g_gpu_nil_buffer_lines.load(std::memory_order_acquire) != g->nil_lines_before ||
+         !d::tap_watched_since(g->tap_epoch))) {
+        return; // possibly garbage (#239): never delivered, and run_generation() fails the call for the same reason
+    }
+    if (image.data == nullptr || image.width == 0 || image.height == 0 || image.channel != 3) {
+        throw std::runtime_error("stable-diffusion.cpp returned an unexpected image (" + std::to_string(image.width) +
+                                 "x" + std::to_string(image.height) + "x" + std::to_string(image.channel) + ")");
+    }
+    const kggml_diffusion_image_view view{image.data, image.width, image.height, image.channel};
+    try {
+        g->image_cb(index, g->seed + index, &view, g->user_data);
+    } catch (...) {
+        throw d::AbortSignal{}; // a C callback must not throw; treat it as a request to stop
+    }
+    ++g->images_delivered;
+}
+
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 namespace kggml::diffusion {
 namespace {
@@ -1340,6 +1440,22 @@ sd_image_t * blank_test_image() {
     return images;
 }
 
+/// The malloc'd width x height image `index` of a simulated batch: pixel (x, y) = {x, y, x + y + index} & 255.
+sd_image_t gradient_test_image(int32_t width, int32_t height, int32_t index) {
+    const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height) * 3u;
+    auto * px = static_cast<uint8_t *>(std::malloc(n));
+    if (px == nullptr) throw std::bad_alloc();
+    for (int32_t y = 0; y < height; ++y) {
+        for (int32_t x = 0; x < width; ++x) {
+            uint8_t * p = px + (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 3u;
+            p[0] = static_cast<uint8_t>(x & 255);
+            p[1] = static_cast<uint8_t>(y & 255);
+            p[2] = static_cast<uint8_t>((x + y + index) & 255);
+        }
+    }
+    return sd_image_t{static_cast<uint32_t>(width), static_cast<uint32_t>(height), 3u, px};
+}
+
 /// The test hooks' generation: kggml_diffusion_generate()'s machinery with stable-diffusion.cpp's sampler replaced by
 /// loops reporting through upstream's own pretty_progress() (see kggml_diffusion_testing.h).
 kggml_status simulate_generation(kggml_diffusion_context * context, const kggml_diffusion_generate_params & params,
@@ -1359,6 +1475,7 @@ kggml_status simulate_generation(kggml_diffusion_context * context, const kggml_
                         "steps / width / height must be > 0 and encode_tiles / decode_tiles >= 0");
         }
         if (const auto s = validate_preview(*context, params); s != KGGML_STATUS_OK) return s;
+        if (const auto s = validate_batch(params); s != KGGML_STATUS_OK) return s;
         Generation g;
         g.context = context;
         g.progress_cb = progress_cb;
@@ -1367,6 +1484,7 @@ kggml_status simulate_generation(kggml_diffusion_context * context, const kggml_
         g.fault_at_step = fault_at_step;
         g.fault = fault;
         set_preview(g, params);
+        set_batch(g, params);
         return run_generation(g, out_image, [&]() -> sd_image_t * {
             // Tiled VAE encode (#291): the tiles of process_tiles_2d(), inside the scope the patch opens.
             if (encode_tiles > 0) {
@@ -1375,39 +1493,38 @@ kggml_status simulate_generation(kggml_diffusion_context * context, const kggml_
                     pretty_progress(tile, encode_tiles, 0.02f);
                 }
             }
-            // Same reporting pattern as StableDiffusionGGML::sample(): 0 at the start, then for each step its
-            // previews (noisy input first, then the denoised estimate, #410) and 1..steps.
-            pretty_progress(0, steps, 0.0f);
-            for (int32_t step = 1; step <= steps; ++step) {
-                simulate_preview(step, width, height, true);
-                simulate_preview(step, width, height, false);
-                pretty_progress(step, steps, 0.01f);
-            }
-            if (decode_tiles > 0) {
-                const kggml_sd_phase_scope phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);
-                for (int32_t tile = 0; tile <= decode_tiles; ++tile) {
-                    pretty_progress(tile, decode_tiles, 0.03f);
+            // Every image is sampled, then every image is decoded, like generate_image() (#422).
+            for (int32_t image = 0; image < g.batch_count; ++image) {
+                kggml_sd_image_begin(image);
+                // Same reporting pattern as StableDiffusionGGML::sample(): 0 at the start, then for each step its
+                // previews (noisy input first, then the denoised estimate, #410) and 1..steps.
+                pretty_progress(0, steps, 0.0f);
+                for (int32_t step = 1; step <= steps; ++step) {
+                    simulate_preview(step, width, height, true);
+                    simulate_preview(step, width, height, false);
+                    pretty_progress(step, steps, 0.01f);
                 }
             }
-            auto * images = static_cast<sd_image_t *>(std::calloc(1, sizeof(sd_image_t)));
-            if (images == nullptr) throw std::bad_alloc();
-            const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height) * 3u;
-            auto * px = static_cast<uint8_t *>(std::malloc(n));
-            if (px == nullptr) {
-                std::free(images);
-                throw std::bad_alloc();
-            }
-            for (int32_t y = 0; y < height; ++y) {
-                for (int32_t x = 0; x < width; ++x) {
-                    uint8_t * p =
-                        px + (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 3u;
-                    p[0] = static_cast<uint8_t>(x & 255);
-                    p[1] = static_cast<uint8_t>(y & 255);
-                    p[2] = static_cast<uint8_t>((x + y) & 255);
+            SdImages images;
+            images.images = static_cast<sd_image_t *>(std::calloc(KGGML_DIFFUSION_MAX_BATCH, sizeof(sd_image_t)));
+            if (images.images == nullptr) throw std::bad_alloc();
+            images.count = g.batch_count;
+            for (int32_t image = 0; image < g.batch_count; ++image) {
+                kggml_sd_image_begin(image);
+                if (decode_tiles > 0) {
+                    const kggml_sd_phase_scope phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);
+                    for (int32_t tile = 0; tile <= decode_tiles; ++tile) {
+                        pretty_progress(tile, decode_tiles, 0.03f);
+                    }
+                }
+                const sd_image_t decoded = gradient_test_image(width, height, image);
+                if (kggml_sd_wants_images()) {
+                    kggml_sd_image_ready(image, decoded);
+                } else {
+                    images.images[image] = decoded;
                 }
             }
-            images[0] = sd_image_t{static_cast<uint32_t>(width), static_cast<uint32_t>(height), 3u, px};
-            return images;
+            return std::exchange(images.images, nullptr);
         });
     });
 }
@@ -1682,6 +1799,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         std::vector<std::string> lora_keys;
         if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_preview(*context, p); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::validate_batch(p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
 
         d::Generation g;
@@ -1690,6 +1808,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         g.abort_cb = abort_cb;
         g.user_data = user_data;
         d::set_preview(g, p);
+        d::set_batch(g, p);
         // Before the LoRA files are loaded to check them; run_generation() repeats it, so an abort during that counts too.
         if (const auto s = d::check_can_generate(g); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
@@ -1701,11 +1820,11 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         gp.clip_skip = p.clip_skip > 0 ? p.clip_skip : -1;
         gp.width = p.width;
         gp.height = p.height;
-        gp.seed = d::resolve_seed(p.seed);
+        gp.seed = g.seed;
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
         d::t_last_seed = gp.seed;
 #endif
-        gp.batch_count = 1;
+        gp.batch_count = g.batch_count;
         gp.sample_params.sample_steps = p.sample_steps;
         gp.sample_params.guidance.txt_cfg = p.cfg_scale;
         gp.sample_params.guidance.distilled_guidance = p.distilled_guidance;
@@ -1736,6 +1855,11 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
 
 KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void) {
     return kggml::diffusion::t_reporting_progress ? kggml::diffusion::t_sd_phase : KGGML_DIFFUSION_PHASE_NONE;
+}
+
+KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_image_index(void) {
+    const kggml::diffusion::Generation * g = kggml::diffusion::t_generation;
+    return g != nullptr ? g->image_index : -1;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_image_free(kggml_diffusion_image * image) {
@@ -1968,6 +2092,21 @@ kggml_diffusion_test_context_create_merge_model(int32_t weight_type, kggml_diffu
         *out_context = context.release();
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_DIFFUSION_API kggml_status
+kggml_diffusion_test_context_create_image_model(kggml_diffusion_context ** out_context) {
+    const kggml_status status = kggml_diffusion_test_context_create_merge_model(GGML_TYPE_F32, out_context);
+    if (status != KGGML_STATUS_OK) return status;
+    const kggml_status prepared = guarded(__func__, [&] {
+        kggml_sd_test_model_make_image_model((*out_context)->sd);
+        return KGGML_STATUS_OK;
+    });
+    if (prepared != KGGML_STATUS_OK) {
+        kggml_diffusion_context_free(*out_context);
+        *out_context = nullptr;
+    }
+    return prepared;
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_merge_model_weight(const kggml_diffusion_context * context,

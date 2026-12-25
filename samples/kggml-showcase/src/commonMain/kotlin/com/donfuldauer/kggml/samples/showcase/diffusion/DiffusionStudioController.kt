@@ -482,6 +482,8 @@ class DiffusionStudioController(
                 it.copy(preview = LivePreview(event.image, event.step, event.totalSteps))
             }
 
+            is DiffusionEvent.ImageReady -> Unit // only for DiffusionGenerationParams.count > 1, which the studio never asks for
+
             is DiffusionEvent.Completed -> {
                 val refined = request.init != null
                 val seed = request.seed
