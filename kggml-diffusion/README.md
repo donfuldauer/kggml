@@ -484,15 +484,18 @@ With an SD 1.5 checkpoint and `control_v11p_sd15_canny` (original layout), on th
 
 ### Manual check: text encoder and VAE on the CPU (#549)
 
-On a real GPU (a Mac or iPhone with Metal, an Android phone or a desktop with the Vulkan add-on), with SD-Turbo or SD 1.5,
-the same prompt and seed for each load, and the GPU memory of the process in a system tool (Activity Monitor / Xcode's
-memory report, `nvidia-smi`, `adb shell dumpsys gpu`):
+On a real GPU (a Mac or iPhone with Metal, an Android phone or a desktop with the Vulkan add-on), with SD-Turbo or SD 1.5
+and the same prompt and seed throughout. For each of the four configurations below: load the engine with an explicit
+`BackendConfig(ComputeBackend.GPU_METAL)` or `GPU_VULKAN` and `allowBackendFallback = false`, check that `activeBackend`
+is that GPU, generate, read the GPU memory of the process **while the engine is still loaded** (Activity Monitor / Xcode's
+memory report, `nvidia-smi`, `adb shell dumpsys gpu`) and note the time per phase, then `closeAndAwait()` before the next
+load. A load that throws `BackendUnavailableException` is not a measurement; record it separately.
 
-1. Load with the default `DiffusionEngineOptions` and generate an image. Note the GPU memory and the time per phase.
-2. Load with `keepTextEncoderOnCpu = true`: less GPU memory (about the text encoder's weights, 250 MB in f16 for SD 1.x),
-   a similar picture.
-3. Load with `keepVaeOnCpu = true`: less GPU memory, above all during the final decode, which is slower; a similar picture.
-4. Load with both: `activeBackend` is still the GPU, and denoising is as fast as in step 1.
+1. Neither option: the reference.
+2. `keepTextEncoderOnCpu = true`: less GPU memory (about the text encoder's weights, 250 MB in f16 for SD 1.x), a similar
+   picture.
+3. `keepVaeOnCpu = true`: less GPU memory, above all during the final decode, which is slower; a similar picture.
+4. Both: the least GPU memory, and denoising as fast as in configuration 1.
 
 ### Manual check: OpenCL on an Adreno phone
 

@@ -46,6 +46,13 @@ std::string device_of(const std::string & spec, int32_t module) {
     return status == KGGML_STATUS_OK ? name.data() : "";
 }
 
+/// Whether this host has the GPU backend `kind`; a failure to use one it has must fail a test, not skip it.
+bool has_backend(int32_t kind) {
+    int32_t available = 0;
+    EXPECT_EQ(kggml_runtime_backend_available(kind, &available), KGGML_STATUS_OK) << kggml_runtime_last_error();
+    return available == 1;
+}
+
 struct RuntimeRef {
     RuntimeRef() { EXPECT_EQ(kggml_runtime_init(), KGGML_STATUS_OK); }
     ~RuntimeRef() { kggml_runtime_shutdown(); }
@@ -99,13 +106,15 @@ TEST(DiffusionBackendSpec, StableDiffusionCppPutsExactlyThoseModulesOnTheCpu) {
     int checked = 0;
     for (const int32_t backend : {KGGML_BACKEND_METAL, KGGML_BACKEND_VULKAN, KGGML_BACKEND_OPENCL}) {
         SCOPED_TRACE(backend);
+        if (!has_backend(backend)) continue;
+        ++checked;
         auto p = params_with_control_net();
         p.backend = backend;
         std::array<char, 128> spec{};
-        if (kggml_diffusion_test_resolve_backend(&p, spec.data(), spec.size(), nullptr) != KGGML_STATUS_OK) continue;
+        ASSERT_EQ(kggml_diffusion_test_resolve_backend(&p, spec.data(), spec.size(), nullptr), KGGML_STATUS_OK)
+            << kggml_diffusion_last_error();
         const std::string gpu = spec.data();
-        if (device_of(gpu, KGGML_DIFFUSION_TEST_MODULE_DIFFUSION).empty()) continue; // a device ggml cannot open
-        ++checked;
+        ASSERT_EQ(device_of(gpu, KGGML_DIFFUSION_TEST_MODULE_DIFFUSION), gpu) << kggml_diffusion_last_error();
         for (int bits = 0; bits < kCombinations; ++bits) {
             SCOPED_TRACE(bits);
             const KeepOnCpu keep(bits);
@@ -129,19 +138,23 @@ TEST(DiffusionBackendSpec, LoadFailuresOfAMixedGpuContextStayGpuFailures) {
     int checked = 0;
     for (const int32_t backend : {KGGML_BACKEND_VULKAN, KGGML_BACKEND_OPENCL, KGGML_BACKEND_METAL}) {
         SCOPED_TRACE(backend);
+        if (!has_backend(backend)) continue;
         kggml_diffusion_context_params p{};
         ASSERT_EQ(kggml_diffusion_context_default_params(&p), KGGML_STATUS_OK);
         p.model_path = model.c_str();
         p.backend = backend;
         KeepOnCpu(3).apply(p);
-        std::array<char, 128> spec{};
-        if (kggml_diffusion_test_resolve_backend(&p, spec.data(), spec.size(), nullptr) != KGGML_STATUS_OK) continue;
-        ++checked;
         kggml_diffusion_context * c = nullptr;
         kggml_diffusion_test_throw_in_next_sd_ctx_as(KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR, KGGML_BACKEND_CPU);
         EXPECT_EQ(kggml_diffusion_context_create(&p, &c), KGGML_STATUS_BACKEND_UNAVAILABLE);
         EXPECT_EQ(c, nullptr);
         kggml_diffusion_test_throw_in_next_sd_ctx_as(0, KGGML_BACKEND_CPU); // a create refused earlier leaves it armed
+        const std::string error = kggml_diffusion_last_error();
+        // The Metal memory check (#239) refuses the backend before the injected failure when under 1 GiB is free.
+        if (backend == KGGML_BACKEND_METAL && error.find("Metal backend skipped") != std::string::npos) continue;
+        EXPECT_NE(error.find("backend failed while loading the model"), std::string::npos) << error;
+        EXPECT_NE(error.find("createComputePipeline"), std::string::npos) << error;
+        ++checked;
     }
-    if (checked == 0) GTEST_SKIP() << "no GPU backend on this host";
+    if (checked == 0) GTEST_SKIP() << "no GPU backend on this host, or too little free GPU memory";
 }
