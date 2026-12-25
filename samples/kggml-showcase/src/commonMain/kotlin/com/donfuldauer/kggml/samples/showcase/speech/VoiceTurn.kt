@@ -8,9 +8,11 @@ import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatController
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.BackgroundFallback
 import com.donfuldauer.kggml.samples.showcase.whisper.PcmAudio
 import com.donfuldauer.kggml.samples.showcase.whisper.Transcriber
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
+import com.donfuldauer.kggml.samples.showcase.whisper.awaitOffGpu
 import com.donfuldauer.kggml.samples.showcase.whisper.recordClip
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
@@ -64,7 +66,7 @@ internal class VoiceTurn(
         setStage(SpeechStage.TRANSCRIBING)
         val path = state.value.transcriberPath.trim()
         var transcriber: Transcriber? = null
-        var backgroundFallback: AutoCloseable? = null
+        var backgroundFallback: BackgroundFallback? = null
         try {
             val opened = withContext(ioDispatcher) {
                 transcriberFactory.open(path, BackendConfig.DEFAULT, vadModelPath = null, streamChunkMs = null).also { transcriber = it }
@@ -74,6 +76,7 @@ internal class VoiceTurn(
             backgroundFallback = opened.installBackgroundFallback(scope) { failure ->
                 state.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
             }
+            backgroundFallback?.awaitOffGpu() // never transcribe on the GPU after a failed move (#554)
             val transcript = opened.transcribe(PcmAudio.F32(samples, format.sampleRate, format.channels))
             // Whisper writes sounds that are not speech in brackets, e.g. "[BLANK_AUDIO]".
             val words = transcript.segments.map { it.text.trim() }.filterNot { it.startsWith('[') || it.startsWith('(') }

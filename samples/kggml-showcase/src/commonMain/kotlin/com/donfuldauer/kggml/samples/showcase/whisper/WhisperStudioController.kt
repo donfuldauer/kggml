@@ -216,7 +216,7 @@ class WhisperStudioController(
 
     private var transcriber: Transcriber? = null
     private var loadedConfig: BackendConfig? = null
-    private var backgroundFallback: AutoCloseable? = null
+    private var backgroundFallback: BackgroundFallback? = null
     private var job: Job? = null
     private var stopSignal: CompletableDeferred<Unit>? = null
     private var closed = false
@@ -344,6 +344,7 @@ class WhisperStudioController(
         launchWork(StudioActivity.LOADING_MODEL) {
             val loaded = ensureTranscriber()
             val format = audioCapture.prepare()
+            backgroundFallback?.awaitOffGpu()
             val stop = CompletableDeferred<Unit>()
             stopSignal = stop
             mutableState.update {
@@ -379,6 +380,7 @@ class WhisperStudioController(
             val loaded = ensureTranscriber()
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
+            backgroundFallback?.awaitOffGpu()
             val start = timeSource.markNow()
             mutableState.update { it.copy(fileProgress = 0) }
             val transcript = loaded.transcribe(audio, decoding, wordTimestamps, sileroVad, ::onFileEvent)
@@ -409,6 +411,7 @@ class WhisperStudioController(
             val loaded = ensureTranscriber()
             mutableState.update { it.copy(activity = StudioActivity.DETECTING_LANGUAGE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
+            backgroundFallback?.awaitOffGpu()
             val start = timeSource.markNow()
             val languages = loaded.detectLanguage(audio)
             val elapsed = start.elapsedNow()
@@ -638,10 +641,18 @@ class WhisperStudioController(
         if (mutableState.value.backgroundStress) {
             closeBackgroundFallback()
         } else if (backgroundFallback == null) {
-            backgroundFallback = transcriber?.installBackgroundFallback(scope) { failure ->
-                mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
-            }
+            backgroundFallback = transcriber?.installBackgroundFallback(scope, ::onBackgroundFallbackFailed)
         }
+    }
+
+    /**
+     * Shows why a switch failed. A model that is still on the GPU could not leave it in the background: a running
+     * inference (live dictation decodes again with every turn) ends instead of going on there (#554). While a model
+     * loads, [awaitOffGpu] decides; after a failed return to the GPU the model keeps running on the CPU.
+     */
+    private fun onBackgroundFallbackFailed(failure: Throwable) {
+        mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
+        if (transcriber?.usesGpu == true && mutableState.value.activity != StudioActivity.LOADING_MODEL) job?.cancel()
     }
 
     private fun closeBackgroundFallback() {

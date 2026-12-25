@@ -40,12 +40,14 @@ class SpeechControllerTest {
         val playback: FakeAudioPlayback = FakeAudioPlayback(),
         val chats: FakeChatModelFactory = FakeChatModelFactory(),
         heard: String? = "What is Kggml?",
+        fallbackFailure: Throwable? = null,
     ) {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val gate = AudioGate()
         val residents = ResidentModels(1L shl 40, ManualMemoryPressureObserver())
         val microphone = FakeAudioCapture(CaptureFormat(48_000, 2))
         val transcribers = FakeTranscriberFactory { transcriber ->
+            transcriber.fallbackFailure = fallbackFailure
             transcriber.fileSegments = listOfNotNull(heard?.let { TranscriptionEvent.CommittedSegment(0, " $it", 0, 1_000) })
         }
         val chat = LlmChatController(
@@ -116,6 +118,22 @@ class SpeechControllerTest {
         assertEquals(SpeechStage.IDLE, h.state.stage)
         assertEquals("Stopped", h.state.status)
         assertFalse(h.voice.closed, "a stopped voice stays loaded")
+    }
+
+    @Test
+    fun aQuestionIsNotTranscribedOnTheGpuAfterTheCpuReloadFailed() = runTest {
+        val h = Harness(this, fallbackFailure = IllegalStateException("no memory"))
+        h.controller.talk()
+        h.microphone.sendMs(200)
+        advanceUntilIdle()
+        h.controller.talk()
+        advanceUntilIdle()
+        val transcriber = h.transcribers.opened.single()
+        assertEquals(emptyList(), transcriber.fallbackAtInference, "#554: the model is still on the GPU")
+        assertTrue("no memory" in h.state.error.orEmpty(), "${h.state.error}")
+        assertTrue(transcriber.closed)
+        assertEquals(1, transcriber.fallbackCloses)
+        assertEquals(SpeechStage.IDLE, h.state.stage)
     }
 
     @Test

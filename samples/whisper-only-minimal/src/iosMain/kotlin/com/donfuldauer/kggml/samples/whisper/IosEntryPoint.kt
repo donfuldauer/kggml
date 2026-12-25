@@ -3,6 +3,9 @@
 package com.donfuldauer.kggml.samples.whisper
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.whisper.WhisperBackgroundFallback
+import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.observeAppLifecycle
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -71,7 +74,7 @@ fun runtimeStatusText(): String = describeRuntime()
  *   app to the background while it runs. The log (also written with `NSLog`) marks every run as
  *   `[background]` / `[foreground]` and ends with `PASS` when background runs completed with `use_gpu=false`.
  *
- * The engine follows the app lifecycle (`WhisperEngine.observeAppLifecycle`), so GPU runs are switched to
+ * The engine follows the app lifecycle (`WhisperBackgroundFallback.observeAppLifecycle`), so GPU runs are switched to
  * `CPU_ONLY` in the background automatically; select **CPU only** to verify the explicit `CPU_ONLY` path.
  * The **Model** menu lists the whisper models (`.bin`) in the app's Documents directory (rescanned when the app
  * returns to the foreground) and **Custom path**; the field below always holds the path in use. Defaults read
@@ -80,17 +83,33 @@ fun runtimeStatusText(): String = describeRuntime()
 @Suppress("FunctionName", "unused")
 fun MainViewController(): UIViewController = WhisperSampleScreen().controller
 
+/** Keeps [engine] on the CPU while the app is in the background. Create it on the main thread. */
+@OptIn(ExperimentalKggmlApi::class) // awaitReady and the controller's observeAppLifecycle (#554)
+private class LifecycleFallback(engine: WhisperEngine, scope: CoroutineScope) : AutoCloseable {
+    private val fallback = WhisperBackgroundFallback(engine, scope)
+    private val observer = fallback.observeAppLifecycle()
+
+    /** Waits for a running switch; throws when the engine is still on the GPU in the background. */
+    suspend fun awaitReady() = fallback.awaitReady()
+
+    override fun close() {
+        observer.close()
+        fallback.close()
+    }
+}
+
 private class WhisperSampleScreen {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val inBackground = AtomicBoolean(false)
-    private var lifecycleHandle: AutoCloseable? = null
+    private var lifecycleHandle: LifecycleFallback? = null
     private val session = WhisperSampleSession(
         // On the main thread: an app already in the background then moves to the CPU before its first transcription.
         onEngineOpened = { engine ->
             withContext(NonCancellable + Dispatchers.Main) {
-                lifecycleHandle = engine.whisperEngine?.observeAppLifecycle(scope)
+                lifecycleHandle = engine.whisperEngine?.let { LifecycleFallback(it, scope) }
             }
         },
+        awaitReady = { lifecycleHandle?.awaitReady() },
         onEngineClosing = {
             lifecycleHandle?.close()
             lifecycleHandle = null

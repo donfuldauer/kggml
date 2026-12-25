@@ -71,7 +71,10 @@ class FakeTranscriber(
         LanguageGuess("fr", "french", 0.04f),
     ),
     var detectionFailure: Throwable? = null,
-    /** Reported through `onError` when the background fallback is installed (e.g. the OS refused the observer). */
+    /**
+     * The app is in the background when the fallback is installed and the reload on the CPU fails with this: reported
+     * through `onError` and thrown by [BackgroundFallback.awaitReady].
+     */
     var fallbackFailure: Throwable? = null,
     /** Virtual time a file [transcribe] takes on the test scheduler. */
     var transcribeDelayMs: Long = 0,
@@ -218,11 +221,24 @@ class FakeTranscriber(
         return activeBackend
     }
 
-    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable {
+    override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): BackgroundFallback {
         fallbackInstalls++
+        reportFallbackFailure = onError
         fallbackFailure?.let(onError)
-        return AutoCloseable { fallbackCloses++ }
+        return object : BackgroundFallback {
+            override suspend fun awaitReady() {
+                fallbackFailure?.let { throw it }
+            }
+
+            override fun close() {
+                fallbackCloses++
+            }
+        }
     }
+
+    /** The `onError` of the fallback installed last. */
+    var reportFallbackFailure: (Throwable) -> Unit = {}
+        private set
 
     override suspend fun closeAndAwait() {
         awaitedClose = true

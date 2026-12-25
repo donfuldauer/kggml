@@ -18,4 +18,4 @@ actual fun platformBackgroundFallback(
     engine: WhisperEngine,
     scope: CoroutineScope,
     onError: (Throwable) -> Unit,
-): AutoCloseable? = null
+): BackgroundFallback? = null

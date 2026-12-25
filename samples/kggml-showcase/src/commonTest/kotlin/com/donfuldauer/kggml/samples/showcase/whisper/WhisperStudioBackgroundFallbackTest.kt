@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.ComputeBackend
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -16,7 +17,7 @@ import kotlinx.coroutines.test.runTest
 class WhisperStudioBackgroundFallbackTest {
     private val factory = FakeTranscriberFactory()
 
-    private fun TestScope.studio() = WhisperStudioController(
+    private fun TestScope.studio(factory: FakeTranscriberFactory) = WhisperStudioController(
         scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job()),
         factory = factory,
         capture = FakeAudioCapture(),
@@ -28,7 +29,7 @@ class WhisperStudioBackgroundFallbackTest {
     @Test
     fun everyInferenceStartsWithTheFallbackInstalled() = runTest {
         // Installing it queues the move to the CPU when the app went to the background while the model loaded.
-        val controller = studio()
+        val controller = studio(factory)
         controller.transcribeFile()
         advanceUntilIdle()
         controller.detectFileLanguage()
@@ -50,7 +51,7 @@ class WhisperStudioBackgroundFallbackTest {
 
     @Test
     fun aFailedBackendChangeKeepsTheModelObserved() = runTest {
-        val controller = studio()
+        val controller = studio(factory)
         controller.transcribeFile()
         advanceUntilIdle()
         val transcriber = factory.opened.single()
@@ -67,5 +68,44 @@ class WhisperStudioBackgroundFallbackTest {
         assertEquals(2, factory.opened.size)
         assertEquals(ComputeBackend.AUTO, factory.opened.last().config.backend)
         assertEquals(1, factory.opened.last().fallbackInstalls)
+    }
+
+    @Test
+    fun nothingRunsOnTheGpuAfterTheCpuReloadFailed() = runTest {
+        // The app is in the background: the reload on the CPU fails and the engine keeps its GPU model (#554).
+        val factory = FakeTranscriberFactory { it.fallbackFailure = IllegalStateException("no memory") }
+        val controller = studio(factory)
+        listOf(controller::transcribeFile, controller::detectFileLanguage, controller::startLive).forEach { start ->
+            start()
+            advanceUntilIdle()
+            assertEquals(StudioActivity.IDLE, controller.state.value.activity)
+            assertTrue("no memory" in controller.state.value.error.orEmpty(), "${controller.state.value.error}")
+        }
+        assertTrue(factory.opened.single().usesGpu)
+        assertEquals(emptyList(), factory.opened.single().fallbackAtInference)
+    }
+
+    @Test
+    fun aFailedReturnToTheGpuIsShownWhileDictationContinuesOnTheCpu() = runTest {
+        val controller = studio(factory)
+        controller.selectBackend(ComputeBackend.CPU_ONLY) // stands for the CPU fallback the engine keeps
+        controller.startLive()
+        advanceUntilIdle()
+        factory.opened.last().reportFallbackFailure(IllegalStateException("no memory"))
+        advanceUntilIdle()
+        assertEquals("Background fallback failed: IllegalStateException: no memory", controller.state.value.error)
+        assertEquals(StudioActivity.LISTENING, controller.state.value.activity)
+    }
+
+    @Test
+    fun dictationEndsWhenTheModelCannotLeaveTheGpuInTheBackground() = runTest {
+        val controller = studio(factory)
+        controller.startLive()
+        advanceUntilIdle()
+        assertTrue(factory.opened.last().usesGpu)
+        factory.opened.last().reportFallbackFailure(IllegalStateException("no memory"))
+        advanceUntilIdle()
+        assertEquals("Background fallback failed: IllegalStateException: no memory", controller.state.value.error)
+        assertEquals(StudioActivity.IDLE, controller.state.value.activity)
     }
 }

@@ -68,7 +68,8 @@ data class BackgroundTestSummary(val backend: ComputeBackend, val runs: List<Bac
  * run whether the app was in the background ([isInBackground]). The user starts the test and then sends the app
  * to the background; a run of [com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY] must keep completing there.
  *
- * Failures of individual runs are recorded, not thrown, so one error does not hide the remaining runs.
+ * Failures of individual runs are recorded, not thrown, so one error does not hide the remaining runs. Only a
+ * [BackgroundSwitchException] ends the test: every further background run would fail at once with the same error.
  */
 suspend fun runBackgroundTranscriptionTest(
     session: WhisperSampleSession,
@@ -84,17 +85,20 @@ suspend fun runBackgroundTranscriptionTest(
     val deadline = timeSource.markNow() + duration
     val runs = mutableListOf<BackgroundRun>()
     while (currentCoroutineContext().isActive && runs.size < maxRuns && (runs.isEmpty() || deadline.hasNotPassedNow())) {
+        var stuckOnGpu = false
         val run = try {
             val report = session.transcribe(modelPath, audio, backend)
             BackgroundRun(runs.size + 1, isInBackground(), report, null)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            stuckOnGpu = t is BackgroundSwitchException
             val aborted = t is InferenceCancelledException && backend != ComputeBackend.CPU_ONLY
             BackgroundRun(runs.size + 1, isInBackground(), null, "${t::class.simpleName}: ${t.message}", aborted)
         }
         runs += run
         onRun(run)
+        if (stuckOnGpu) break
     }
     return BackgroundTestSummary(backend, runs)
 }
