@@ -1,0 +1,66 @@
+# JDK 17 for every workflow job that runs Gradle, from the first vendor that works, so one vendor's outage does not stop
+# CI, nightlies or a release:
+#   1. the Temurin JDK bundled with the runner image (Ubuntu, Windows): nothing is downloaded;
+#   2. Azul Zulu, 3. Amazon Corretto, 4. Microsoft Build of OpenJDK: downloaded, each only when the one before failed.
+# Temurin is never downloaded: Adoptium took api.adoptium.net offline on 2026-12-24 while it investigates a security
+# incident, and a chain that tried it would use it again as soon as it answers. The runners' macOS image has no Temurin
+# setup-java can use, so macOS jobs start with Zulu.
+# A step that fails and is recovered from still shows an error annotation in the run; the last vendor's failure fails
+# the job. The job must check out the repository before it uses this action.
+name: Set up JDK 17
+description: Installs JDK 17 from the runner image or the first vendor that works (Zulu, Corretto, Microsoft)
+
+runs:
+  using: composite
+  steps:
+    - name: Look for the runner image's Temurin JDK 17
+      id: image
+      shell: bash
+      run: |
+        bundled=false
+        if [[ "${RUNNER_OS}" != macOS && -n "${JAVA_HOME_17_X64:-}" && -d "${JAVA_HOME_17_X64}" ]]; then bundled=true; fi
+        echo "bundled=${bundled}" >>"${GITHUB_OUTPUT}"
+        echo "Temurin 17 in the runner image: ${bundled}"
+
+    - name: Temurin (runner image)
+      id: temurin
+      if: steps.image.outputs.bundled == 'true'
+      continue-on-error: true
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - name: Azul Zulu
+      id: zulu
+      if: steps.temurin.outcome != 'success'
+      continue-on-error: true
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: zulu
+        java-version: "17"
+
+    - name: Amazon Corretto
+      id: corretto
+      if: steps.zulu.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: corretto
+        java-version: "17"
+
+    - name: Microsoft Build of OpenJDK
+      if: steps.corretto.outcome == 'failure'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: microsoft
+        java-version: "17"
+
+    - name: Check the JDK
+      shell: bash
+      run: |
+        "${JAVA_HOME}/bin/java" -version 2>&1 | tee "${RUNNER_TEMP}/kggml-jdk-version.txt"
+        grep -qE 'version "17\.' "${RUNNER_TEMP}/kggml-jdk-version.txt" || {
+          echo "setup-jdk: JAVA_HOME (${JAVA_HOME}) is not a JDK 17" >&2
+          exit 1
+        }
