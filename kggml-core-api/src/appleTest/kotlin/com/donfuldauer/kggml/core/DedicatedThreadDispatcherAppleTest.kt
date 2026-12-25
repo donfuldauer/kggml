@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalNativeApi::class, ObsoleteWorkersApi::class)
+@file:OptIn(ExperimentalNativeApi::class, ExperimentalStdlibApi::class, ObsoleteWorkersApi::class)
 
 package com.donfuldauer.kggml.core
 
