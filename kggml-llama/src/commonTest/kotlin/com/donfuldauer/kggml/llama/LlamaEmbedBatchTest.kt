@@ -139,7 +139,13 @@ class LlamaEmbedBatchTest {
         val bridge = FakeLlamaBridge()
         val engine = openTestEngine(bridge, contextConfig = config)
         var tokenized = 0
-        bridge.onTokenize = { if (++tokenized == 2) engine.close() }
+        // From another thread: on Kotlin/Native, close() waits for the engine thread, so calling it there never returns.
+        bridge.onTokenize = {
+            if (++tokenized == 2) {
+                launch(Dispatchers.Default) { engine.close() }
+                while (!engine.isClosed) { /* the engine thread stays in this text's tokenization until close() began */ }
+            }
+        }
         assertFailsWith<InferenceCancelledException> { engine.embed(List(9) { "a" }) }
         assertEquals(2, tokenized)
         assertTrue(bridge.embedBatches.items.isEmpty())
