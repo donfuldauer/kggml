@@ -37,7 +37,12 @@ internal interface TokenLoopHost {
     val engine: LlamaEngine
     val model: Long
     val context: Long
+
+    /** The most tokens one sequence can have. */
     val contextLength: Int
+
+    /** The tokens the context holds, of all sequences together: at least [contextLength]. */
+    val contextCells: Int
     val session: SessionTokens
     val shifting: EngineContextShift
     val draft: LlamaDraft

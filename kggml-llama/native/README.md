@@ -203,14 +203,17 @@ it would not build a pipeline either.
   `idx >= 0` for the outputs of the last decode. kggml builds no part of llama.cpp's `common/` for it.
 - `kggml_llama_get_embeddings` returns the pooled sequence embedding (or the last token's for `POOLING_NONE`),
   optionally L2-normalized.
+- Positions (#559): models with absolute position embeddings (a loaded `position_embd` tensor: BERT, GPT-2, StarCoder,
+  some MPT) read a table row per position, and ggml aborts the process past its end. `kggml_llama_model_info.n_pos_max`
+  is its size (0 = no limit), and every call that evaluates tokens returns `KGGML_STATUS_INVALID_ARGUMENT` beyond it. A
+  llama.cpp bump must recheck the uses of `pos_embd` and look for other tables indexed by position.
 - Reranking (#416, `src/rerank.cpp`): `kggml_llama_model_is_reranker()` looks at the loaded tensors, since converted BERT
   rerankers do not set `pooling_type`: the last layer of llama.cpp's head (`cls_out`, or `cls` in Jina BERT v2 models,
   which have no `cls_out`) is as wide as the number of classifier outputs (an embedding projection or a pooler stored
   there is not) and the model is no decision model. Only such a model gets a context with
   `KGGML_LLAMA_POOLING_RANK`. `kggml_llama_rerank_tokenize()` ports `format_prompt_rerank()` of llama.cpp's server;
   `kggml_llama_embed_batch()` then scores several pairs, and value 0 of `kggml_llama_get_embeddings()` is the score.
-  `kggml_llama_model_classifier_label()` names the outputs. Keep a pair within `n_ctx_train`: BERT-style models have no
-  position embeddings beyond it. A llama.cpp bump must recheck `format_prompt_rerank()` and the uses of `cls` and `cls_out`.
+  `kggml_llama_model_classifier_label()` names the outputs. A llama.cpp bump must recheck `format_prompt_rerank()` and the uses of `cls` and `cls_out`.
 - `kggml_llama_mtmd_eval` takes images as raw RGB888 buffers (wrapped with `mtmd_bitmap_init`) or encoded bytes
   (PNG / JPEG / ..., decoded in memory by `mtmd_helper_bitmap_init_from_buf`). No temporary image file is ever
   written. The prompt contains one `kggml_llama_mtmd_default_marker()` per image. It is

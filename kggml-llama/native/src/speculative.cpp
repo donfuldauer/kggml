@@ -202,7 +202,7 @@ kggml_status catch_up(kggml_llama_speculative * spec, const std::vector<llama_to
     }
     const auto n = static_cast<int32_t>(want.size() - keep);
     if (n == 0) return KGGML_STATUS_OK;
-    if (want.size() > llama_n_ctx(spec->draft->ctx)) {
+    if (want.size() > static_cast<size_t>(usable_positions(spec->draft))) {
         return fail(KGGML_STATUS_NATIVE_FAILURE, "the history does not fit the draft context");
     }
     const int32_t n_vocab_d = llama_vocab_n_tokens(spec->draft->owner->vocab);
@@ -272,7 +272,7 @@ kggml_status propose(kggml_llama_speculative * spec, int32_t k, std::vector<llam
         drafts.push_back(token);
         if (static_cast<int32_t>(drafts.size()) == k) break; // the last draft is never decoded on the draft
         const auto pos = static_cast<int32_t>(spec->draft_history.size());
-        if (static_cast<uint32_t>(pos) + 1 > llama_n_ctx(spec->draft->ctx)) break;
+        if (pos + 1 > usable_positions(spec->draft)) break;
         const kggml_status s = draft_decode(spec, &token, 1, pos, DecodeOutputs::LAST);
         if (s == KGGML_STATUS_CANCELLED) {
             truncate_seq0(spec->draft, spec->draft_history.size());
@@ -406,7 +406,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_step(kggml_llama_speculativ
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         ("pending token " + std::to_string(pending) + " out of range").c_str());
         }
-        const auto n_ctx = static_cast<int32_t>(llama_n_ctx(target->ctx));
+        const int32_t n_ctx = kggml::llama::usable_positions(target);
         if (n_past + 1 > n_ctx) return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "the context is full");
         const auto n_batch = static_cast<int32_t>(llama_n_batch(target->ctx));
         const int32_t k_max = std::min({spec->n_draft_max, n_max_out - 1, n_ctx - n_past - 2, n_batch - 1,

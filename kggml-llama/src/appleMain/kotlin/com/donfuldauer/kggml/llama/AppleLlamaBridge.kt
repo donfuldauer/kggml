@@ -225,6 +225,7 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
             usesGpu = info.uses_gpu != 0,
             bos = info.bos,
             eos = info.eos,
+            maxPositions = info.n_pos_max,
             sizeBytes = info.size_bytes.toLong(),
             parameterCount = info.n_params.toLong(),
         )

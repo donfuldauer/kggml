@@ -125,6 +125,8 @@ internal class FakeLlamaBridge(
     val vocab: Int = 300,
     val embd: Int = 4,
     val layers: Int = 1,
+    /** `n_pos_max`: positions the model has embeddings for, `0` = no limit; evaluating beyond them fails the test (#559). */
+    val maxPositions: Int = 0,
     /** Status returned by modelLoad per requested backend kind (default OK). */
     val loadStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Status returned by contextCreate per backend kind of the model (default OK; e.g. a failed GPU warm-up). */
@@ -225,6 +227,7 @@ internal class FakeLlamaBridge(
         if (sequences.usedCells(context) + batch.tokens.size > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
         decodeStatusQueue.removeFirstOrNull()?.let { return it }
         for ((seqId, tokens) in batch.sequences.toList().groupingBy { it }.eachCount()) {
+            checkPositions(sequences.length(context, seqId) + tokens)
             setSequence(context, seqId, sequences.length(context, seqId) + tokens)
         }
         sequences.outputs[context] = batch.outputs.sum()
@@ -419,13 +422,18 @@ internal class FakeLlamaBridge(
         return RawStepResult(LlamaStatus.OK, count, k)
     }
 
+    /** llama.cpp aborts the process beyond the position table; the engine must never get there. */
+    private fun checkPositions(
+        length: Int,
+    ) = check(maxPositions == 0 || length <= maxPositions) { "$length tokens, $maxPositions positions" }
+
     override fun modelInfo(model: Long): RawModelInfo {
         checkLive(model, "model")
         return RawModelInfo(
             status = LlamaStatus.OK, vocabularySize = vocab, trainContextLength = 512, embeddingSize = embd,
             layerCount = layers, hasDecoder = true, backend = loads.items.last().second.backend,
             usesGpu = loads.items.last().second.backend != LlamaBackendKind.CPU, bos = BOS, eos = EOS,
-            sizeBytes = 1234, parameterCount = 99,
+            maxPositions = maxPositions, sizeBytes = 1234, parameterCount = 99,
         )
     }
 
@@ -504,6 +512,7 @@ internal class FakeLlamaBridge(
         val _ = sequenceLengths.remove(context)
         check(pos0 == kvLength(context)) { "decode at $pos0 but the KV cache holds ${kvLength(context)}" }
         if (abortRequested(context)) return LlamaStatus.CANCELLED
+        checkPositions(pos0 + count)
         if (pos0 + count > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
         decodeStatusQueue.removeFirstOrNull()?.let { status ->
             queuedDecodeError?.let { lastErrorText = it }
