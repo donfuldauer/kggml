@@ -547,9 +547,6 @@ final class com.donfuldauer.kggml.diffusion/DiffusionPreview { // com.donfuldaue
     final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionPreview.toString|toString(){}[0]
 }
 
-final suspend fun com.donfuldauer.kggml.diffusion/DiffusionEngine(com.donfuldauer.kggml.diffusion/DiffusionModelFiles, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.diffusion/DiffusionEngineOptions = ...): com.donfuldauer.kggml.diffusion/DiffusionEngine // com.donfuldauer.kggml.diffusion/DiffusionEngine|DiffusionEngine(com.donfuldauer.kggml.diffusion.DiffusionModelFiles;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.diffusion.DiffusionEngineOptions){}[0]
-final suspend fun com.donfuldauer.kggml.diffusion/DiffusionEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.diffusion/DiffusionEngineOptions = ...): com.donfuldauer.kggml.diffusion/DiffusionEngine // com.donfuldauer.kggml.diffusion/DiffusionEngine|DiffusionEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.diffusion.DiffusionEngineOptions){}[0]
-
 final object com.donfuldauer.kggml.diffusion/DiffusionImages { // com.donfuldauer.kggml.diffusion/DiffusionImages|null[0]
     final const val DEFAULT_CANNY_STRONG // com.donfuldauer.kggml.diffusion/DiffusionImages.DEFAULT_CANNY_STRONG|{}DEFAULT_CANNY_STRONG[0]
         final fun <get-DEFAULT_CANNY_STRONG>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionImages.DEFAULT_CANNY_STRONG.<get-DEFAULT_CANNY_STRONG>|<get-DEFAULT_CANNY_STRONG>(){}[0]
@@ -560,3 +557,6 @@ final object com.donfuldauer.kggml.diffusion/DiffusionImages { // com.donfuldaue
 
     final fun cannyEdges(com.donfuldauer.kggml.diffusion/DiffusionImage, kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.diffusion/DiffusionImage // com.donfuldauer.kggml.diffusion/DiffusionImages.cannyEdges|cannyEdges(com.donfuldauer.kggml.diffusion.DiffusionImage;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean){}[0]
 }
+
+final suspend fun com.donfuldauer.kggml.diffusion/DiffusionEngine(com.donfuldauer.kggml.diffusion/DiffusionModelFiles, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.diffusion/DiffusionEngineOptions = ...): com.donfuldauer.kggml.diffusion/DiffusionEngine // com.donfuldauer.kggml.diffusion/DiffusionEngine|DiffusionEngine(com.donfuldauer.kggml.diffusion.DiffusionModelFiles;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.diffusion.DiffusionEngineOptions){}[0]
+final suspend fun com.donfuldauer.kggml.diffusion/DiffusionEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.diffusion/DiffusionEngineOptions = ...): com.donfuldauer.kggml.diffusion/DiffusionEngine // com.donfuldauer.kggml.diffusion/DiffusionEngine|DiffusionEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.diffusion.DiffusionEngineOptions){}[0]
