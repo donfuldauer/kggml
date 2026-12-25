@@ -492,8 +492,8 @@ internal class BenchmarkRunner(
                     val mark = timeSource.markNow()
                     results = generate()
                     val seconds = mark.elapsedNow().toDouble(DurationUnit.SECONDS)
-                    fewestTokens = minOf(fewestTokens, results.minOf { it.tokens.size })
-                    results.sumOf { it.tokens.size } / seconds
+                    fewestTokens = minOf(fewestTokens, results.minOf { result -> result.tokens.size })
+                    results.sumOf { result -> result.tokens.size } / seconds
                 }
                 return rates to results
             }

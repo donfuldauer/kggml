@@ -65,6 +65,9 @@ internal class BatchSequence(val index: Int, out: SendChannel<BatchTokenEvent>, 
     /** The terminal event was sent. */
     var finished = false
 
+    /** The whole prompt is in the KV cache; its first [shared] tokens, evaluated once for all, count for sequence 0. */
+    fun promptEvaluated(shared: Int) = clock.promptEvaluated(if (index == 0) prompt.size else prompt.size - shared)
+
     companion object {
         /** No token / no output; both are never negative. */
         const val NONE = -1
@@ -161,13 +164,10 @@ internal class BatchLoop(
             s.evaluated = shared
             if (whole) {
                 s.output = 0
-                s.clock.promptEvaluated(evaluatedBy(s))
+                s.promptEvaluated(shared)
             }
         }
     }
-
-    /** The prompt tokens evaluated for [s]: the [shared] ones count for sequence 0. */
-    private fun evaluatedBy(s: BatchSequence): Int = if (s.index == 0) s.prompt.size else s.prompt.size - shared
 
     /** Samples the next token of [s] and emits it; a failure that concerns only [s] ends only [s]. */
     private suspend fun advance(s: BatchSequence) {
@@ -184,8 +184,9 @@ internal class BatchLoop(
                 emitter.emit(sampled.value) ?: StopReason.MAX_TOKENS.takeIf { emitter.limitReached }
             }
             if (reason == null) s.pending = sampled.value else complete(s, reason)
+        } catch (e: InferenceCancelledException) {
+            throw e // the engine was closed: that ends every sequence
         } catch (e: InferenceException) {
-            if (e is InferenceCancelledException) throw e // the engine was closed
             fail(s, e)
         }
     }
@@ -221,7 +222,7 @@ internal class BatchLoop(
         if (batch.isEmpty) return // the context was too full for every remaining sequence
         currentCoroutineContext().ensureActive()
         host.engine.throwOnFailure(bridge, bridge.decodeBatch(host.context, batch.build()), "kggml_llama_decode_batch")
-        for (s in prompted) if (s.evaluated == s.prompt.size) s.clock.promptEvaluated(evaluatedBy(s))
+        for (s in prompted) if (s.evaluated == s.prompt.size) s.promptEvaluated(shared)
     }
 
     /** Those of [generating] that the free cells suffice for, after ending the others with [StopReason.CONTEXT_FULL]. */

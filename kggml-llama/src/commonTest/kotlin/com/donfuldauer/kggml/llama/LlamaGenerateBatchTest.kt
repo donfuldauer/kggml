@@ -39,7 +39,7 @@ class LlamaGenerateBatchTest {
     private fun batchTest(block: suspend TestScope.() -> Unit): TestResult = runTest(timeout = 20.seconds, testBody = block)
 
     /** Sampler `i` of [bridge] generates `texts[i % texts.size]`. */
-    private fun FakeLlamaBridge.answers(vararg texts: String) = apply { scriptOf = { tokens(texts[it % texts.size]) } }
+    private fun FakeLlamaBridge.answers(vararg texts: String) = apply { sequences.scriptOf = { tokens(texts[it % texts.size]) } }
 
     private suspend fun LlamaEngine.events(prompts: List<String>, options: GenerationOptions = GenerationOptions.DEFAULT) =
         generateBatch(prompts, options).toList()
@@ -54,7 +54,7 @@ class LlamaGenerateBatchTest {
             assertEquals(listOf("xyz", "u", "vw"), results.map { it.text })
             assertTrue(results.all { it.stopReason == StopReason.END_OF_GENERATION })
             assertEquals(3, bridge.contexts.items.single().maxSequences)
-            val batches = bridge.batches.items
+            val batches = bridge.sequences.batches.items
             // The prompts in one batch (BOS + text), an output after each; then one token per unfinished sequence.
             val prompts = listOf("a", "bc", "d").flatMapIndexed { seq, text ->
                 val prompt = listOf(FakeLlamaBridge.BOS) + tokens(text)
@@ -65,8 +65,8 @@ class LlamaGenerateBatchTest {
             assertEquals(listOf(0 to "y", 2 to "w").map { (seq, t) -> Triple(seq, tokens(t).single(), true) }, batches[2])
             assertEquals(4, batches.size)
             // Outputs are numbered per decode: once sequence 1 ended, sequence 2 reads output 1.
-            assertEquals(listOf(0 to 0, 1 to 1, 2 to 2, 0 to 0, 1 to 1, 2 to 2, 0 to 0, 2 to 1, 0 to 0), bridge.samples.items)
-            assertTrue(bridge.copies.items.isEmpty(), "a BOS alone is not worth sharing")
+            assertEquals(listOf(0 to 0, 1 to 1, 2 to 2, 0 to 0, 1 to 1, 2 to 2, 0 to 0, 2 to 1, 0 to 0), bridge.sequences.samples.items)
+            assertTrue(bridge.sequences.copies.items.isEmpty(), "a BOS alone is not worth sharing")
             assertEquals(0, bridge.live.values.count { it == "sampler" })
         }
         awaitCondition { bridge.live.isEmpty() }
@@ -83,7 +83,7 @@ class LlamaGenerateBatchTest {
             assertEquals(2, engine.generateTextBatch(listOf("a", "b")).size)
             assertEquals(0, engine.sessionTokenCount)
             val context = bridge.live.entries.single { it.value == "context" }.key
-            assertEquals(0, bridge.usedCells(context))
+            assertEquals(0, bridge.sequences.usedCells(context))
             assertEquals("x", engine.generateText("abc").text, "single generations work as before")
         }
     }
@@ -95,9 +95,9 @@ class LlamaGenerateBatchTest {
             val results = engine.generateTextContinuations("hello", 3, GenerationOptions(seed = GenerationOptions.MAX_SEED - 1))
             assertEquals(listOf("p", "qr", "s"), results.map { it.text })
             assertEquals(listOf(FakeLlamaBridge.BOS) + tokens("hello"), bridge.decodes.items.single().tokens)
-            assertEquals(listOf(0 to 1, 0 to 2), bridge.copies.items)
-            assertEquals(listOf(0 to 0, 1 to 0, 2 to 0), bridge.samples.items.take(3), "all sample from the one output")
-            assertEquals(3, bridge.batches.items[0].size, "no prompt token is evaluated again")
+            assertEquals(listOf(0 to 1, 0 to 2), bridge.sequences.copies.items)
+            assertEquals(listOf(0 to 0, 1 to 0, 2 to 0), bridge.sequences.samples.items.take(3), "all sample from the one output")
+            assertEquals(3, bridge.sequences.batches.items[0].size, "no prompt token is evaluated again")
             // Seeds advance per sequence and wrap before llama.cpp's "random" sentinel.
             assertEquals(listOf(0xFFFFFFFDL.toInt(), 0xFFFFFFFEL.toInt(), 0), bridge.samplers.items.map { it.seed })
             assertEquals(listOf(6, 0, 0), results.map { assertNotNull(it.timings).promptTokens })
@@ -114,7 +114,7 @@ class LlamaGenerateBatchTest {
             // The second prompt is the prefix itself: its last token is left for its own output.
             assertEquals(20, bridge.decodes.items.single().tokens.size)
             assertEquals(listOf(23, 1, 2), results.map { assertNotNull(it.timings).promptTokens })
-            assertEquals(6, bridge.batches.items[0].size)
+            assertEquals(6, bridge.sequences.batches.items[0].size)
         }
         assertEquals(0, sharedPrefix(listOf(IntArray(MIN_SHARED_PREFIX), IntArray(MIN_SHARED_PREFIX + 1))))
         assertEquals(16, sharedPrefix(listOf(IntArray(MIN_SHARED_PREFIX + 1), IntArray(MIN_SHARED_PREFIX + 2))))
@@ -127,7 +127,7 @@ class LlamaGenerateBatchTest {
         val bridge = FakeLlamaBridge().answers("uvwxyz", "k")
         openTestEngine(bridge, contextConfig = config).use { engine ->
             val events = engine.events(listOf("a", "b".repeat(20)))
-            assertTrue(bridge.batches.items.all { it.size <= 8 }, "at most batchSize tokens")
+            assertTrue(bridge.sequences.batches.items.all { it.size <= 8 }, "at most batchSize tokens")
             val firstLong = events.indexOfFirst { it.sequence == 1 }
             assertTrue(events.take(firstLong).size >= 2, "$events")
             assertEquals("uvwxyz", events.of(0).filterIsInstance<TokenEvent.Token>().joinToString("") { it.text })
@@ -172,7 +172,7 @@ class LlamaGenerateBatchTest {
     @Test
     fun aSamplingFailureEndsOnlyItsSequence() = batchTest {
         val bridge = FakeLlamaBridge().answers("abc")
-        bridge.sampleStatus = { sampler, i -> if (sampler == 1 && i == 1) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }
+        bridge.sequences.sampleStatus = { sampler, i -> if (sampler == 1 && i == 1) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }
         openTestEngine(bridge, contextConfig = config).use { engine ->
             val events = engine.events(listOf("1", "2", "3"))
             for (sequence in listOf(0, 2)) assertIs<TokenEvent.Completed>(events.of(sequence).last())
@@ -221,7 +221,7 @@ class LlamaGenerateBatchTest {
             assertTrue("prompts[1]" in assertIs<TokenEvent.Error>(empty.first().event).exception.message.orEmpty())
             bridge.samplerStatus = LlamaStatus.INVALID_ARGUMENT
             assertEquals(2, engine.events(listOf("a", "b")).count { it.event is TokenEvent.Error })
-            assertTrue(bridge.batches.items.isEmpty() && bridge.decodes.items.isEmpty())
+            assertTrue(bridge.sequences.batches.items.isEmpty() && bridge.decodes.items.isEmpty())
         }
         for (invalid in listOf(0, LlamaContextConfig.MAX_SEQUENCES + 1)) {
             assertFailsWith<IllegalArgumentException> { LlamaContextConfig(maxSequences = invalid) }

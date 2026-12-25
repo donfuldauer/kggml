@@ -11,9 +11,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 /** The #421 checks of [NativeLlamaEngineContract] (several sequences in one context), kept apart so the class stays small. */
 @OptIn(ExperimentalKggmlApi::class)
@@ -44,8 +49,22 @@ internal object NativeBatchChecks {
         assertEquals(expected.stopReason, actual.stopReason, what)
     }
 
+    /** Every check, with a short timeout of its own so that a hang fails quickly on every platform. */
+    fun test(
+        engine: suspend (LlamaContextConfig) -> LlamaEngine,
+        write: (String, ByteArray) -> String,
+        delete: (String) -> Unit,
+    ): TestResult = runTest(timeout = 60.seconds) {
+        withContext(Dispatchers.Default) {
+            abortsEndEverySequence(engine)
+            aFullContextEndsTheSequencesOneAfterAnother(engine)
+            continuationsAreReproducibleOneByOne(engine)
+            batchesEqualSequentialGenerations(engine, write, delete)
+        }
+    }
+
     /** On the tiny Llama ([engine]) and, written with [write] and removed with [delete], the tiny recurrent model. */
-    suspend fun batchesEqualSequentialGenerations(
+    private suspend fun batchesEqualSequentialGenerations(
         engine: suspend (LlamaContextConfig) -> LlamaEngine,
         write: (String, ByteArray) -> String,
         delete: (String) -> Unit,
@@ -79,7 +98,9 @@ internal object NativeBatchChecks {
     }
 
     /** Continuation `i` of a prompt is what a single generation with seed `+ i` gives; stop rules and errors per sequence. */
-    suspend fun continuationsAreReproducibleOneByOne(engine: suspend (LlamaContextConfig) -> LlamaEngine) = engine(CONTEXT).use { e ->
+    private suspend fun continuationsAreReproducibleOneByOne(
+        engine: suspend (LlamaContextConfig) -> LlamaEngine,
+    ) = engine(CONTEXT).use { e ->
         val options = GenerationOptions(temperature = 1.5f, seed = 40, maxTokens = 12, grammar = LETTERS)
         val continuations = e.generateTextContinuations("ab z", 4, options)
         assertTrue(continuations.map { it.text }.toSet().size > 1, "different seeds: $continuations")
@@ -95,7 +116,7 @@ internal object NativeBatchChecks {
     }
 
     /** The sequences share `contextLength`: the last ones to run get what the others leave. */
-    suspend fun aFullContextEndsTheSequencesOneAfterAnother(engine: suspend (LlamaContextConfig) -> LlamaEngine) =
+    private suspend fun aFullContextEndsTheSequencesOneAfterAnother(engine: suspend (LlamaContextConfig) -> LlamaEngine) =
         engine(CONTEXT.copy(contextLength = 256)).use { e ->
             val endless = GenerationOptions.GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED, grammar = LETTERS)
             val counts = e.generateTextBatch(listOf("a", "b", "z"), endless).map { it.tokens.size }
@@ -104,7 +125,7 @@ internal object NativeBatchChecks {
         }
 
     /** An abort ends every sequence, and the engine generates again. */
-    suspend fun abortsEndEverySequence(engine: suspend (LlamaContextConfig) -> LlamaEngine) = engine(CONTEXT).use { e ->
+    private suspend fun abortsEndEverySequence(engine: suspend (LlamaContextConfig) -> LlamaEngine) = engine(CONTEXT).use { e ->
         var aborted = false
         val last = HashMap<Int, TokenEvent>()
         e.generateBatch(listOf("a", "b"), GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED)).buffer(Channel.RENDEZVOUS).collect {

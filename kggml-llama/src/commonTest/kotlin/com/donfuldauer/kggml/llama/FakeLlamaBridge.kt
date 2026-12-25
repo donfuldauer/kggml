@@ -8,9 +8,7 @@ import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
 import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
-import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.TimeSource
 
@@ -161,7 +159,7 @@ internal class FakeLlamaBridge(
      * sequence (`0 < p0 <` its length) with INVALID_ARGUMENT, changing nothing.
      */
     var partialRemoval: Boolean = true,
-) : NativeLlamaBridge {
+) : FakeHandles(), NativeLlamaBridge {
     /** Statuses the next decodes return, one each, instead of evaluating (e.g. BUFFER_TOO_SMALL: "no free KV slot"). */
     val decodeStatusQueue = ArrayDeque<Int>()
 
@@ -209,57 +207,27 @@ internal class FakeLlamaBridge(
     /** Every `contextSetLoras` call: the context and its (adapter path, scale) pairs. */
     val loraSets = ConcurrentLog<Pair<Long, List<Pair<String, Float>>>>()
 
-    private val nextHandle = AtomicInt(1000)
-    private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
     private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
 
-    // ---- several sequences (#421) ----
-
-    /** The cells of each sequence per context, by id: copied sequences share them. */
-    private val cells = HashMap<Long, HashMap<Int, List<Int>>>()
-    private var nextCell = 0
-
-    /** The outputs of the last decode per context. */
-    private val outputs = HashMap<Long, Int>()
-
-    /** The script of the `n`-th sampler created (from 0); [script] by default. */
-    var scriptOf: (sampler: Int) -> List<Int> = { script }
-
-    /** Status of sample `i` of the `n`-th sampler (OK by default); a failure sets [lastErrorText] to "no admissible token". */
-    var sampleStatus: (sampler: Int, i: Int) -> Int = { _, _ -> LlamaStatus.OK }
-    private val samplerNumber = HashMap<Long, Int>()
-
-    /** Every `decodeBatch`, as (sequence, token, output) entries. */
-    val batches = ConcurrentLog<List<Triple<Int, Int, Boolean>>>()
-    val copies = ConcurrentLog<Pair<Int, Int>>()
-
-    /** (sampler number, output) of every sample taken from a numbered output. */
-    val samples = ConcurrentLog<Pair<Int, Int>>()
-
-    /** Cells of [context] any sequence uses. */
-    fun usedCells(context: Long): Int = cells[context].orEmpty().values.flatten().toSet().size
+    /** The KV-cache sequences and the calls that work on several of them (#421). */
+    val sequences = FakeSequences()
 
     private fun setSequence(context: Long, seqId: Int, length: Int) {
-        val sequences = cells.getOrPut(context) { HashMap() }
-        val held = sequences[seqId].orEmpty()
-        sequences[seqId] = held.take(length) + List(maxOf(0, length - held.size)) { nextCell++ }
+        sequences.resize(context, seqId, length)
         if (seqId == 0) kv[context] = length
     }
 
     override fun decodeBatch(context: Long, batch: RawSequenceBatch): Int {
         checkLive(context, "context")
-        val maxSequences = contexts.items.last { !it.embeddings }.maxSequences
-        check(batch.sequences.all { it in 0 until maxSequences }) { "sequence out of range" }
-        batches.add(batch.tokens.indices.map { Triple(batch.sequences[it], batch.tokens[it], batch.outputs[it] != 0) })
-        outputs[context] = 0
+        sequences.record(context, batch, contexts.items.last { !it.embeddings }.maxSequences)
         if (abortRequested(context)) return LlamaStatus.CANCELLED
-        if (usedCells(context) + batch.tokens.size > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
+        if (sequences.usedCells(context) + batch.tokens.size > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
         decodeStatusQueue.removeFirstOrNull()?.let { return it }
         for ((seqId, tokens) in batch.sequences.toList().groupingBy { it }.eachCount()) {
-            setSequence(context, seqId, cells[context]?.get(seqId).orEmpty().size + tokens)
+            setSequence(context, seqId, sequences.length(context, seqId) + tokens)
         }
-        outputs[context] = batch.outputs.sum()
+        sequences.outputs[context] = batch.outputs.sum()
         return gate.run({ abortRequested(context) }) {
             val hook = onDecode(this, context, 0)
             if (hook == LlamaStatus.OK && abortRequested(context)) LlamaStatus.CANCELLED else hook
@@ -268,9 +236,7 @@ internal class FakeLlamaBridge(
 
     override fun memorySeqCopy(context: Long, from: Int, to: Int): Int {
         checkLive(context, "context")
-        copies.add(from to to)
-        val sequences = cells.getOrPut(context) { HashMap() }
-        sequences[to] = sequences[from].orEmpty()
+        sequences.copy(context, from, to)
         return LlamaStatus.OK
     }
 
@@ -294,7 +260,6 @@ internal class FakeLlamaBridge(
     val decodes = ConcurrentLog<DecodeCall>()
     val scores = ConcurrentLog<ScoreCall>()
     val shifts = ConcurrentLog<ShiftCall>()
-    val frees = ConcurrentLog<String>()
     val accepted = ConcurrentLog<Pair<Int, Boolean>>()
 
     /** Every `samplerAcceptTokens` call: the accepted slice and `applyGrammar` (its tokens are in [accepted] too). */
@@ -317,20 +282,11 @@ internal class FakeLlamaBridge(
     /** Every decode passes through it after its batch landed in the KV cache (call counts, blocking until aborted). */
     val gate = NativeWorkGate()
 
-    /** Live handles by kind ("model", "context", "sampler"). */
-    val live: Map<Long, String> get() = liveRef.load()
-
     fun kvLength(context: Long): Int = kv[context] ?: 0
-
-    fun alloc(kind: String): Long {
-        val h = nextHandle.addAndFetch(1).toLong()
-        liveRef.update { it + (h to kind) }
-        return h
-    }
 
     fun release(h: Long, kind: String) {
         if (h == 0L) return
-        val m = liveRef.load()
+        val m = live
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
         if (kind == "model") check(m.values.none { it != "model" }) { "model freed before its children" }
         if (kind == "mtmd") check(m.values.none { it == "chunks" }) { "projector freed before its chunks" }
@@ -338,11 +294,8 @@ internal class FakeLlamaBridge(
         if (kind == "lora") {
             check(contextLoras.none { (ctx, set) -> m[ctx] == "context" && h in set }) { "lora freed while set on a live context" }
         }
-        liveRef.update { it - h }
-        frees.add(kind)
+        free(h, kind)
     }
-
-    fun checkLive(h: Long, kind: String) = check(live[h] == kind) { "$kind $h is not live" }
 
     override fun moduleVersion(): String = "1.0.0"
     override fun upstreamVersion(): String = "b12816"
@@ -540,7 +493,7 @@ internal class FakeLlamaBridge(
             queuedDecodeError?.let { lastErrorText = it }
             return status
         }
-        outputs[context] = if (logitsLast) 1 else 0
+        sequences.outputs[context] = if (logitsLast) 1 else 0
         setSequence(context, 0, pos0 + count) // the batch lands in the cache before the hook may fail it (partial batch)
         return gate.run({ abortRequested(context) }) {
             val hook = onDecode(this, context, pos0)
@@ -569,21 +522,7 @@ internal class FakeLlamaBridge(
             }
         }
         if (status != LlamaStatus.OK) return RawScoreResult(status)
-        val rows = tokens.size - firstScored + 1
-        val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
-        val ranked = (0 until vocab).toList()
-        for (row in 0 until rows) {
-            val position = firstScored + row
-            out.tokenLogProbabilities[row] = if (position < tokens.size) fakeLogProbability(row, tokens[position]) else Float.NaN
-            ranked.sortedWith(compareByDescending<Int> { fakeLogProbability(row, it) }.thenBy { it }).take(topK).forEachIndexed { j, id ->
-                out.topTokens[row * topK + j] = id
-                out.topLogProbabilities[row * topK + j] = fakeLogProbability(row, id)
-            }
-            for (q in 0 until queriesPerRow) {
-                out.queryLogProbabilities[row * queriesPerRow + q] = fakeLogProbability(row, queries[row * queriesPerRow + q])
-            }
-        }
-        return out
+        return fakeScores(request, vocab)
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {
@@ -607,7 +546,7 @@ internal class FakeLlamaBridge(
     override fun memoryClear(context: Long): Int {
         checkLive(context, "context")
         clears += 1
-        cells.remove(context)
+        sequences.clear(context)
         kv[context] = 0
         lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         return LlamaStatus.OK
@@ -686,7 +625,7 @@ internal class FakeLlamaBridge(
         }
         val h = alloc("sampler")
         samplerPos[h] = 0
-        samplerNumber[h] = samplerNumber.size
+        sequences.addSampler(h)
         samplerTop[h] = params.topLogprobs
         return RawHandleResult(LlamaStatus.OK, h)
     }
@@ -696,19 +635,15 @@ internal class FakeLlamaBridge(
     override fun samplerSample(sampler: Long, context: Long, output: Int): RawIntResult {
         checkLive(sampler, "sampler")
         checkLive(context, "context")
-        val number = samplerNumber.getValue(sampler)
-        if (output != LAST_OUTPUT) {
-            check(output in 0 until (outputs[context] ?: 0)) { "output $output of ${outputs[context]}" }
-            samples.add(number to output)
-        }
+        val number = sequences.sampled(sampler, context, output)
         val i = samplerPos.getValue(sampler)
-        sampleStatus(number, i).takeIf { it != LlamaStatus.OK }?.let {
+        sequences.sampleStatus(number, i).takeIf { it != LlamaStatus.OK }?.let {
             lastErrorText = "no admissible token"
             return RawIntResult(it, 0)
         }
         samplerPos[sampler] = i + 1
         samplerRecords[sampler] = i..i
-        return RawIntResult(LlamaStatus.OK, scriptOf(number).getOrElse(i) { EOS })
+        return RawIntResult(LlamaStatus.OK, (sequences.scriptOf?.invoke(number) ?: script).getOrElse(i) { EOS })
     }
 
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int {
@@ -797,23 +732,6 @@ internal class FakeLlamaBridge(
         val h = alloc("chunks")
         chunkPositions[h] = (text + (if (addSpecial) 1 else 0) + mediaTokens) to media.size
         return RawHandleResult(LlamaStatus.OK, h)
-    }
-
-    /** The positions [item] occupies, or `null` when it would not decode / convert. */
-    private fun fakeMediaTokens(item: RawMedia): Int? {
-        fun ByteArray.startsWith(magic: ByteArray) = size >= magic.size && magic.indices.all { this[it] == magic[it] }
-        fun audioTokens(frames: Long, rate: Int): Int? {
-            val converted = frames * AUDIO_RATE / rate
-            return if (converted < 2) null else (((converted + AUDIO_CHUNK - 1) / AUDIO_CHUNK) * AUDIO_TOKENS).toInt()
-        }
-        return when (item.kind) {
-            RawMedia.KIND_IMAGE_RGB -> IMAGE_TOKENS.takeIf { (item.data as ByteArray).size == item.width * item.height * 3 }
-            RawMedia.KIND_IMAGE_ENCODED -> IMAGE_TOKENS.takeIf { (item.data as ByteArray).startsWith(IMAGE_MAGIC) }
-            RawMedia.KIND_AUDIO_PCM_F32 -> audioTokens((item.data as FloatArray).size.toLong() / item.channels, item.sampleRate)
-            RawMedia.KIND_AUDIO_PCM_S16 -> audioTokens((item.data as ShortArray).size.toLong() / item.channels, item.sampleRate)
-            RawMedia.KIND_AUDIO_ENCODED -> AUDIO_TOKENS.takeIf { (item.data as ByteArray).startsWith(AUDIO_MAGIC) }
-            else -> null
-        }
     }
 
     override fun mtmdChunksFree(chunks: Long) {

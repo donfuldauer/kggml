@@ -105,9 +105,12 @@ internal sealed interface BenchmarkScenario {
             const val MAX_TOKENS: Int = 64
             const val MIN_GENERATED_TOKENS: Int = 32
 
+            /** How many numbers each prompt asks for: more than fit in [MAX_TOKENS]. */
+            private const val NUMBERS: Int = 200
+
             /** Prompts that do not reach the end of the answer early, and part at their first words. */
             fun prompts(): List<String> = List(SEQUENCES) { i ->
-                "${i + 1}. Count from ${i * 200 + 1} to ${i * 200 + 200}, separated by spaces:"
+                "${i + 1}. Count from ${i * NUMBERS + 1} to ${(i + 1) * NUMBERS}, separated by spaces:"
             }
         }
     }
