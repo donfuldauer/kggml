@@ -2,14 +2,18 @@
 // its multimodal add-on each compile it.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <deque>
 #include <mutex>
+#include <new>
 
 namespace kggml::llama {
 
 /// A mutex for whole decodes and encodes: waiters get it in the order they came, so an engine that decodes in a loop
-/// cannot keep the others out, as it could with a std::mutex. Allocates nothing. Not recursive.
+/// cannot keep the others out, as it could with a std::mutex. Not recursive.
 class TurnLock {
 public:
     TurnLock() = default;
@@ -23,25 +27,26 @@ public:
     template <typename Aborted>
     [[nodiscard]] bool lock(Aborted aborted) {
         std::unique_lock<std::mutex> guard(mutex_);
-        if (!held_ && first_ == nullptr) {
+        if (!held_ && waiting_.empty()) {
             held_ = true;
             return true;
         }
-        Waiter self;
-        Waiter ** end = &first_;
-        while (*end != nullptr) end = &(*end)->next;
-        *end = &self;
-        while (held_ || first_ != &self) {
+        const uint64_t ticket = next_ticket_++;
+        bool queued = true;
+        try {
+            waiting_.push_back(ticket);
+        } catch (const std::bad_alloc &) {
+            queued = false; // out of memory: takes the lock whenever it is free, out of order
+        }
+        while (held_ || (queued && waiting_.front() != ticket)) {
             if (aborted()) {
-                Waiter ** at = &first_;
-                while (*at != &self) at = &(*at)->next;
-                *at = self.next;
+                if (queued) waiting_.erase(std::find(waiting_.begin(), waiting_.end(), ticket));
                 changed_.notify_all(); // the next in line may have been waiting for this one only
                 return false;
             }
             changed_.wait_for(guard, kAbortPoll);
         }
-        first_ = self.next;
+        if (queued) waiting_.pop_front();
         held_ = true;
         return true;
     }
@@ -53,15 +58,12 @@ public:
     }
 
 private:
-    struct Waiter {
-        Waiter * next = nullptr;
-    };
-
     static constexpr std::chrono::milliseconds kAbortPoll{5};
 
     std::mutex mutex_;
     std::condition_variable changed_;
-    Waiter * first_ = nullptr; // on the stacks of the waiting lock() calls, the longest-waiting first
+    std::deque<uint64_t> waiting_; // the tickets of the waiting lock() calls, the longest-waiting first
+    uint64_t next_ticket_ = 0;
     bool held_ = false;
 };
 
