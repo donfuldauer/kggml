@@ -78,10 +78,7 @@ jobs:
           git submodule update --init --force --depth=1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./.github/actions/setup-jdk
 
       # No Gradle cache, as in release.yml's publish job: these runtimes ship in the release and snapshot jars, so they
       # are built only from what this run downloads, never from a cache another run wrote, and the run (which may build
