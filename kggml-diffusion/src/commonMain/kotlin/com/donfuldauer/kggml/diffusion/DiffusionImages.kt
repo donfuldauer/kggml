@@ -40,6 +40,7 @@ public object DiffusionImages {
      * @param inverse black edges on white instead.
      * @throws IllegalArgumentException when [image] is not RGB or too large, or a value is out of range.
      */
+    @Suppress("LongParameterList") // stable-diffusion.cpp's Canny settings, all optional
     public fun cannyEdges(
         image: DiffusionImage,
         highThreshold: Float = DEFAULT_CANNY_THRESHOLD,

@@ -64,8 +64,9 @@ import kotlinx.cinterop.value
  * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path), and so do live
  * previews (#410) and the images of a batch (#422), each copied once into a `ByteArray`. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The init /
- * mask pixels of an image-to-image request and a control image (#419) are pinned (`usePinned`, which does not block the
- * GC) for the call and read in place, never copied. The library is linked dynamically (`KggmlDiffusion.framework`), so there is nothing to load at runtime.
+ * mask pixels of an image-to-image request and a control image (#419) are pinned (`usePinned`, which does not block
+ * the GC) for the call and read in place, never copied. The library is linked dynamically
+ * (`KggmlDiffusion.framework`), so there is nothing to load at runtime.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object AppleDiffusionBridge : NativeDiffusionBridge {
