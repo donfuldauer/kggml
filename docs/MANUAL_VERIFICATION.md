@@ -466,3 +466,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
   `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
   [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")
+- [ ] [#421] Speed-up of parallel sequences on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
+  `llama-qwen05-q4km-parallel` and add `batchedSpeedup` to the module README —
+  [`benchmarks/README.md`](../benchmarks/README.md) ("Parallel workload")

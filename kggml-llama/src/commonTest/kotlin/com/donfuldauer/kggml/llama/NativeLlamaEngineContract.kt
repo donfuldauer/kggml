@@ -86,6 +86,10 @@ abstract class NativeLlamaEngineContract {
         withContext(Dispatchers.Default, block)
     }
 
+    private fun batchTest(block: suspend CoroutineScope.() -> Unit): TestResult = runTest(timeout = 60.seconds) {
+        withContext(Dispatchers.Default, block)
+    }
+
     protected suspend fun cpuEngine(contextConfig: LlamaContextConfig = SMALL): LlamaEngine =
         LlamaEngine(modelPath, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2), contextConfig)
 
@@ -341,6 +345,22 @@ abstract class NativeLlamaEngineContract {
 
     @Test
     fun embeddingsOfAListEqualSingleCalls() = nativeTest { NativeEmbeddingChecks.batchesEqualSingleCalls { cpuEngine(it) } }
+
+    /** #421: several sequences in one context (bodies in NativeBatchChecks.kt), each with a short timeout of its own. */
+    @Test
+    fun batchedGenerationsEqualSequentialOnes() = batchTest {
+        NativeBatchChecks.batchesEqualSequentialGenerations({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)
+    }
+
+    @Test
+    fun continuationsAreReproducibleOneByOne() = batchTest { NativeBatchChecks.continuationsAreReproducibleOneByOne { cpuEngine(it) } }
+
+    @Test
+    fun aFullContextEndsBatchedSequencesOneAfterAnother() =
+        batchTest { NativeBatchChecks.aFullContextEndsTheSequencesOneAfterAnother { cpuEngine(it) } }
+
+    @Test
+    fun abortsEndEveryBatchedSequence() = batchTest { NativeBatchChecks.abortsEndEverySequence { cpuEngine(it) } }
 
     /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test

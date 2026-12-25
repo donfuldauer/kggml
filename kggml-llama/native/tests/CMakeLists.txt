@@ -25,6 +25,7 @@ include(GoogleTest)
 
 add_executable(
     kggml_llama_tests
+    test_decode_batch.cpp
     test_embed_batch.cpp
     test_errors.cpp
     test_model.cpp

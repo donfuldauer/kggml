@@ -37,6 +37,7 @@ engine.close()
 | KV cache types (experimental, #295) | `LlamaEngine(modelPath, KvCacheConfig(keyType, valueType), …)`, `kvCacheConfig` | Store keys and values as F16 (default), `Q8_0` or `Q4_0` (llama.cpp `type_k` / `type_v`): about 1/2 or 1/4 of the F16 cache memory, so a longer context fits. See [KV cache types](#kv-cache-types). |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Batched embeddings (experimental, #417) | `embed(texts, normalize = true): List<FloatArray>`, `LlamaContextConfig.embeddingMaxSequences` | Several texts per `llama_decode()` call for indexing. See [Batched embeddings](#batched-embeddings). |
+| Parallel sequences (experimental, #421) | `LlamaContextConfig.maxSequences`, `generateBatch(prompts, options): Flow<BatchTokenEvent>`, `generateContinuations(prompt, count, options)`, `generateTextBatch()`, `generateTextContinuations()` | Several prompts, or several continuations of one, generated at once in one context: one `llama_decode()` call per step for all. See [Parallel sequences](#parallel-sequences). |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
 | Speculative decoding (experimental, #299) | `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`, `speculativeStats`, `resetSpeculativeStats()` | A small draft model with the same tokenizer proposes tokens the model verifies in one batched decode with its own sampler: the same output (sampler settings, grammar, seed), faster when drafts are accepted. Text prompts only. See [Speculative decoding](#speculative-decoding). |
@@ -328,6 +329,45 @@ as a sequence of its own. The vectors equal those of `embed(text)` up to floatin
   Qwen2.5-0.5B Q4_K_M took 1.13x less time in batches than one by one (6.5 instead of 5.8 texts/s, 4-core x86_64 cloud
   VM, median of 5). GPU backends have not been measured yet. The `:benchmarks` scenario `llama-qwen05-q4km-embeddings`
   measures both ways on your hardware ([benchmarks/README.md](../benchmarks/README.md)).
+
+## Parallel sequences
+
+An engine opened with `LlamaContextConfig(maxSequences = n)` (experimental, #421) generates up to `n` texts at once:
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun titles(engine: LlamaEngine, article: String): List<String> =
+    engine.generateTextContinuations("$article\n\nTitle:", count = 4, GenerationOptions(maxTokens = 16, seed = 1)).map { it.text }
+```
+
+`generateBatch(prompts)` takes different prompts, `generateContinuations(prompt, count)` forks one. Both stream
+`BatchTokenEvent(sequence, event)`, where `sequence` is the index of the prompt or continuation and `event` what
+`generate` would send; the `generateText...` variants return one `GenerationResult` per sequence.
+
+- **Options per sequence.** `GenerationOptions` apply to each sequence on its own: sampler state, grammar, stop sequences,
+  `maxTokens`. Sequence `i` samples with `seed + i`, so continuation `i` can be repeated alone with `generate`; without
+  a seed each gets a random one. With greedy options all continuations of a prompt are the same.
+- **Same output.** Greedy output equals that of `generate`, up to the floating-point differences of batched decoding,
+  which can turn a near-tie between two tokens.
+- **Shared context.** All sequences together fit in `contextLength`: size it for the prompts plus everything they
+  generate. Prompts that do not fit fail with `InvalidInputException` before anything is evaluated. When the context
+  fills, the sequences with the highest index end with `CONTEXT_FULL` and the others go on in their space.
+- **Shared prefixes.** A prefix of 16 tokens or more that all prompts have in common (a system prompt, a document) is
+  evaluated and stored once, and so is the prompt of all continuations. `TokenEvent.Completed.timings.promptTokens`
+  counts it for sequence 0 only.
+- **Prompt cache, sessions, context shifting.** A batch does not use the engine's session and leaves it empty:
+  `reusePromptCache` has no effect, there is no context shift, and a conversation to continue is saved first with
+  `saveSession()`. `generate`, `chat`, `score`, `saveSession` and `restoreSession` work on their one sequence whatever
+  `maxSequences` is.
+- **Errors.** A sampling failure ends its sequence only. A failed decode, `abortActiveGeneration()` and `close()` end
+  every unfinished sequence with the same `TokenEvent.Error`; cancelling the collector stops them all.
+- **Memory.** The KV cache is sized by `contextLength`, not by `maxSequences`. The state of recurrent and hybrid models
+  (Mamba, RWKV, LFM2) is allocated once per sequence.
+- **Not combined** with a draft model: `LlamaDraftModel` with `maxSequences > 1` is rejected when the engine is created.
+- **Speed.** On a CPU, where one sequence already keeps the cores busy, four short prompts of 64 tokens each ran 1.35x
+  faster in one batch than one after the other with Qwen2.5-0.5B Q4_K_M (67 instead of 49 tokens/s in total, 4-core
+  x86_64 cloud VM, median of 5). GPU backends have not been measured yet. The `:benchmarks` scenario
+  `llama-qwen05-q4km-parallel` measures both ways on your hardware ([benchmarks/README.md](../benchmarks/README.md)).
 
 ## LoRA adapters
 

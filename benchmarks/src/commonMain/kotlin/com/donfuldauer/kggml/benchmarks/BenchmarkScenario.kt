@@ -94,6 +94,24 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * [SEQUENCES] different prompts, greedy, [MAX_TOKENS] tokens each: one `LlamaEngine.generate` call after the other,
+     * then all of them in one `generateBatch` call (#421), on the same engine and with full prefills. `invalid` when a
+     * repetition generates fewer than [MIN_GENERATED_TOKENS] tokens for a prompt.
+     */
+    data class LlamaParallel(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val SEQUENCES: Int = 4
+            const val MAX_TOKENS: Int = 64
+            const val MIN_GENERATED_TOKENS: Int = 32
+
+            /** Prompts that do not reach the end of the answer early, and part at their first words. */
+            fun prompts(): List<String> = List(SEQUENCES) { i ->
+                "${i + 1}. Count from ${i * 200 + 1} to ${i * 200 + 200}, separated by spaces:"
+            }
+        }
+    }
+
     /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
     data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -129,6 +147,7 @@ internal sealed interface BenchmarkScenario {
                         resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
                     )
                     LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model())
+                    LlamaWorkload.PARALLEL -> LlamaParallel(id, model())
                 }
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
                 BenchmarkEngine.TRANSCRIBE -> TranscribeRun(

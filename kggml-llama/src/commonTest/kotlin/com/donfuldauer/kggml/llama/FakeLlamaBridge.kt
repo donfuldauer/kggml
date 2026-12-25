@@ -214,6 +214,66 @@ internal class FakeLlamaBridge(
     private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
 
+    // ---- several sequences (#421) ----
+
+    /** The cells of each sequence per context, by id: copied sequences share them. */
+    private val cells = HashMap<Long, HashMap<Int, List<Int>>>()
+    private var nextCell = 0
+
+    /** The outputs of the last decode per context. */
+    private val outputs = HashMap<Long, Int>()
+
+    /** The script of the `n`-th sampler created (from 0); [script] by default. */
+    var scriptOf: (sampler: Int) -> List<Int> = { script }
+
+    /** Status of sample `i` of the `n`-th sampler (OK by default); a failure sets [lastErrorText] to "no admissible token". */
+    var sampleStatus: (sampler: Int, i: Int) -> Int = { _, _ -> LlamaStatus.OK }
+    private val samplerNumber = HashMap<Long, Int>()
+
+    /** Every `decodeBatch`, as (sequence, token, output) entries. */
+    val batches = ConcurrentLog<List<Triple<Int, Int, Boolean>>>()
+    val copies = ConcurrentLog<Pair<Int, Int>>()
+
+    /** (sampler number, output) of every sample taken from a numbered output. */
+    val samples = ConcurrentLog<Pair<Int, Int>>()
+
+    /** Cells of [context] any sequence uses. */
+    fun usedCells(context: Long): Int = cells[context].orEmpty().values.flatten().toSet().size
+
+    private fun setSequence(context: Long, seqId: Int, length: Int) {
+        val sequences = cells.getOrPut(context) { HashMap() }
+        val held = sequences[seqId].orEmpty()
+        sequences[seqId] = held.take(length) + List(maxOf(0, length - held.size)) { nextCell++ }
+        if (seqId == 0) kv[context] = length
+    }
+
+    override fun decodeBatch(context: Long, batch: RawSequenceBatch): Int {
+        checkLive(context, "context")
+        val maxSequences = contexts.items.last { !it.embeddings }.maxSequences
+        check(batch.sequences.all { it in 0 until maxSequences }) { "sequence out of range" }
+        batches.add(batch.tokens.indices.map { Triple(batch.sequences[it], batch.tokens[it], batch.outputs[it] != 0) })
+        outputs[context] = 0
+        if (abortRequested(context)) return LlamaStatus.CANCELLED
+        if (usedCells(context) + batch.tokens.size > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
+        decodeStatusQueue.removeFirstOrNull()?.let { return it }
+        for ((seqId, tokens) in batch.sequences.toList().groupingBy { it }.eachCount()) {
+            setSequence(context, seqId, cells[context]?.get(seqId).orEmpty().size + tokens)
+        }
+        outputs[context] = batch.outputs.sum()
+        return gate.run({ abortRequested(context) }) {
+            val hook = onDecode(this, context, 0)
+            if (hook == LlamaStatus.OK && abortRequested(context)) LlamaStatus.CANCELLED else hook
+        }
+    }
+
+    override fun memorySeqCopy(context: Long, from: Int, to: Int): Int {
+        checkLive(context, "context")
+        copies.add(from to to)
+        val sequences = cells.getOrPut(context) { HashMap() }
+        sequences[to] = sequences[from].orEmpty()
+        return LlamaStatus.OK
+    }
+
     /** Invoked by every [tokenize]. */
     var onTokenize: () -> Unit = {}
 
@@ -480,7 +540,8 @@ internal class FakeLlamaBridge(
             queuedDecodeError?.let { lastErrorText = it }
             return status
         }
-        kv[context] = pos0 + count // the batch lands in the cache before the hook may fail it (partial batch)
+        outputs[context] = if (logitsLast) 1 else 0
+        setSequence(context, 0, pos0 + count) // the batch lands in the cache before the hook may fail it (partial batch)
         return gate.run({ abortRequested(context) }) {
             val hook = onDecode(this, context, pos0)
             when {
@@ -528,19 +589,25 @@ internal class FakeLlamaBridge(
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {
         checkLive(context, "context")
         check(p1 < 0)
+        if (seqId != 0) {
+            check(p0 == 0) { "only whole sequences other than the session are removed" }
+            setSequence(context, seqId, 0)
+            return LlamaStatus.OK
+        }
         seqRemoves.add(p0)
         lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         if (!partialRemoval && p0 > 0 && p0 < kvLength(context)) {
             lastErrorText = "partial sequence removal is not supported by this model's memory"
             return LlamaStatus.INVALID_ARGUMENT
         }
-        kv[context] = minOf(kvLength(context), p0)
+        setSequence(context, 0, minOf(kvLength(context), p0))
         return LlamaStatus.OK
     }
 
     override fun memoryClear(context: Long): Int {
         checkLive(context, "context")
         clears += 1
+        cells.remove(context)
         kv[context] = 0
         lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         return LlamaStatus.OK
@@ -619,19 +686,29 @@ internal class FakeLlamaBridge(
         }
         val h = alloc("sampler")
         samplerPos[h] = 0
+        samplerNumber[h] = samplerNumber.size
         samplerTop[h] = params.topLogprobs
         return RawHandleResult(LlamaStatus.OK, h)
     }
 
     override fun samplerFree(sampler: Long) = release(sampler, "sampler")
 
-    override fun samplerSample(sampler: Long, context: Long): RawIntResult {
+    override fun samplerSample(sampler: Long, context: Long, output: Int): RawIntResult {
         checkLive(sampler, "sampler")
         checkLive(context, "context")
+        val number = samplerNumber.getValue(sampler)
+        if (output != LAST_OUTPUT) {
+            check(output in 0 until (outputs[context] ?: 0)) { "output $output of ${outputs[context]}" }
+            samples.add(number to output)
+        }
         val i = samplerPos.getValue(sampler)
+        sampleStatus(number, i).takeIf { it != LlamaStatus.OK }?.let {
+            lastErrorText = "no admissible token"
+            return RawIntResult(it, 0)
+        }
         samplerPos[sampler] = i + 1
         samplerRecords[sampler] = i..i
-        return RawIntResult(LlamaStatus.OK, script.getOrElse(i) { EOS })
+        return RawIntResult(LlamaStatus.OK, scriptOf(number).getOrElse(i) { EOS })
     }
 
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int {

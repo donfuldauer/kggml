@@ -322,6 +322,7 @@ class BenchmarkOptionsTest {
         assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options(null, null)))
         assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options("generate", null)))
         assertEquals(BenchmarkScenario.LlamaEmbeddings("s", "target.gguf"), BenchmarkScenario.from(options("embeddings", null)))
+        assertEquals(BenchmarkScenario.LlamaParallel("s", "target.gguf"), BenchmarkScenario.from(options("parallel", null)))
         val speculative = options("speculative", "draft.gguf")
         assertEquals(LlamaWorkload.SPECULATIVE, speculative.llamaWorkload)
         assertEquals(WhisperWorkload.TRANSCRIBE, speculative.workload, "the whisper workload keeps its default")
@@ -458,6 +459,16 @@ class BenchmarkRunnerFailureTest {
         assertFailsWith<CancellationException> {
             BenchmarkRunner(options, readFile = { throw CancellationException("stop") }).run(scenario)
         }
+    }
+}
+
+class ParallelWorkloadTest {
+    @Test
+    fun thePromptsAreFixedAndDifferFromTheirFirstCharacter() {
+        val prompts = BenchmarkScenario.LlamaParallel.prompts()
+        assertEquals(BenchmarkScenario.LlamaParallel.SEQUENCES, prompts.size)
+        assertEquals(prompts.size, prompts.map { it.first() }.toSet().size)
+        assertEquals(prompts, BenchmarkScenario.LlamaParallel.prompts())
     }
 }
 
