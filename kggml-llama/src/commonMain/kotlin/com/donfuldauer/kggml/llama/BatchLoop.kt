@@ -82,7 +82,8 @@ internal class BatchSequence(val index: Int, out: SendChannel<BatchTokenEvent>, 
  * The sequences share the context's cells. A prefix common to all prompts is evaluated once, in sequence 0, and copied
  * (`kggml_llama_memory_seq_cp` shares the cells). The cells the prompts need are set aside first; when the free ones no
  * longer suffice for one token per generating sequence, those with the highest index stop with
- * [StopReason.CONTEXT_FULL], as does a sequence that reaches [TokenLoopHost.contextLength]. A finished sequence's cells go to the others.
+ * [StopReason.CONTEXT_FULL], as does a sequence that reaches [TokenLoopHost.contextLength]. A finished sequence's cells
+ * go to the others.
  */
 internal class BatchLoop(
     private val host: TokenLoopHost,
@@ -112,17 +113,7 @@ internal class BatchLoop(
         shared = sharedPrefix(sequences.map { it.prompt })
         sequences.forEach { it.cells = it.prompt.size - shared }
         val needed = shared + sequences.sumOf { it.cells.toLong() }
-        if (needed + sequences.size > host.contextCells) {
-            throw InvalidInputException(
-                "${sequences.size} prompt(s) need $needed tokens and one more each for output; the context they share " +
-                    "holds ${host.contextCells} (LlamaContextConfig.contextLength)",
-            )
-        }
-        sequences.firstOrNull { it.prompt.size >= host.contextLength }?.let {
-            throw InvalidInputException(
-                "prompts[${it.index}] is ${it.prompt.size} tokens; a sequence of this model fits ${host.contextLength} (incl. output)",
-            )
-        }
+        checkRoom(host, sequences, needed)
         free = host.contextCells - needed.toInt()
         for (s in sequences) {
             val own = options.forSequence(s.index)
@@ -232,17 +223,16 @@ internal class BatchLoop(
 
     /** Those of [generating] that the free cells suffice for, after ending the others with [StopReason.CONTEXT_FULL]. */
     private suspend fun fitting(generating: List<BatchSequence>): List<BatchSequence> {
-        val (full, growing) = generating.partition { shared + it.cells >= host.contextLength }
-        full.forEach { stopFull(it) }
-        var count = growing.size
-        while (count > free) stopFull(growing[--count])
-        return growing.take(count)
-    }
-
-    private suspend fun stopFull(s: BatchSequence) {
-        s.pending = BatchSequence.NONE
-        complete(s, StopReason.CONTEXT_FULL)
-        release(s)
+        val left = generating.toMutableList()
+        while (true) {
+            val s = left.firstOrNull { shared + it.cells >= host.contextLength }
+                ?: left.lastOrNull().takeIf { left.size > free }
+                ?: return left
+            left.remove(s)
+            s.pending = BatchSequence.NONE
+            complete(s, StopReason.CONTEXT_FULL)
+            release(s)
+        }
     }
 
     /** Gives the cells of the finished [s] to the other sequences. */
@@ -261,6 +251,24 @@ internal class BatchLoop(
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
         if (bridge.abortRequested(host.context)) throw InferenceCancelledException("generation was aborted")
     }
+}
+
+/**
+ * Checks that the [needed] cells of all prompts, and each prompt by itself, leave room for output.
+ *
+ * @throws InvalidInputException if they do not.
+ */
+private fun checkRoom(host: TokenLoopHost, sequences: List<BatchSequence>, needed: Long) {
+    if (needed + sequences.size > host.contextCells) {
+        throw InvalidInputException(
+            "${sequences.size} prompt(s) need $needed tokens and one more each for output; the context they share " +
+                "holds ${host.contextCells} (LlamaContextConfig.contextLength)",
+        )
+    }
+    val long = sequences.firstOrNull { it.prompt.size >= host.contextLength } ?: return
+    throw InvalidInputException(
+        "prompts[${long.index}] is ${long.prompt.size} tokens; a sequence of this model fits ${host.contextLength} (incl. output)",
+    )
 }
 
 /** Collects the tokens of one [RawSequenceBatch] of at most [capacity]. */

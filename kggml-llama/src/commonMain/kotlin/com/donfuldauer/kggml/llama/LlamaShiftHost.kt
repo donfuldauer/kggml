@@ -244,12 +244,15 @@ internal fun NativeLlamaBridge.embeddingTokens(
     name: String = "text",
 ): IntArray {
     val tokens = tokenizeText(model, text, addSpecial = true, parseSpecial = false)
-    if (tokens.isEmpty()) throw InvalidInputException("$name produced no tokens")
-    if (maxPositions in 1..<minOf(limit, tokens.size)) {
-        throw InvalidInputException(
-            "$name is ${tokens.size} tokens, more than the $maxPositions positions the model has embeddings for (its training context)",
-        )
+    val problem = when {
+        tokens.isEmpty() -> "produced no tokens"
+
+        maxPositions in 1..<minOf(limit, tokens.size) ->
+            "is ${tokens.size} tokens, more than the $maxPositions positions the model has embeddings for (its training context)"
+
+        tokens.size > limit -> "is ${tokens.size} tokens, longer than embeddingContextLength ($limit)"
+
+        else -> return tokens
     }
-    if (tokens.size > limit) throw InvalidInputException("$name is ${tokens.size} tokens, longer than embeddingContextLength ($limit)")
-    return tokens
+    throw InvalidInputException("$name $problem")
 }

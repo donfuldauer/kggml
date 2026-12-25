@@ -66,8 +66,8 @@ protected:
 TEST(LlamaPositions, TheModelInfoNamesTheLimit) {
     EXPECT_EQ(position_limit(load(tiny_bert_reranker_path()).get()), kTinyRerankCtxTrain);
     EXPECT_EQ(position_limit(load(tiny_gpt2_model_path()).get()), kTinyGpt2CtxTrain);
-    for (const auto & path : {tiny_model_path(), tiny_qwen3_reranker_path(), tiny_jina_embedder_path(),
-                              tiny_mamba_model_path()}) {
+    for (const auto & path :
+         {tiny_model_path(), tiny_qwen3_reranker_path(), tiny_jina_embedder_path(), tiny_mamba_model_path()}) {
         EXPECT_EQ(position_limit(load(path).get()), 0) << path;
     }
 }
