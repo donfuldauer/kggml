@@ -293,7 +293,8 @@ val image = engine.generateImage(
 | `gpuLayers = 0` with a GPU backend | `offload_params_to_cpu`: weights stay in host memory and stream to the GPU per graph (stable-diffusion.cpp has no per-layer offload; any other value keeps the weights on the GPU). |
 | `cpuThreads`, `useFlashAttention`, `useMmap` | `n_threads` (`AUTO_THREADS` = performance cores), flash attention in every module, mmap of the weight files. |
 
-`DiffusionEngineOptions.keepTextEncoderOnCpu` / `keepVaeOnCpu` save GPU memory; `weightType` converts the weights at
+With a GPU backend, `DiffusionEngineOptions.keepTextEncoderOnCpu` / `keepVaeOnCpu` run the text encoders / the VAE (and
+the TAESD) on the CPU: less GPU memory, slower prompt encoding / image decoding. `weightType` converts the weights at
 load time (`sd_type_t`).
 
 On Metal the load also checks memory (#239): when the model files the GPU would hold plus a 1 GiB compute reserve do not
@@ -480,6 +481,21 @@ With an SD 1.5 checkpoint and `control_v11p_sd15_canny` (original layout), on th
 3. On a GPU backend, once more with `keepControlNetOnCpu = true`: a similar picture, less GPU memory, slower steps.
 4. In the showcase's Diffusion Image Studio, set the ControlNet file, draw a sketch with a finger and generate (a scribble
    ControlNet follows it best); then **Use the result's edges** and generate with another prompt.
+
+### Manual check: text encoder and VAE on the CPU (#549)
+
+On a real GPU (a Mac or iPhone with Metal, an Android phone or a desktop with the Vulkan add-on), with SD-Turbo or SD 1.5
+and the same prompt and seed throughout. For each of the four configurations below: load the engine with an explicit
+`BackendConfig(ComputeBackend.GPU_METAL)` or `GPU_VULKAN` and `allowBackendFallback = false`, check that `activeBackend`
+is that GPU, generate, read the GPU memory of the process **while the engine is still loaded** (Activity Monitor / Xcode's
+memory report, `nvidia-smi`, `adb shell dumpsys gpu`) and note the time per phase, then `closeAndAwait()` before the next
+load. A load that throws `BackendUnavailableException` is not a measurement; record it separately.
+
+1. Neither option: the reference.
+2. `keepTextEncoderOnCpu = true`: less GPU memory (about the text encoder's weights, 250 MB in f16 for SD 1.x), a similar
+   picture.
+3. `keepVaeOnCpu = true`: less GPU memory, above all during the final decode, which is slower; a similar picture.
+4. Both: the least GPU memory, and denoising as fast as in configuration 1.
 
 ### Manual check: OpenCL on an Adreno phone
 
