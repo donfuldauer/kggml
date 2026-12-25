@@ -466,3 +466,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#417] Speed-up of batched embeddings on a GPU (Metal on a Mac, Vulkan / OpenCL on Android): run the scenario
   `llama-qwen05-q4km-embeddings` and add `batchedSpeedup` to the module README —
   [`benchmarks/README.md`](../benchmarks/README.md) ("Embeddings workload")
+- [ ] [#551] On a physical iPhone, a Whisper Studio transcription on Metal whose app goes to the background while the
+  model is still loading completes on the CPU, and the engine is back on Metal in the foreground (step 5) —
+  [`samples/kggml-showcase/README.md` ("iOS background stress")](../samples/kggml-showcase/README.md#ios-background-stress-cpu_only-vs-metal)

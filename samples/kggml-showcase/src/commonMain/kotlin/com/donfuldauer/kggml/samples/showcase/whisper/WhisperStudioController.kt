@@ -548,6 +548,8 @@ class WhisperStudioController(
         val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
+                // Its saved foreground configuration is outdated from here on; installed again below.
+                closeBackgroundFallback()
                 current.reinitialize(config)
                 loadedConfig = config
             }
@@ -599,18 +601,28 @@ class WhisperStudioController(
                 streamChunkSizesMs = if (it.modelPath.trim() == loaded.modelPath) loaded.streamChunkSizesMs else emptyList(),
             )
         }
+        // Before the caller transcribes: an app that is already in the background (it may have gone there while the
+        // model loaded) queues the move to the CPU here, on the main thread, ahead of the transcription (#551).
         updateBackgroundFallback()
         return loaded
     }
 
+    /**
+     * Installs the background fallback of the loaded model unless the stress test is on. One already installed stays:
+     * it holds the configuration to restore when the app returns to the foreground.
+     */
     private fun updateBackgroundFallback() {
-        backgroundFallback?.close()
-        backgroundFallback = null
+        if (mutableState.value.backgroundStress) return closeBackgroundFallback()
         val loaded = transcriber ?: return
-        if (mutableState.value.backgroundStress) return
+        if (backgroundFallback != null) return
         backgroundFallback = loaded.installBackgroundFallback(scope) { failure ->
             mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
         }
+    }
+
+    private fun closeBackgroundFallback() {
+        backgroundFallback?.close()
+        backgroundFallback = null
     }
 
     /**
@@ -624,8 +636,7 @@ class WhisperStudioController(
     }
 
     private fun releaseTranscriber() {
-        backgroundFallback?.close()
-        backgroundFallback = null
+        closeBackgroundFallback()
         transcriber?.close()
         transcriber = null
         loadedConfig = null

@@ -194,7 +194,8 @@ callback.
   the model again, since the profile is applied when an engine is created. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
   the CPU (see the root README, "Whisper and llama on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
-  the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
+  the engine to `CPU_ONLY` while the app is in the background, also when the app went there while the model was still
+  loading. With **Background stress test** on, that fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono
@@ -501,6 +502,9 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    was running at the moment of backgrounding it is aborted and the stream ends with an `InferenceCancelledException`
    error card; otherwise dictation continues on the CPU in the background. On return the engine is back on Metal
    and a new dictation works normally.
+5. Keep the toggle off and **Metal** selected, force-quit the app and open it again. Start a file transcription with a
+   large model and switch apps at once, while the model is still loading; return after 30 s. The app was not
+   terminated and the transcript is complete. A transcription started now reports **Metal** again.
 
 ### Metal on the iOS simulator and on an iPhone
 

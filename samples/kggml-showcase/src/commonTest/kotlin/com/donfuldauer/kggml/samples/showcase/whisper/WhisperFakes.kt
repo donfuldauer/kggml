@@ -113,6 +113,13 @@ class FakeTranscriber(
     var fallbackCloses = 0
         private set
 
+    /** Whether a background fallback was installed at each [stream], [transcribe] and [detectLanguage] call, in order. */
+    val fallbackAtInference = mutableListOf<Boolean>()
+
+    private fun recordInference() {
+        fallbackAtInference += fallbackInstalls > fallbackCloses
+    }
+
     override val activeBackend: ComputeBackend
         get() = ComputeBackend.resolve(config.backend, available)
 
@@ -132,6 +139,7 @@ class FakeTranscriber(
         fitAudio: Boolean,
         sileroVad: Boolean,
     ): Flow<TranscriptionEvent> = flow {
+        recordInference()
         streamWordTimestamps += wordTimestamps
         streamFitAudio += fitAudio
         streamOptions += studioStreamingOptions(wordTimestamps, fitAudio, sileroVad)
@@ -169,6 +177,7 @@ class FakeTranscriber(
         sileroVad: Boolean,
         onEvent: suspend (TranscriptionEvent) -> Unit,
     ): FileTranscript {
+        recordInference()
         transcribedFiles += audio
         transcribeDecodings += decoding
         transcribeWordTimestamps += wordTimestamps
@@ -191,6 +200,7 @@ class FakeTranscriber(
     }
 
     override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
+        recordInference()
         detectedFiles += audio
         delay(transcribeDelayMs)
         detectionFailure?.let { throw it }
