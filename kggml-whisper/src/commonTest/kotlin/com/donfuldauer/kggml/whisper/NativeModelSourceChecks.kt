@@ -13,7 +13,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 
 /** The #418 checks of [NativeWhisperEngineContract]: models read from a descriptor range and from memory. */
 @OptIn(ExperimentalKggmlApi::class)
@@ -60,18 +60,27 @@ internal class NativeModelSourceChecks(
         }
         val expected = expected()
         embedded { path ->
-            val file = OpenFile(path)
-            val source = ModelSource.FileDescriptor(file.fd, OFFSET.toLong(), model.size.toLong())
-            val engines = coroutineScope { List(3) { async { load(source) } }.awaitAll() }
-            file.close()
-            for (engine in engines) engine.use { assertEquals(expected, segments(it)) }
+            OpenFile(path).use { file ->
+                val source = ModelSource.FileDescriptor(file.fd, OFFSET.toLong(), model.size.toLong())
+                supervisorScope {
+                    val loads = List(3) { async { load(source) } }
+                    try {
+                        val engines = loads.awaitAll()
+                        file.close()
+                        for (engine in engines) assertEquals(expected, segments(engine))
+                    } finally {
+                        for (load in loads) runCatching { load.await() }.onSuccess { it.close() }
+                    }
+                }
+            }
         }
         embedded { path ->
-            val file = OpenFile(path)
-            load(ModelSource.FileDescriptor(file.fd, OFFSET.toLong(), model.size.toLong())).use { engine ->
-                file.close()
-                val _ = engine.reinitialize(BackendConfig.CPU) // from the engine's own duplicate
-                assertEquals(expected, segments(engine))
+            OpenFile(path).use { file ->
+                load(ModelSource.FileDescriptor(file.fd, OFFSET.toLong(), model.size.toLong())).use { engine ->
+                    file.close()
+                    val _ = engine.reinitialize(BackendConfig.CPU) // from the engine's own duplicate
+                    assertEquals(expected, segments(engine))
+                }
             }
         }
     }

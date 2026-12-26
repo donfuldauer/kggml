@@ -3,14 +3,23 @@ package com.donfuldauer.kggml.models
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Path
 
-/** Java cannot wrap a descriptor number, but Linux and macOS name every open descriptor `/dev/fd/<number>`. */
+/**
+ * Java cannot wrap a descriptor number, but Linux and macOS name every open descriptor `/dev/fd/<number>`. Linux opens
+ * the file again under that name, which checks the file's permissions again and would block on a pipe.
+ */
 internal actual fun openDescriptor(fd: Int): ModelByteSource {
     if (System.getProperty("os.name").startsWith("Windows")) {
         throw ModelFileSystemException("reading a model from a file descriptor is not supported on Windows")
     }
+    val name = "/dev/fd/$fd"
+    if (!Files.isRegularFile(Path.of(name))) {
+        throw ModelFileSystemException("file descriptor $fd is not open or not a regular file")
+    }
     try {
-        val file = RandomAccessFile("/dev/fd/$fd", "r")
+        val file = RandomAccessFile(name, "r")
         var opened = false
         try {
             return JvmDescriptorSource(file, file.channel.size()).also { opened = true }

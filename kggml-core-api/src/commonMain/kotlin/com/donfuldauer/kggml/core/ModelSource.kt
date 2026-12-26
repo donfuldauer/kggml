@@ -49,6 +49,11 @@ public sealed interface ModelSource {
      * streams has no offsets to read at; copy such a model to a file first. A range that ends after the file, or a model
      * that ends after the range, fails with [ModelLoadException].
      *
+     * **The file must not change** while an engine or `LlamaModel` loaded from it is open, as with a model loaded by
+     * path: `LlamaEngine` may keep the weights mapped from the file (`BackendConfig.useMmap = false` reads them into
+     * memory instead), and `WhisperEngine.reinitialize` reads the file again. Overwriting or truncating it in place can
+     * change results, fail the reload or crash the process. Copy a document that others may edit to a file of your own.
+     *
      * **File offset.** Loads read at explicit positions, so the descriptor's own file offset does not matter and several
      * loads may use one descriptor at once. One exception: when `LlamaEngine` maps the model into memory and the system
      * does not let it open the file again, it moves the offset during the load and puts it back. Do not read from the

@@ -14,7 +14,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -63,11 +63,11 @@ internal class NativeModelSourceChecks(
         // Memory-mapped at 4096, read into memory at 4100 (an asset of an APK).
         for (offset in listOf(4096, 4100)) {
             embedded(offset) { path ->
-                val file = OpenFile(path)
-                val source = ModelSource.FileDescriptor(file.fd, offset.toLong(), model.size.toLong())
-                load(source).use { engine ->
-                    file.close() // allowed as soon as the factory has returned
-                    assertEquals(expected, reply(engine), "offset $offset")
+                OpenFile(path).use { file ->
+                    load(ModelSource.FileDescriptor(file.fd, offset.toLong(), model.size.toLong())).use { engine ->
+                        file.close() // allowed as soon as the factory has returned
+                        assertEquals(expected, reply(engine), "offset $offset")
+                    }
                 }
             }
         }
@@ -82,12 +82,20 @@ internal class NativeModelSourceChecks(
         if (!fileDescriptorsSupported) return
         val expected = expected()
         embedded(offset = 4096) { path ->
-            val file = OpenFile(path)
-            val source = ModelSource.FileDescriptor(file.fd, 4096, model.size.toLong())
-            val models = coroutineScope { List(3) { async { LlamaModel(source, config) } }.awaitAll() }
-            file.close()
-            for (shared in models) {
-                shared.use { loaded -> List(2) { loaded.newEngine(context) }.forEach { it.use { e -> assertEquals(expected, reply(e)) } } }
+            OpenFile(path).use { file ->
+                val source = ModelSource.FileDescriptor(file.fd, 4096, model.size.toLong())
+                supervisorScope {
+                    val loads = List(3) { async { LlamaModel(source, config) } }
+                    try {
+                        val models = loads.awaitAll()
+                        file.close()
+                        for (shared in models) {
+                            repeat(2) { shared.newEngine(context).use { assertEquals(expected, reply(it)) } }
+                        }
+                    } finally {
+                        for (load in loads) runCatching { load.await() }.onSuccess { it.close() }
+                    }
+                }
             }
         }
     }

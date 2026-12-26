@@ -1169,28 +1169,37 @@ public:
     whisper_context * load(const whisper_context_params & params) override {
         position_ = 0;
         missing_ = 0;
+        tensors_ = 0;
         whisper_model_loader loader{};
         loader.context = this;
         loader.read = [](void * self, void * output, size_t n) -> size_t {
             return static_cast<ReaderInput *>(self)->read(output, n);
         };
-        loader.eof = [](void * self) -> bool { return static_cast<const ReaderInput *>(self)->missing_ > 0; };
+        loader.eof = [](void * self) -> bool { return static_cast<ReaderInput *>(self)->at_end(); };
         loader.close = [](void * /*self*/) {};
         return whisper_init_with_params_no_state(&loader, params);
     }
 
     /// whisper.cpp does not check how much a loader read: a model cut inside a tensor would load with the rest of that
-    /// tensor missing. A complete model is over-read by exactly one tensor header (three int32).
+    /// tensor missing, and one cut before the first tensor as an "empty model for testing". A complete model is
+    /// over-read by exactly one tensor header (three int32).
     [[nodiscard]] std::string load_problem() const override {
         if (reader_.source().error() != 0) {
             return "reading " + name_ + " failed: " + kggml::source::error_text(reader_.source().error());
         }
         constexpr uint64_t kTensorHeader = 3 * sizeof(int32_t);
-        if (missing_ != 0 && missing_ != kTensorHeader) return name_ + " is truncated";
+        if (missing_ != 0 && (missing_ != kTensorHeader || tensors_ == 0)) return name_ + " is truncated";
         return {};
     }
 
 private:
+    /// whisper.cpp asks once per tensor, after reading its header, and nowhere else.
+    bool at_end() {
+        if (missing_ > 0) return true;
+        ++tensors_;
+        return false;
+    }
+
     /// Never lets whisper.cpp see uninitialised memory: bytes past the end are zero.
     size_t read(void * output, size_t n) {
         const size_t got = reader_.read_at(position_, output, n);
@@ -1206,6 +1215,7 @@ private:
     std::string name_;
     uint64_t position_ = 0;
     uint64_t missing_ = 0; // bytes requested past the end
+    uint64_t tensors_ = 0; // tensor headers read
 };
 
 // ---- Logging (#302) ----------------------------------------------------------------------------------------

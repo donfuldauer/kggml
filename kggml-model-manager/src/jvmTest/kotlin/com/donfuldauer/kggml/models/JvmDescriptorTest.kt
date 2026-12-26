@@ -3,11 +3,14 @@ package com.donfuldauer.kggml.models
 import com.donfuldauer.kggml.core.ModelSource
 import java.io.File
 import java.io.FileDescriptor
+import java.io.FileInputStream
+import java.io.FilterInputStream
 import java.io.RandomAccessFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /** [ModelInspector] on a real file descriptor (#418). */
 class JvmDescriptorTest {
@@ -45,5 +48,25 @@ class JvmDescriptorTest {
             file.delete()
         }
         assertFailsWith<ModelFileSystemException> { ModelInspector.inspect(ModelSource.FileDescriptor(1 shl 20)) }
+    }
+
+    @Test
+    fun aPipeIsRejectedWithoutReadingIt() {
+        if (windows) return
+        val process = ProcessBuilder("cat").start() // its output is a pipe that stays empty
+        try {
+            val output = generateSequence<Any>(process.inputStream) { stream ->
+                FilterInputStream::class.java.getDeclaredField("in").run {
+                    isAccessible = true
+                    if (stream is FilterInputStream) get(stream) else null
+                }
+            }.last() as FileInputStream
+            val error = assertFailsWith<ModelFileSystemException> {
+                ModelInspector.inspect(ModelSource.FileDescriptor(number(output.fd)))
+            }
+            assertTrue(error.message!!.contains("not a regular file"), error.message)
+        } finally {
+            process.destroy()
+        }
     }
 }

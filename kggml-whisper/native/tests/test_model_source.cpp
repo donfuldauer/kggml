@@ -3,6 +3,7 @@
 #include "kggml_whisper.h"
 #include "tiny_model.hpp"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -118,6 +119,17 @@ TEST(WhisperModelSource, ATruncatedModelIsRejectedWhereverItEnds) {
         EXPECT_EQ(buffer_status(bytes.data(), bytes.size() - cut), KGGML_STATUS_MODEL_LOAD_FAILED) << cut;
     }
     EXPECT_EQ(buffer_status(bytes.data(), bytes.size() - 1), KGGML_STATUS_MODEL_LOAD_FAILED);
+    expect_error_contains("truncated");
+}
+
+TEST(WhisperModelSource, AModelWithoutTensorsIsTruncated) {
+    const auto & bytes = model_bytes();
+    const std::string first = "encoder.positional_embedding";
+    const auto name = std::search(bytes.begin(), bytes.end(), first.begin(), first.end());
+    ASSERT_NE(name, bytes.end());
+    // Before the name: n_dims, the name's length, the type and two dimensions.
+    const size_t end = static_cast<size_t>(name - bytes.begin()) - 5 * sizeof(int32_t);
+    EXPECT_EQ(buffer_status(bytes.data(), end), KGGML_STATUS_MODEL_LOAD_FAILED);
     expect_error_contains("truncated");
 }
 

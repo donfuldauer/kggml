@@ -85,7 +85,8 @@ public object ModelInspector {
     /**
      * Inspects the model an engine would load from [source], e.g. an uncompressed Android asset, before loading it. A
      * [ModelSource.Path] is opened with [fileSystem]; a file descriptor is only read during the call, at explicit
-     * positions, and not closed.
+     * positions, and not closed. On the desktop JVM the file is opened again through the descriptor, so there the process
+     * must still be allowed to read it.
      *
      * Experimental (#418).
      *
