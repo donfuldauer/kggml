@@ -27,8 +27,8 @@
  * Several contexts of one model may be created, used and freed on different threads at the same time (#415): a loaded
  * model is read-only. Only kggml_llama_lora_load() and kggml_llama_lora_free() change it, so call them while no other
  * call uses the model (load adapters right after the model, free them right before it); a loaded adapter may be set on
- * several contexts, each with its own scale. ggml's OpenCL backend cannot compute for several contexts at once, so
- * calls on contexts of OpenCL models wait for each other, one llama_decode() at a time.
+ * several contexts, each with its own scale. ggml's OpenCL backend computes one graph at a time, so calls on
+ * contexts of OpenCL models wait for each other in order, one llama_decode() at a time.
  */
 #ifndef KGGML_LLAMA_H
 #define KGGML_LLAMA_H
@@ -89,7 +89,9 @@ typedef struct kggml_llama_model kggml_llama_model;
 
 /**
  * Model-load progress callback (0.0 .. 1.0), invoked on the loading thread. Return 1 to continue, 0 to abort
- * the load; kggml_llama_model_load() then returns KGGML_STATUS_CANCELLED.
+ * the load; kggml_llama_model_load() then returns KGGML_STATUS_CANCELLED. A load onto the OpenCL backend holds the turn
+ * that other contexts' calls wait for (#415) while it runs the callback: report or cancel there, but never wait for
+ * another thread's kggml_llama_* call.
  */
 typedef int32_t (*kggml_llama_progress_callback)(float progress, void * user_data);
 

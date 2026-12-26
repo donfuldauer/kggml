@@ -56,7 +56,7 @@ KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * 
                                                           int32_t decoded);
 
 /**
- * The lock around every use of a backend that cannot compute for several contexts at once (OpenCL, #415), held by an
+ * The lock around every use of a backend that computes one graph at a time (OpenCL, #415), held by an
  * add-on while it computes on the backend of a model or decodes into a context with llama.cpp directly. Not recursive:
  * call no kggml_llama_* function that decodes, loads or frees while holding it.
  */

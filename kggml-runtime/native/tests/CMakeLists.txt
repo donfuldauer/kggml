@@ -168,3 +168,39 @@ if(NOT KGGML_RUNTIME_MONOLITHIC)
 endif()
 
 gtest_discover_tests(kggml_runtime_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-runtime")
+
+# The patched ggml-opencl.cpp of :kggml-runtime-opencl on a stub OpenCL library (#564): several engines at once, no
+# device. Linux hosts only: that is where CI runs ThreadSanitizer, and the module itself ships for Android only.
+set(KGGML_OPENCL_NATIVE_DIR "${PROJECT_SOURCE_DIR}/../../kggml-runtime-opencl/native")
+set(KGGML_OPENCL_HEADERS_DIR "${KGGML_OPENCL_NATIVE_DIR}/third_party/OpenCL-Headers")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT KGGML_RUNTIME_MONOLITHIC)
+    if(NOT EXISTS "${KGGML_OPENCL_HEADERS_DIR}/CL/cl.h")
+        message(FATAL_ERROR "missing ${KGGML_OPENCL_HEADERS_DIR}: run `git submodule update --init` (OpenCL-Headers)")
+    endif()
+    include("${KGGML_OPENCL_NATIVE_DIR}/cmake/kggml-ggml-opencl-patch.cmake")
+    set(_opencl_source_dir "${KGGML_GGML_SOURCE_DIR}/src/ggml-opencl")
+    set(_opencl_patched "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/ggml-opencl.cpp")
+    kggml_patch_ggml_opencl("${_opencl_source_dir}/ggml-opencl.cpp" "${_opencl_patched}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_opencl_source_dir}/ggml-opencl.cpp")
+    # Upstream code, so without the first-party warnings. The options are the Android build's, except that the kernel
+    # sources are not embedded: the stub never compiles them.
+    add_library(kggml_test_ggml_opencl STATIC "${_opencl_patched}" "${_opencl_source_dir}/cl-program-cache.cpp")
+    target_include_directories(
+        kggml_test_ggml_opencl
+        SYSTEM
+        PRIVATE "${_opencl_source_dir}" "${KGGML_GGML_SOURCE_DIR}/src" "${KGGML_OPENCL_HEADERS_DIR}"
+    )
+    target_compile_definitions(
+        kggml_test_ggml_opencl
+        PRIVATE GGML_OPENCL_SOA_Q GGML_OPENCL_USE_ADRENO_KERNELS GGML_OPENCL_TARGET_VERSION=300
+    )
+    target_link_libraries(kggml_test_ggml_opencl PUBLIC kggml::ggml)
+    set_target_properties(kggml_test_ggml_opencl PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules")
+
+    add_executable(kggml_opencl_tests opencl/test_opencl_backend.cpp opencl/stub_opencl.cpp)
+    target_include_directories(kggml_opencl_tests SYSTEM PRIVATE "${KGGML_OPENCL_HEADERS_DIR}")
+    target_compile_definitions(kggml_opencl_tests PRIVATE CL_TARGET_OPENCL_VERSION=300)
+    target_link_libraries(kggml_opencl_tests PRIVATE kggml_test_ggml_opencl GTest::gtest_main)
+    kggml_test_warnings(kggml_opencl_tests)
+    gtest_discover_tests(kggml_opencl_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-runtime" TIMEOUT 120)
+endif()

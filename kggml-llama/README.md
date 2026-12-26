@@ -421,8 +421,8 @@ val titles = model.newEngine(LlamaContextConfig(contextLength = 1024), cpuThread
   Qwen2.5-0.5B Q4_K_M on a 4-core x86_64 cloud VM, four engines with one thread each generated 50 tokens/s in total
   (one engine with four threads: 41; medians of 2 runs). With four threads for each of the four engines, a benchmark of
   this kind had not finished after five minutes. Expect the same of engines with models of their own.
-- **GPU.** Metal and Vulkan contexts compute independently. ggml's OpenCL backend cannot compute for two contexts at
-  once, so there all llama engines of the process take turns, one decode at a time. On every backend a projector
+- **GPU.** Metal and Vulkan contexts compute independently. ggml's OpenCL backend computes one graph at a
+  time, so there all llama engines of the process take turns, one decode at a time. On every backend a projector
   encodes one image or audio clip at a time. Engines get their turns in the order they ask; an abort ends the wait.
 - **Memory.** In the run above each engine added 31 MiB to a process that held 463 MiB of weights once (2048-token
   contexts, most of them unused). `sharedModelPeakRam` of `:kggml-model-manager` adds up estimates for one model. The

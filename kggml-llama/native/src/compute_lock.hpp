@@ -9,8 +9,11 @@ namespace kggml::llama {
 /// Held around every use of a model's backend: weights, KV cache data and llama_process(). Contexts of one model (and of
 /// different ones) run concurrently on the CPU, Metal and Vulkan, whose per-context backends share only locked device
 /// state. ggml's OpenCL backend instead gives every context of a device the same backend object, with one set of
-/// cl_kernel arguments and scratch buffers, so its users take turns: the lock is one for the process, and a no-op for
-/// models on any other backend. Not recursive. It cannot cover other libraries that use OpenCL.
+/// cl_kernel arguments and scratch buffers. Kggml's patch of that backend already runs one graph or transfer at a time,
+/// whatever library asks (kggml/backend_transfer.hpp, #317, #564). This lock adds what a mutex inside the backend cannot
+/// give: llama's contexts take turns in order, and one that is aborted stops waiting. It is one for the process, and a
+/// no-op for models on any other backend. Not recursive. Always taken before the backend's mutex, never while holding
+/// it.
 class ComputeLock {
 public:
     /// Waits as long as it takes. `always` takes the lock whatever the model's backend, for work on another one.

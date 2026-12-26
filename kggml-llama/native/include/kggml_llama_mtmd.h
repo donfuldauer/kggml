@@ -88,7 +88,9 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mt
 
 /**
  * Loads a multimodal projector GGUF (mmproj) for `model` (mtmd_init_from_file). MODEL_LOAD_FAILED when the file
- * is missing or not a projector compatible with the model. `params` may be NULL (defaults, model backend).
+ * is missing or not a projector compatible with the model. `params` may be NULL (defaults, model backend). Load GPU
+ * backend modules first (kggml_runtime_load_backend): whether this call waits for its turn on OpenCL (#415) is decided
+ * from the backends registered when it starts.
  */
 KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
                                                         const kggml_llama_mtmd_params * params,

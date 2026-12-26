@@ -12,7 +12,8 @@
 # every remaining "not implemented" abort (#238, see below).
 #
 # It also serializes tensor transfers and graph compute behind one mutex and makes an OpenCL error inside a transfer
-# throw instead of aborting (#317, see below).
+# throw instead of aborting (#317, see below), and with them everything else that writes the state all contexts of a
+# device share: its lazy creation, the kernel compilation and the reference count (#564, see below).
 #
 # It also turns off by default the Adreno KQ GQA image kernels that give wrong results for head dim 128 with GQA 4 or 8
 # (#343, see below); their environment variables can still turn them on.
@@ -55,6 +56,11 @@ function(_kggml_opencl_replace_all content_var old new label)
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
     set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
+# Fails unless `text` occurs exactly once: upstream code the patch relies on without changing it.
+function(_kggml_opencl_expect_once content text label)
+    _kggml_opencl_replace_once(content "${text}" "${text}" "${label}")
 endfunction()
 
 function(kggml_patch_ggml_opencl src out)
@@ -314,6 +320,178 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     const kggml::backend_transfer::transfer_scope kggml_transfer(true); // kggml #317: serialized, errors throw
 ]=]
         "clear_transfer_scope"
+    )
+
+    # kggml #564: engines on several threads also share what the scopes above do not cover: ggml_cl_init() creates the
+    # device's one backend context on first use, alloc_buffer compiles its kernels, supports_op compiles the argmax /
+    # argsort kernels (and reads the others), and creating and freeing a ggml_backend_t counts references without an
+    # atomic, the last free releasing the image pools. Two engines that load or close at the same time raced there. They
+    # now hold the same mutex; errors still abort there (or throw inside a transfer, as before). The mutex is taken
+    # after ggml_backend_opencl_reg()'s own one, never before it. Tested on a stub OpenCL library with
+    # ThreadSanitizer: kggml-runtime/native/tests/opencl/.
+    _kggml_opencl_replace_once(_content
+"static ggml_backend_opencl_context * ggml_cl_init(ggml_backend_dev_t dev) {
+"
+"static ggml_backend_opencl_context * ggml_cl_init(ggml_backend_dev_t dev) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: created once
+"
+        "cl_init_scope"
+    )
+    _kggml_opencl_replace_once(_content
+"static void ggml_cl_free(ggml_backend_t backend) {
+"
+"static void ggml_cl_free(ggml_backend_t backend) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: ref_count, image pools
+"
+        "cl_free_scope"
+    )
+    _kggml_opencl_replace_once(_content
+"static ggml_backend_buffer_t ggml_backend_opencl_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buffer_type, size_t size) {
+"
+"static ggml_backend_buffer_t ggml_backend_opencl_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buffer_type, size_t size) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: compiles the kernels
+"
+        "alloc_buffer_scope"
+    )
+    _kggml_opencl_replace_once(_content
+"ggml_backend_t ggml_backend_opencl_init(void) {
+    ggml_backend_dev_t dev = ggml_backend_reg_dev_get(ggml_backend_opencl_reg(), 0);
+"
+"ggml_backend_t ggml_backend_opencl_init(void) {
+    ggml_backend_dev_t dev = ggml_backend_reg_dev_get(ggml_backend_opencl_reg(), 0);
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: ref_count
+"
+        "opencl_init_scope"
+    )
+    _kggml_opencl_replace_once(_content
+"static ggml_backend_t ggml_backend_opencl_device_init(ggml_backend_dev_t dev, const char * params) {
+"
+"static ggml_backend_t ggml_backend_opencl_device_init(ggml_backend_dev_t dev, const char * params) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: ref_count
+"
+        "device_init_scope"
+    )
+    _kggml_opencl_replace_once(_content
+"static bool ggml_backend_opencl_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
+"
+"static bool ggml_backend_opencl_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: compiles argmax / argsort
+"
+        "device_supports_op_scope"
+    )
+    # get_buffer_type rewrote the device's one buffer type on every call, while other threads read it through the pointer
+    # an earlier call returned: write it once.
+    _kggml_opencl_replace_once(_content
+"    auto * dev_ctx = static_cast<ggml_backend_opencl_device_context *>(dev->context);
+
+    dev_ctx->buffer_type = ggml_backend_buffer_type{"
+"    const kggml::backend_transfer::transfer_scope kggml_transfer(false); // kggml #564: written once
+    auto * dev_ctx = static_cast<ggml_backend_opencl_device_context *>(dev->context);
+    if (dev_ctx->buffer_type.device != nullptr) {
+        return &dev_ctx->buffer_type;
+    }
+
+    dev_ctx->buffer_type = ggml_backend_buffer_type{"
+        "device_get_buffer_type_once"
+    )
+
+    # Upstream releases the context but never the ggml_backend_t itself (the other ggml backends delete it): a small leak
+    # per engine, found by that test.
+    _kggml_opencl_replace_once(_content
+"static void ggml_backend_opencl_free(ggml_backend_t backend) {
+    ggml_cl_free(backend);
+"
+"static void ggml_backend_opencl_free(ggml_backend_t backend) {
+    ggml_cl_free(backend);
+    delete backend; // kggml #564: leaked upstream
+"
+        "opencl_free_delete"
+    )
+
+    # The callbacks without a scope were checked one by one for #564: they read what ggml_cl_init() or the device probe
+    # wrote once, change only the caller's own buffer, or make OpenCL calls without a kernel. Upstream leaves the others
+    # NULL. A ggml bump that fills one in or adds one fails here until it is checked too.
+    _kggml_opencl_expect_once("${_content}"
+[=[static ggml_backend_i ggml_backend_opencl_i = {
+    /* .get_name                = */ ggml_backend_opencl_name,
+    /* .free                    = */ ggml_backend_opencl_free,
+    /* .set_tensor_async        = */ NULL,  /* ggml_backend_opencl_set_tensor_async */
+    /* .get_tensor_async        = */ NULL,  /* ggml_backend_opencl_get_tensor_async */
+    /* .set_tensor_2d_async     = */ NULL,
+    /* .get_tensor_2d_async     = */ NULL,
+    /* .cpy_tensor_async        = */ NULL,  /* ggml_backend_opencl_cpy_tensor_async */
+    /* .synchronize             = */ ggml_backend_opencl_synchronize,
+    /* .graph_plan_create       = */ NULL,
+    /* .graph_plan_free         = */ NULL,
+    /* .graph_plan_update       = */ NULL,
+    /* .graph_plan_compute      = */ NULL,
+    /* .graph_compute           = */ ggml_backend_opencl_graph_compute,
+    /* .event_record            = */ NULL,
+    /* .event_wait              = */ NULL,
+    /* .graph_optimize          = */ NULL,
+};]=]
+        "backend_callbacks"
+    )
+    _kggml_opencl_expect_once("${_content}"
+[=[static ggml_backend_buffer_i ggml_backend_opencl_buffer_interface = {
+    /* .free_buffer     = */ ggml_backend_opencl_buffer_free_buffer,
+    /* .get_base        = */ ggml_backend_opencl_buffer_get_base,
+    /* .init_tensor     = */ ggml_backend_opencl_buffer_init_tensor,
+    /* .memset_tensor   = */ NULL,
+    /* .set_tensor      = */ ggml_backend_opencl_buffer_set_tensor,
+    /* .get_tensor      = */ ggml_backend_opencl_buffer_get_tensor,
+    /* .set_tensor_2d   = */ NULL,
+    /* .get_tensor_2d   = */ NULL,
+    /* .cpy_tensor      = */ NULL,
+    /* .clear           = */ ggml_backend_opencl_buffer_clear,
+    /* .reset           = */ ggml_backend_opencl_buffer_reset,
+    /* .set_tensor_n    = */ NULL,
+    /* .get_tensor_n    = */ NULL,
+    /* .cpy_tensor_n    = */ NULL,
+};]=]
+        "buffer_callbacks"
+    )
+    _kggml_opencl_expect_once("${_content}"
+[=[static ggml_backend_buffer_type_i ggml_backend_opencl_buffer_type_interface = {
+    /* .get_name            = */ ggml_backend_opencl_buffer_type_get_name,
+    /* .alloc_buffer        = */ ggml_backend_opencl_buffer_type_alloc_buffer,
+    /* .alloc_buffer_n      = */ NULL,
+    /* .get_alignment       = */ ggml_backend_opencl_buffer_type_get_alignment,
+    /* .get_max_size        = */ ggml_backend_opencl_buffer_type_get_max_size,
+    /* .get_alloc_size      = */ ggml_backend_opencl_buffer_type_get_alloc_size,
+    /* .get_alloc_size_n    = */ NULL,
+    /* .is_host             = */ NULL,
+};]=]
+        "buffer_type_callbacks"
+    )
+    _kggml_opencl_expect_once("${_content}"
+[=[struct ggml_backend_device_i ggml_backend_opencl_device_i = {
+    /* .get_name             = */ ggml_backend_opencl_device_get_name,
+    /* .get_description      = */ ggml_backend_opencl_device_get_description,
+    /* .get_memory           = */ ggml_backend_opencl_device_get_memory,
+    /* .get_type             = */ ggml_backend_opencl_device_get_type,
+    /* .get_props            = */ ggml_backend_opencl_device_get_props,
+    /* .init_backend         = */ ggml_backend_opencl_device_init,
+    /* .get_buffer_type      = */ ggml_backend_opencl_device_get_buffer_type,
+    /* .get_host_buffer_type = */ NULL,
+    /* .buffer_from_host_ptr = */ ggml_backend_opencl_device_buffer_from_ptr,
+    /* .supports_op          = */ ggml_backend_opencl_device_supports_op,
+    /* .supports_buft        = */ ggml_backend_opencl_device_supports_buft,
+    /* .offload_op           = */ NULL,
+    /* .event_new            = */ NULL,
+    /* .event_free           = */ NULL,
+    /* .event_synchronize    = */ NULL,
+};]=]
+        "device_callbacks"
+    )
+    _kggml_opencl_expect_once("${_content}"
+[=[static struct ggml_backend_reg_i ggml_backend_opencl_reg_i = {
+    /* .get_name         = */ ggml_backend_opencl_reg_get_name,
+    /* .device_count     = */ ggml_backend_opencl_reg_device_count,
+    /* .device_get       = */ ggml_backend_opencl_reg_device_get,
+    /* .get_proc_address = */ NULL,
+};]=]
+        "registry_callbacks"
     )
 
     # #343: the Adreno KQ GQA image kernels kernel_mul_mat_f16_f32_l4_x8_gqa4_img (GQA ratio 8) and
