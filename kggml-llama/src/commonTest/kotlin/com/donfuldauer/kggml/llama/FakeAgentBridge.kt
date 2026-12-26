@@ -57,7 +57,7 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
             lastErrorText = "agent: unexpected end of template"
             return LlamaAgentHandle(LlamaStatus.INVALID_ARGUMENT)
         }
-        return LlamaAgentHandle(LlamaStatus.OK, host.alloc("agent-templates"))
+        return LlamaAgentHandle(LlamaStatus.OK, host.alloc("agent-templates", model))
     }
 
     override fun templatesFree(templates: Long) = host.release(templates, "agent-templates")
@@ -89,7 +89,7 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
             if (request.generation != LlamaChatAbi.GENERATION_NONE) append("<assistant>")
             if (continues) append(contents.last())
         }
-        val handle = host.alloc("agent-session")
+        val handle = host.alloc("agent-session", templates)
         state[handle] = Session(prompt, if (continues) contents.last() else "")
         return LlamaAgentHandle(LlamaStatus.OK, handle)
     }
