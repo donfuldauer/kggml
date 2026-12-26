@@ -603,6 +603,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
+        # A failed test run must never come back from the build cache as a pass (issue #571).
+        run_step g-failed-tests ./scripts/tests/test-failed-tests-not-cached.sh
         # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
         run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
         # The samples against this checkout, as the Ubuntu job does: packaged (APKs, the minimal one with its native

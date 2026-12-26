@@ -665,6 +665,12 @@ expect_exact(
     ["scripts/tests/test-sample-sdk.sh"],
     {"ci_apple_device", "ci_linux", "ci_samples_packaging", "shell_lint"},
 )
+# The Ubuntu job runs it after `./gradlew check`, so a change to the test alone must start that job.
+expect_exact(
+    "test-failed-tests-not-cached.sh -> Linux, which runs it",
+    ["scripts/tests/test-failed-tests-not-cached.sh"],
+    {"ci_linux", "shell_lint"},
+)
 expect_exact(
     "commonTest Kotlin only -> Linux + macOS only (drops Windows, skips native/release/packaging)",
     ["kggml-core-api/src/commonTest/kotlin/com/donfuldauer/kggml/core/BackendConfigTest.kt"],
