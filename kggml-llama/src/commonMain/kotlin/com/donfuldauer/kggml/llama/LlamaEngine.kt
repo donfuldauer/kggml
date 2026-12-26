@@ -1566,7 +1566,7 @@ public class LlamaEngine internal constructor(
                 modelPath,
                 backendConfig,
                 contextConfig,
-                options,
+                options.copy(loraAdapters = options.loraAdapters.toList()), // the caller may change theirs while it loads
                 bridges,
                 availableBackends,
                 dispatcherFactory,

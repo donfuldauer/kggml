@@ -6,9 +6,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <mutex>
 #include <new>
+#include <vector>
 
 namespace kggml::llama {
 
@@ -23,10 +23,12 @@ public:
     TurnLock(TurnLock &&) = delete;
     TurnLock & operator=(TurnLock &&) = delete;
 
-    /// Waits for the lock; returns false, without it, when `aborted()` becomes true first (looked at every 5 ms).
+    /// Waits for the lock; returns false, without it, when `aborted()` is true first, also when the lock is free (looked
+    /// at before every attempt, at least every 5 ms).
     template <typename Aborted>
     [[nodiscard]] bool lock(Aborted aborted) {
         std::unique_lock<std::mutex> guard(mutex_);
+        if (aborted()) return false;
         if (!held_ && waiting_.empty()) {
             held_ = true;
             return true;
@@ -39,14 +41,14 @@ public:
             queued = false; // out of memory: takes the lock whenever it is free, out of order
         }
         while (held_ || (queued && waiting_.front() != ticket)) {
+            changed_.wait_for(guard, kAbortPoll);
             if (aborted()) {
                 if (queued) waiting_.erase(std::find(waiting_.begin(), waiting_.end(), ticket));
                 changed_.notify_all(); // the next in line may have been waiting for this one only
                 return false;
             }
-            changed_.wait_for(guard, kAbortPoll);
         }
-        if (queued) waiting_.pop_front();
+        if (queued) waiting_.erase(waiting_.begin());
         held_ = true;
         return true;
     }
@@ -57,12 +59,19 @@ public:
         changed_.notify_all();
     }
 
+    /// For tests: -1 while the lock is free, otherwise the number of calls queued for it.
+    [[nodiscard]] int32_t waiters() {
+        const std::lock_guard<std::mutex> guard(mutex_);
+        return held_ ? static_cast<int32_t>(waiting_.size()) : -1;
+    }
+
 private:
     static constexpr std::chrono::milliseconds kAbortPoll{5};
 
     std::mutex mutex_;
     std::condition_variable changed_;
-    std::deque<uint64_t> waiting_; // the tickets of the waiting lock() calls, the longest-waiting first
+    // The tickets of the waiting lock() calls, the longest-waiting first. A vector: creating one allocates nothing.
+    std::vector<uint64_t> waiting_;
     uint64_t next_ticket_ = 0;
     bool held_ = false;
 };
@@ -81,6 +90,13 @@ public:
 
     /// Takes over `lock`, which the calling thread holds.
     void adopt(TurnLock & lock) noexcept { lock_ = &lock; }
+
+    /// Gives the lock up without unlocking it: the caller does. False when there is none.
+    [[nodiscard]] bool detach() noexcept {
+        const bool held = lock_ != nullptr;
+        lock_ = nullptr;
+        return held;
+    }
 
 private:
     TurnLock * lock_ = nullptr;

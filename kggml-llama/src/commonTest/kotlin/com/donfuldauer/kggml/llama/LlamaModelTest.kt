@@ -73,6 +73,15 @@ internal class LlamaModelTest {
     }
 
     @Test
+    fun aModelKeepsTheAdaptersItWasLoadedWith() = test {
+        val adapters = mutableListOf(LlamaLoraAdapter("/a.gguf", 0.5f))
+        openTestModel(bridge(), options = LlamaModelOptions(loraAdapters = adapters)).use { model ->
+            adapters.clear()
+            model.newEngine(context).use { assertEquals(listOf(0.5f), it.loraScales) }
+        }
+    }
+
+    @Test
     fun theLastEngineFreesAClosedModel() = test {
         val bridge = bridge()
         val model = openTestModel(bridge)

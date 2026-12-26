@@ -800,6 +800,7 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     giant panda is a bear species endemic to China."))` must put index 2 first, in the order and with about the scores of
     `llama-server --rerank` on the same GGUF (`POST /v1/rerank`).
 17. Shared model (#415): with one `LlamaModel` of Qwen2.5-1.5B-Instruct Q4_K_M and two engines generating different
-    prompts at the same time, on Metal (iPhone and Mac), Vulkan and OpenCL (Adreno) with the GPU named explicitly, each
-    reply must equal the one the same prompt gets alone (greedy; a near-tie may flip). Cancel one: the other must go
-    on. On OpenCL their tokens must arrive in turns, and cancelling the engine that waits must end it at once.
+    prompts at the same time, on Metal (iPhone and Mac), Vulkan and OpenCL (Adreno; both with their add-on) with the
+    GPU named explicitly (a run counts only when `activeBackend` is the requested GPU), each reply must equal the one
+    the same prompt gets alone (greedy; a near-tie may flip). Cancel one: the other must go on. On OpenCL their tokens
+    must arrive in turns, and cancelling the engine that waits must end it at once.

@@ -151,6 +151,20 @@ TEST(LlamaTurnLock, WaitersGetTheLockInTheOrderTheyCame) {
     lock.unlock();
 }
 
+TEST(LlamaTurnLock, AnAbortedCallNeverGetsTheLock) {
+    kggml::llama::TurnLock lock;
+    EXPECT_FALSE(lock.lock([] { return true; })) << "a free lock";
+    ASSERT_TRUE(lock.lock([] { return false; }));
+    std::atomic<bool> aborted{false};
+    std::thread waiter(
+        [&] { EXPECT_FALSE(lock.lock([&] { return aborted.load(); })) << "a lock freed after the abort"; });
+    while (lock.waiters() != 1) std::this_thread::yield();
+    aborted = true;
+    lock.unlock();
+    waiter.join();
+    EXPECT_EQ(lock.waiters(), -1);
+}
+
 TEST(LlamaSharedModel, ACpuModelNeedsNoComputeLock) {
     const auto model = load_tiny_model();
     ASSERT_TRUE(model);
@@ -194,6 +208,7 @@ TEST_F(LlamaComputeLock, AnAbortEndsTheWaitForTheLock) {
     EXPECT_FALSE(done.load()) << "the decode ran without the lock";
     kggml_llama_request_abort(ctx.get());
     decode.join(); // while the lock is still held
+    EXPECT_EQ(kggml_llama_memory_clear(ctx.get()), KGGML_STATUS_OK) << "the clean-up needs no turn";
     kggml_llama_addon_compute_lock_release(lock);
 
     kggml_llama_clear_abort(ctx.get());

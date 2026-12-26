@@ -827,6 +827,10 @@ KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_test_set_audio_ok(kggml_llama_mtmd * 
     if (mtmd != nullptr) mtmd->audio_ok = audio_ok != 0;
 }
 
+KGGML_LLAMA_MTMD_API int32_t kggml_llama_mtmd_test_encoding_waiters(kggml_llama_mtmd * mtmd) {
+    return mtmd->encoding.waiters();
+}
+
 KGGML_LLAMA_MTMD_API int64_t kggml_llama_mtmd_test_tokenize_calls(void) {
     return kggml::llama_mtmd::g_tokenize_calls.load(std::memory_order_relaxed);
 }

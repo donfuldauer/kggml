@@ -64,7 +64,7 @@ typedef struct kggml_llama_addon_compute_lock kggml_llama_addon_compute_lock;
 
 /**
  * Waits for the lock of `context`'s model, or CANCELLED once an abort is requested on `context`; with a NULL `context`
- * waits for the lock of `model` as long as it takes. `*out_lock` is NULL with OK when the backend needs no lock.
+ * waits for the lock of `model` as long as it takes, which cannot fail. `*out_lock` is NULL with OK when the backend needs no lock.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_addon_compute_lock_acquire(const kggml_llama_model * model,
                                                                     const kggml_llama_context * context,

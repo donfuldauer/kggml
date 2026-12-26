@@ -129,7 +129,7 @@ internal sealed interface BenchmarkScenario {
 
             /** Whether engines that added [engineMb] each share weights of [weightsMb]; `true` when nothing was measured. */
             fun sharesWeights(engineMb: List<Double>, weightsMb: Double): Boolean =
-                engineMb.isEmpty() || engineMb.average() < weightsMb * MAX_WEIGHTS_SHARE
+                engineMb.all { it < weightsMb * MAX_WEIGHTS_SHARE }
         }
     }
 

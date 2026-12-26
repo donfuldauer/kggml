@@ -4,6 +4,7 @@
 #include "kggml_llama_mtmd.h"
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 #    include "kggml_llama_addon.h"
+#    include "kggml_llama_mtmd_testing.h"
 #    include "kggml_llama_testing.h"
 #endif
 
@@ -99,25 +100,38 @@ TEST(LlamaMtmdShared, AnAbortEndsTheWaitsForAnotherContextsImage) {
         const auto first = make_context(model.get(), small_context_params());
         const auto second = make_context(model.get(), small_context_params());
         const auto px = pixels(1);
+        // Nothing but the image, so that its chunk is the first to wait.
+        const auto eval_image = [&](kggml_llama_context * ctx) {
+            const kggml_llama_image image{px.data(), px.size(), KGGML_LLAMA_IMAGE_RGB, kTinyMmprojImageSize,
+                                          kTinyMmprojImageSize};
+            int32_t n_past = 0;
+            EXPECT_EQ(
+                kggml_llama_mtmd_eval(mt.get(), ctx, kggml_llama_mtmd_default_marker(), &image, 1, 0, 0, 0, 1, &n_past),
+                KGGML_STATUS_CANCELLED);
+        };
+        const auto await_waiters = [&](int32_t expected) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (kggml_llama_mtmd_test_encoding_waiters(mt.get()) != expected &&
+                   std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::yield();
+            }
+            EXPECT_EQ(kggml_llama_mtmd_test_encoding_waiters(mt.get()), expected);
+        };
 
-        // Whichever context takes the projector's lock waits for the compute lock held here, the other for the
-        // projector's: both waits must end.
+        // The first holds the projector and waits for the compute lock held here, the second waits for the projector.
         kggml_llama_addon_compute_lock * lock = nullptr;
         ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, &lock), KGGML_STATUS_OK);
         ASSERT_NE(lock, nullptr);
-        std::atomic<int32_t> done{0};
-        std::vector<std::thread> threads;
-        for (kggml_llama_context * ctx : {first.get(), second.get()}) {
-            threads.emplace_back([&, ctx] {
-                EXPECT_EQ(eval(mt.get(), ctx, px), KGGML_STATUS_CANCELLED);
-                ++done;
-            });
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        EXPECT_EQ(done.load(), 0) << "an image was encoded without the lock";
-        kggml_llama_request_abort(first.get());
+        std::thread encoding(eval_image, first.get());
+        await_waiters(0);
+        std::thread waiting(eval_image, second.get());
+        await_waiters(1);
         kggml_llama_request_abort(second.get());
-        for (auto & thread : threads) thread.join(); // while the lock is still held
+        waiting.join(); // while the first still holds the projector
+        await_waiters(0);
+        kggml_llama_request_abort(first.get());
+        encoding.join(); // while the compute lock is still held
+        await_waiters(-1);
         kggml_llama_addon_compute_lock_release(lock);
 
         kggml_llama_clear_abort(second.get());

@@ -522,6 +522,7 @@ class SharedWorkloadTest {
     fun anEngineThatAddsTheWeightsAgainIsInvalid() {
         assertTrue(BenchmarkScenario.LlamaShared.sharesWeights(listOf(60.0, 30.0, 40.0), weightsMb = 460.0))
         assertFalse(BenchmarkScenario.LlamaShared.sharesWeights(listOf(500.0, 490.0, 495.0), weightsMb = 460.0))
+        assertFalse(BenchmarkScenario.LlamaShared.sharesWeights(listOf(500.0, 30.0, 40.0), weightsMb = 460.0), "one copy")
         assertTrue(BenchmarkScenario.LlamaShared.sharesWeights(emptyList(), weightsMb = 460.0), "not measured on this OS")
     }
 }

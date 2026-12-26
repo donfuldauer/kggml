@@ -11,9 +11,12 @@ internal suspend fun llamaSharedModel(modelPath: String) {
     // Sharing a model is experimental API (README, "Versioning and API stability").
     @OptIn(ExperimentalKggmlApi::class)
     suspend fun answerAndTitle(question: String): Pair<String, String> = LlamaModel(modelPath).use { model ->
-        val answers = model.newEngine(LlamaContextConfig(contextLength = 4096))
-        val titles = model.newEngine(LlamaContextConfig(contextLength = 1024)) // its own session, the same weights
-        answers.use { titles.use { answers.generateText(question).text to titles.generateText("A title for: $question").text } }
+        model.newEngine(LlamaContextConfig(contextLength = 4096)).use { answers ->
+            // Its own session, the same weights.
+            model.newEngine(LlamaContextConfig(contextLength = 1024)).use { titles ->
+                answers.generateText(question).text to titles.generateText("A title for: $question").text
+            }
+        }
     }
     // snippet:end llama-shared-model
     println(answerAndTitle("What is a tide?").second)

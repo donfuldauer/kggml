@@ -27,12 +27,20 @@ public:
     /// True when the wait ended because of an abort: the caller must not use the backend.
     [[nodiscard]] bool aborted() const noexcept { return aborted_; }
 
+    /// Leaves the lock held past this object, for end_turn(); false when none is held.
+    [[nodiscard]] bool detach() noexcept { return guard_.detach(); }
+
+    /// Ends the turn a detach()ed lock holds.
+    static void end_turn();
+
 private:
     TurnGuard guard_;
     bool aborted_ = false;
 };
 
-/// llama_memory_clear() with the data buffers, under the ComputeLock of the context's model.
+/// llama_memory_clear() under the ComputeLock of the context's model. The data buffers are zeroed too, unless an abort is
+/// requested where the lock is needed: a cancelled engine then empties its cache without waiting for a turn. The cells
+/// alone decide what is read, so that is enough.
 void clear_memory_data(const kggml_llama_context * context);
 
 } // namespace kggml::llama

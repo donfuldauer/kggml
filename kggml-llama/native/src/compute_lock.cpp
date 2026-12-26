@@ -8,18 +8,16 @@
 #endif
 
 #include <atomic>
-#include <memory>
-#include <new>
 #include <system_error>
 
-struct kggml_llama_addon_compute_lock {
-    kggml::llama::ComputeLock lock;
-    explicit kggml_llama_addon_compute_lock(const kggml_llama_context * context) noexcept : lock(context) {}
-    explicit kggml_llama_addon_compute_lock(const kggml_llama_model * model) noexcept : lock(model) {}
-};
+/// The lock is one for the process, so all its holders get the same handle and acquiring it allocates nothing: it cannot
+/// fail where a caller could only go on without it (a destructor).
+struct kggml_llama_addon_compute_lock {};
 
 namespace kggml::llama {
 namespace {
+
+kggml_llama_addon_compute_lock g_held; // the handle of the held lock
 
 TurnLock & compute_turns() noexcept {
     static TurnLock turns;
@@ -59,9 +57,13 @@ ComputeLock::ComputeLock(const kggml_llama_context * context) noexcept {
     }
 }
 
+void ComputeLock::end_turn() {
+    compute_turns().unlock();
+}
+
 void clear_memory_data(const kggml_llama_context * context) {
-    const ComputeLock lock(context->owner);
-    llama_memory_clear(llama_get_memory(context->ctx), true);
+    const ComputeLock lock(context);
+    llama_memory_clear(llama_get_memory(context->ctx), !lock.aborted());
 }
 
 } // namespace kggml::llama
@@ -72,20 +74,19 @@ KGGML_LLAMA_API kggml_status kggml_llama_addon_compute_lock_acquire(const kggml_
                                                                     const kggml_llama_context * context,
                                                                     kggml_llama_addon_compute_lock ** out_lock) {
     *out_lock = nullptr;
-    if (!kggml::llama::needs_lock(context != nullptr ? context->owner : model)) return KGGML_STATUS_OK;
-    try {
-        auto lock = context != nullptr ? std::make_unique<kggml_llama_addon_compute_lock>(context)
-                                       : std::make_unique<kggml_llama_addon_compute_lock>(model);
-        if (lock->lock.aborted()) return KGGML_STATUS_CANCELLED;
-        *out_lock = lock.release();
-        return KGGML_STATUS_OK;
-    } catch (const std::bad_alloc &) {
-        return KGGML_STATUS_OUT_OF_MEMORY;
+    if (context != nullptr) {
+        kggml::llama::ComputeLock lock(context);
+        if (lock.aborted()) return KGGML_STATUS_CANCELLED;
+        if (lock.detach()) *out_lock = &kggml::llama::g_held;
+    } else {
+        kggml::llama::ComputeLock lock(model);
+        if (lock.detach()) *out_lock = &kggml::llama::g_held;
     }
+    return KGGML_STATUS_OK;
 }
 
 KGGML_LLAMA_API void kggml_llama_addon_compute_lock_release(kggml_llama_addon_compute_lock * lock) {
-    delete lock;
+    if (lock != nullptr) kggml::llama::ComputeLock::end_turn();
 }
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)

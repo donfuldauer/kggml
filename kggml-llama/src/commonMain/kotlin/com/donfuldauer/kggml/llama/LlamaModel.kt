@@ -113,8 +113,9 @@ internal class LlamaEnvironment(
  *
  * ```
  * LlamaModel(path).use { model ->
- *     val chat = model.newEngine()
- *     val titles = model.newEngine(LlamaContextConfig(contextLength = 1024))
+ *     model.newEngine().use { chat ->
+ *         model.newEngine(LlamaContextConfig(contextLength = 1024)).use { titles -> ... }
+ *     }
  * }
  * ```
  *
@@ -125,8 +126,8 @@ internal class LlamaEnvironment(
  * one image or audio clip is encoded at a time per projector. Cancelling or closing an engine that waits ends the wait.
  *
  * **Lifetime.** The weights stay loaded until the model *and* every engine created from it are closed, in any order:
- * [close] only stops [newEngine] and gives up the model's own hold on them, so the `use` block above may end while the
- * engines go on.
+ * [close] only stops [newEngine] and gives up the model's own hold on them, so a model may be closed while its engines go
+ * on.
  *
  * Experimental (#415).
  */
@@ -297,7 +298,9 @@ public class LlamaModel private constructor(
             environment: LlamaEnvironment,
         ): LlamaModel {
             requireModelPath(modelPath)
-            val model = LlamaModel(modelPath, requestedConfig, backendConfig, options, environment)
+            // The model's own list of adapters: the caller may change theirs.
+            val owned = options.copy(loraAdapters = options.loraAdapters.toList())
+            val model = LlamaModel(modelPath, requestedConfig, backendConfig, owned, environment)
             model.start()
             return model
         }

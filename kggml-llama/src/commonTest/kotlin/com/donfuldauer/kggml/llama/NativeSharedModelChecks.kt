@@ -26,6 +26,10 @@ internal object NativeSharedModelChecks {
     private val GREEDY = GenerationOptions.GREEDY.copy(maxTokens = 16)
     private val PROMPTS = listOf("ab z", "z ab ab ab z z ab ab ab z", "b a")
 
+    /** Loads the model on [config]'s backend or not at all: a check that fell back to the CPU would pass for nothing. */
+    private suspend fun openModel(modelPath: String, config: BackendConfig, options: LlamaModelOptions = LlamaModelOptions()) =
+        LlamaModel(modelPath, config, options.copy(allowBackendFallback = false))
+
     /** Runs [block] for every engine at the same time and returns the results in order. */
     private suspend fun <T> List<LlamaEngine>.atOnce(block: suspend (Int, LlamaEngine) -> T): List<T> = coroutineScope {
         mapIndexed { i, engine -> async(Dispatchers.Default) { block(i, engine) } }.awaitAll()
@@ -43,8 +47,10 @@ internal object NativeSharedModelChecks {
 
     /** Engines generating at the same time give what each prompt gives on an engine with a model of its own. */
     suspend fun enginesGenerateConcurrentlyWithTheirOwnSessions(modelPath: String, config: BackendConfig) = withTimeout(TIMEOUT) {
-        val alone = LlamaEngine(modelPath, config, CONTEXT).use { engine -> PROMPTS.map { conversation(engine, it) } }
-        LlamaModel(modelPath, config).use { model ->
+        val alone = LlamaEngine(modelPath, config, CONTEXT, LlamaEngineOptions(allowBackendFallback = false)).use { engine ->
+            PROMPTS.map { conversation(engine, it) }
+        }
+        openModel(modelPath, config).use { model ->
             val engines = List(ENGINES) { model.newEngine(CONTEXT) }
             repeat(ROUNDS) { round ->
                 assertEquals(alone, engines.atOnce { i, engine -> conversation(engine, PROMPTS[i]) }, "round $round")
@@ -55,7 +61,7 @@ internal object NativeSharedModelChecks {
 
     /** A closed model still serves its engines, and one engine closing leaves the others alone. */
     suspend fun enginesOutliveTheModel(modelPath: String, config: BackendConfig) = withTimeout(TIMEOUT) {
-        val model = LlamaModel(modelPath, config)
+        val model = openModel(modelPath, config)
         val engines = List(ENGINES) { model.newEngine(CONTEXT) }
         model.close()
         val expected = engines.last().generateText(PROMPTS[0], GREEDY).tokens.toList()
@@ -79,8 +85,8 @@ internal object NativeSharedModelChecks {
             score(tokenize("ab z ab z", addSpecial = true)).tokenLogProbabilities.let { it.copyOf(it.size - 1) }
         val adapter = write("kggml-llama-tiny-lora-shared-", TinyLora.bytes(TinyLora.Variant.VALID))
         try {
-            val base = LlamaEngine(modelPath, config, CONTEXT).use { it.logProbs() }
-            LlamaModel(modelPath, config, LlamaModelOptions(loraAdapters = listOf(LlamaLoraAdapter(adapter, scale = 0f)))).use { model ->
+            val base = LlamaEngine(modelPath, config, CONTEXT, LlamaEngineOptions(allowBackendFallback = false)).use { it.logProbs() }
+            openModel(modelPath, config, LlamaModelOptions(loraAdapters = listOf(LlamaLoraAdapter(adapter, scale = 0f)))).use { model ->
                 val engines = List(ENGINES) { model.newEngine(CONTEXT) }
                 engines.forEachIndexed { i, engine -> engine.setLoraScales(listOf(i.toFloat())) }
                 val alone = engines.map { it.logProbs() }
@@ -99,7 +105,7 @@ internal object NativeSharedModelChecks {
     /** Engines with different images encode them with one projector at the same time. */
     suspend fun enginesShareTheProjector(modelPath: String, projectorPath: String, config: BackendConfig) = withTimeout(TIMEOUT) {
         fun image(seed: Int) = LlamaImage.Rgb(28, 28, ByteArray(28 * 28 * 3) { (it * 37 + seed * 101).toByte() })
-        LlamaModel(modelPath, config, LlamaModelOptions(projectorPath = projectorPath)).use { model ->
+        openModel(modelPath, config, LlamaModelOptions(projectorPath = projectorPath)).use { model ->
             val engines = List(ENGINES) { model.newEngine(CONTEXT) }
             val options = GREEDY.copy(sampler = SamplerOptions(topLogprobs = 1))
             suspend fun LlamaEngine.describe(seed: Int) = generateText("ab z", listOf(image(seed)), options).logprobs?.map { it.logprob }
