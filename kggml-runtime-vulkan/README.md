@@ -93,3 +93,39 @@ gradlew :kggml-runtime:jvmTest -Pkggml.requireNative=true -Pkggml.test.vulkanAdd
 ./scripts/ci/audit-gpu-addon.sh vulkan arm64-v8a x86_64                       # dependencies, exports, 16 KB alignment
 ./gradlew :kggml-runtime-vulkan:connectedAndroidDeviceTest -Pkggml.bundleNative=true -Pkggml.requireNative=true
 ```
+
+## Cooperative matrices
+
+On a GPU that reports `KHR_coopmat` (ggml prints it as `matrix cores` when it finds the device), ggml multiplies
+matrices with `VK_KHR_cooperative_matrix`. Kggml leaves this on.
+
+CI turns that off on lavapipe ("How it is built"): llvmpipe treats a subgroup barrier as a barrier of the whole
+workgroup and drops the subgroups that still have work when the first one finishes, so rows of a result that does not
+fill whole 8x8 tiles stay unwritten ([mesa#16880](https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16880)). The bug
+is in that software driver, not in ggml's shaders. Remove `GGML_VK_DISABLE_COOPMAT` from the lavapipe step of `ci.yml`,
+the note in "How it is built" and the entry in `docs/KNOWN_LIMITATIONS.md` once the runner's Mesa has a fix and the
+`MUL_MAT` part of the check below passes on lavapipe (`GGML_VK_VISIBLE_DEVICES=0`) with cooperative matrices on.
+
+**Checking a real GPU:** ggml's own test compares the GPU with the CPU. In a checkout with its submodules, with a Vulkan
+driver, the Vulkan loader's development files, `glslc` and the SPIR-V headers installed (Debian / Ubuntu:
+`libvulkan-dev glslc spirv-headers`; Windows: the Vulkan SDK):
+
+```bash
+cmake -S kggml-runtime/native/third_party/ggml -B build/ggml-vulkan-ops -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_BUILD_TESTS=ON -DGGML_BUILD_EXAMPLES=OFF
+cmake --build build/ggml-vulkan-ops --target test-backend-ops
+export GGML_VK_DISABLE_COOPMAT2=1   # NVIDIA: use the KHR path, as builds whose glslc lacks NV_cooperative_matrix2 do
+build/ggml-vulkan-ops/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT
+GGML_VK_DISABLE_COOPMAT=1 build/ggml-vulkan-ops/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT
+```
+
+`Vulkan0` is the GPU that ggml lists as `ggml_vulkan: 0 = ...`; with several GPUs, test another one with `-b VulkanN`. The
+check counts only if all of this holds:
+
+- The line of the tested GPU says `matrix cores: KHR_coopmat` in the first run and `matrix cores: none` in the second.
+- The first run does not print `No suitable matrix core mode found. Disabling matrix cores.`
+- Each of the three operations has cases that end with `OK` in both runs. Unsupported cases are only skipped, so a run
+  can pass without having tested an operation.
+
+Both runs must end without a `FAIL`. A case that fails only in the first run is a cooperative-matrix fault on that GPU
+and driver: open an issue with the case, the GPU, the driver version and the GPU's `ggml_vulkan:` line.
