@@ -11,13 +11,14 @@ import java.nio.file.Path
  * the file again under that name, which checks the file's permissions again and would block on a pipe.
  */
 internal actual fun openDescriptor(fd: Int): ModelByteSource {
-    if (System.getProperty("os.name").startsWith("Windows")) {
-        throw ModelFileSystemException("reading a model from a file descriptor is not supported on Windows")
-    }
     val name = "/dev/fd/$fd"
-    if (!Files.isRegularFile(Path.of(name))) {
-        throw ModelFileSystemException("file descriptor $fd is not open or not a regular file")
+    val problem = when {
+        System.getProperty("os.name").startsWith("Windows") ->
+            "reading a model from a file descriptor is not supported on Windows"
+        !Files.isRegularFile(Path.of(name)) -> "file descriptor $fd is not open or not a regular file"
+        else -> null
     }
+    if (problem != null) throw ModelFileSystemException(problem)
     try {
         val file = RandomAccessFile(name, "r")
         var opened = false
