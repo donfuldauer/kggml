@@ -129,7 +129,11 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
     }
 
     tasks.withType<Test>().configureEach {
-        if (name.startsWith("jvm")) useJUnitPlatform()
+        if (name.startsWith("jvm")) {
+            useJUnitPlatform()
+            // Issue #418: OpenFile of :kggml-test-support reads the descriptor number of a java.io.FileDescriptor.
+            jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
+        }
     }
 }
 

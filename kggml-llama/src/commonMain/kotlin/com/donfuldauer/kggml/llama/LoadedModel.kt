@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.BackendOutcome
@@ -126,9 +127,9 @@ internal interface ProbeContext {
 /** A native model handle and whether the model runs on a GPU. */
 internal class ProbedModel(val handle: Long, val usesGpu: Boolean)
 
-/** Loads the model at [modelPath] on the first backend that works, starting from the one [backendConfig] asks for. */
+/** Loads the model of [source] on the first backend that works, starting from the one [backendConfig] asks for. */
 internal class ModelLoader(
-    private val modelPath: String,
+    private val source: ModelSource,
     private val backendConfig: BackendConfig,
     private val options: LlamaEngineOptions,
     private val availableBackends: () -> Set<ComputeBackend>,
@@ -147,7 +148,7 @@ internal class ModelLoader(
         fallback.resolved(backend, available, if (auto) autoPolicy.autoReason else null)
         while (true) {
             val result = bridge.modelLoad(
-                modelPath,
+                source,
                 RawModelParams(
                     backend = LlamaBackendKind.of(backend),
                     gpuLayers = backendConfig.effectiveGpuLayers(backend),

@@ -220,6 +220,35 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
                                                             const kggml_whisper_context_params * params,
                                                             kggml_whisper_context ** out_context);
 
+/**
+ * kggml_whisper_init_from_file() for a model inside an open file (#418): `length` bytes (-1 = up to the end of the file)
+ * at `offset` of `fd`, e.g. an uncompressed Android asset. The range is read with pread(), never copied as a whole, and
+ * the file offset of `fd` is neither used nor moved. `fd` is only borrowed: the caller may close it once this returns.
+ * INVALID_ARGUMENT for a negative `fd` / `offset`, a `length` that is neither positive nor -1, and on Windows;
+ * MODEL_LOAD_FAILED when `fd` is not a readable regular file, the file does not hold the whole range, a read fails, or
+ * the model is truncated or invalid. KGGML_BACKEND_COREML runs its encoder on Metal: no `.mlmodelc` can be looked up.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_init_from_fd(int32_t fd, int64_t offset, int64_t length,
+                                                          const kggml_whisper_context_params * params,
+                                                          kggml_whisper_context ** out_context);
+
+/**
+ * kggml_whisper_init_from_file() for the `size` bytes of a model at `data` (#418), borrowed until this returns. The
+ * weights are copied into the context, so both exist during the load. Otherwise as kggml_whisper_init_from_fd().
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_init_from_buffer(const void * data, size_t size,
+                                                              const kggml_whisper_context_params * params,
+                                                              kggml_whisper_context ** out_context);
+
+/**
+ * Duplicates `fd` (close-on-exec) into `*out_fd`, for a caller that loads the model again after the descriptor it was
+ * given is closed. INVALID_ARGUMENT for a negative `fd` and on Windows, MODEL_LOAD_FAILED when `fd` is not open.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_dup_fd(int32_t fd, int32_t * out_fd);
+
+/** Closes a descriptor kggml_whisper_dup_fd() returned. A negative `fd` is a no-op. */
+KGGML_WHISPER_API void kggml_whisper_close_fd(int32_t fd);
+
 /** Frees a context. NULL is a no-op. Must not race with any other call on the same context. */
 KGGML_WHISPER_API void kggml_whisper_free(kggml_whisper_context * context);
 

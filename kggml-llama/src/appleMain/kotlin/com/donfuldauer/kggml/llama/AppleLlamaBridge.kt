@@ -6,6 +6,7 @@ import cnames.structs.kggml_llama_lora
 import cnames.structs.kggml_llama_model
 import cnames.structs.kggml_llama_sampler
 import cnames.structs.kggml_llama_speculative
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_abort_requested
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_builtin_templates
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_message
@@ -46,6 +47,8 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_get_info
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_info
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_is_reranker
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_load
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_load_from_buffer
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_load_from_fd
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_n_classifier_labels
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_request_abort
@@ -124,7 +127,7 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
 
     override fun lastError(): String = kggml_llama_last_error()?.toKString().orEmpty()
 
-    override fun modelLoad(path: String, params: RawModelParams): RawHandleResult = memScoped {
+    override fun modelLoad(source: ModelSource, params: RawModelParams): RawHandleResult = memScoped {
         val p = alloc<kggml_llama_model_params>()
         val defaults = kggml_llama_model_default_params(p.ptr).toInt()
         if (defaults != LlamaStatus.OK) return@memScoped RawHandleResult(defaults, 0L)
@@ -134,7 +137,14 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         p.use_mmap = params.useMmap.toInt()
         p.use_mlock = params.useMlock.toInt()
         val out = alloc<CPointerVar<kggml_llama_model>>()
-        val status = kggml_llama_model_load(path, p.ptr, out.ptr).toInt()
+        val status = when (source) {
+            is ModelSource.Path -> kggml_llama_model_load(source.path, p.ptr, out.ptr)
+            is ModelSource.FileDescriptor ->
+                kggml_llama_model_load_from_fd(source.fd, source.offset, source.length, p.ptr, out.ptr)
+            is ModelSource.Bytes -> source.bytes.usePinned {
+                kggml_llama_model_load_from_buffer(it.addressOf(0), source.bytes.size.convert(), p.ptr, out.ptr)
+            }
+        }.toInt()
         RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
     }
 

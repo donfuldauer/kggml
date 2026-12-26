@@ -4,15 +4,18 @@ import cnames.structs.kggml_whisper_context
 import cnames.structs.kggml_whisper_resampler
 import cnames.structs.kggml_whisper_state
 import cnames.structs.kggml_whisper_vad
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_PCM_F32
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_PCM_S16
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_RESAMPLE_SINC
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_WHISPER_SAMPLE_RATE
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_abort_requested
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_clear_abort
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_close_fd
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_context_default_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_context_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_detect_language
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_dup_fd
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_backend
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment
@@ -20,6 +23,8 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment_token_da
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_speech_region
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_timings
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_has_coreml
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_buffer
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_fd
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_file
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_is_multilingual
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_code
@@ -120,8 +125,8 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
 
     override fun systemInfo(): String = kggml_whisper_system_info()?.toKString().orEmpty()
 
-    override fun initFromFile(
-        modelPath: String,
+    override fun initModel(
+        source: ModelSource,
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
@@ -135,9 +140,24 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         params.flash_attn = if (flashAttention) 1 else 0
         params.alignment_heads = alignmentHeads
         val out = alloc<CPointerVar<kggml_whisper_context>>()
-        val status = kggml_whisper_init_from_file(modelPath, params.ptr, out.ptr).toInt()
+        val status = when (source) {
+            is ModelSource.Path -> kggml_whisper_init_from_file(source.path, params.ptr, out.ptr)
+            is ModelSource.FileDescriptor ->
+                kggml_whisper_init_from_fd(source.fd, source.offset, source.length, params.ptr, out.ptr)
+            is ModelSource.Bytes -> source.bytes.usePinned {
+                kggml_whisper_init_from_buffer(it.addressOf(0), source.bytes.size.convert(), params.ptr, out.ptr)
+            }
+        }.toInt()
         RawHandleResult(status, if (status == WhisperStatus.OK) out.value.toLong() else 0L)
     }
+
+    override fun dupFd(fd: Int): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_whisper_dup_fd(fd, out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun closeFd(fd: Int) = kggml_whisper_close_fd(fd)
 
     override fun free(handle: Long) = kggml_whisper_free(context(handle))
 

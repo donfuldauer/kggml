@@ -29,6 +29,7 @@ add_executable(
     test_embed_batch.cpp
     test_errors.cpp
     test_model.cpp
+    test_model_source.cpp
     test_context.cpp
     test_score.cpp
     test_abort.cpp

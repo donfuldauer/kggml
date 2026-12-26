@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <cstring>
 #include <exception>
 #include <new>
@@ -137,6 +138,28 @@ jint set_byte_array_element(JNIEnv * env, jobjectArray out, const void * data, s
     return KGGML_STATUS_OK;
 }
 
+/// The shared part of the nativeModelLoad*() entry points: decodes `ints`, runs `load(params, &model)` and stores the
+/// model's handle (0 on failure) into `out_handle[0]`.
+template <typename Load>
+jint load_model(JNIEnv * env, jintArray ints, jlongArray out_handle, const Load & load) {
+    if (!has_length(env, ints, kModelParamCount) || !has_length(env, out_handle, 1)) {
+        return KGGML_STATUS_INVALID_ARGUMENT;
+    }
+    std::array<jint, kModelParamCount> v{};
+    env->GetIntArrayRegion(ints, 0, kModelParamCount, v.data());
+    kggml_llama_model_params params{};
+    if (const auto s = kggml_llama_model_default_params(&params); s != KGGML_STATUS_OK) return s;
+    params.backend = v[0];
+    params.gpu_layers = v[1];
+    params.gpu_device = v[2];
+    params.use_mmap = v[3];
+    params.use_mlock = v[4];
+    kggml_llama_model * model = nullptr;
+    const kggml_status s = load(&params, &model);
+    set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(model) : 0);
+    return s;
+}
+
 } // namespace
 
 #define KGGML_JNI(name) Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_##name
@@ -177,23 +200,39 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
 JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints,
                                                   jlongArray out_handle) {
     return jni_guard([&]() -> jint {
-        if (path_utf8 == nullptr || !has_length(env, ints, kModelParamCount) || !has_length(env, out_handle, 1)) {
-            return KGGML_STATUS_INVALID_ARGUMENT;
-        }
+        if (path_utf8 == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
         const Utf8Bytes path(env, path_utf8);
-        jint v[kModelParamCount] = {};
-        env->GetIntArrayRegion(ints, 0, kModelParamCount, v);
-        kggml_llama_model_params params{};
-        if (const auto s = kggml_llama_model_default_params(&params); s != KGGML_STATUS_OK) return s;
-        params.backend = v[0];
-        params.gpu_layers = v[1];
-        params.gpu_device = v[2];
-        params.use_mmap = v[3];
-        params.use_mlock = v[4];
-        kggml_llama_model * model = nullptr;
-        const kggml_status s = kggml_llama_model_load(path.c_str(), &params, &model);
-        set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(model) : 0);
-        return s;
+        return load_model(env, ints, out_handle,
+                          [&](const kggml_llama_model_params * params, kggml_llama_model ** model) {
+                              return kggml_llama_model_load(path.c_str(), params, model);
+                          });
+    });
+}
+
+/// nativeModelLoad for `length` bytes (-1 = to the end) at `offset` of the open descriptor `fd` (#418).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoadFromFd)(JNIEnv * env, jclass, jint fd, jlong offset, jlong length,
+                                                        jintArray ints, jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        return load_model(env, ints, out_handle,
+                          [&](const kggml_llama_model_params * params, kggml_llama_model ** model) {
+                              return kggml_llama_model_load_from_fd(fd, offset, length, params, model);
+                          });
+    });
+}
+
+/// nativeModelLoad for a model in memory (#418). Loads a native copy of `bytes`: a load is far too long for a JNI
+/// critical region.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoadFromBytes)(JNIEnv * env, jclass, jbyteArray bytes, jintArray ints,
+                                                           jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        if (bytes == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+        const jsize size = env->GetArrayLength(bytes);
+        std::vector<jbyte> copy(static_cast<size_t>(size));
+        env->GetByteArrayRegion(bytes, 0, size, copy.data());
+        return load_model(env, ints, out_handle,
+                          [&](const kggml_llama_model_params * params, kggml_llama_model ** model) {
+                              return kggml_llama_model_load_from_buffer(copy.data(), copy.size(), params, model);
+                          });
     });
 }
 

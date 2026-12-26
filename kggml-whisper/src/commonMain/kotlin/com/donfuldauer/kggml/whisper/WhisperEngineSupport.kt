@@ -27,11 +27,11 @@ internal fun checkedLanguage(
     options: TranscriptionOptions,
     multilingual: Boolean,
     languageCount: Int,
-    modelPath: String,
+    model: String,
 ): TranscriptionOptions {
     if (options.translate && !multilingual) {
         throw InvalidInputException(
-            "cannot translate: the model ($modelPath) is English-only; translation needs a multilingual model",
+            "cannot translate: the model ($model) is English-only; translation needs a multilingual model",
         )
     }
     val normalized = WhisperLanguages.normalize(options.language, languageCount)

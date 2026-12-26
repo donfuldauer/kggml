@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
@@ -29,18 +30,35 @@ internal suspend fun openTestEngine(
     // No device profile by default, so the tests behave the same on profiled devices.
     deviceProfile: (BackendConfig) -> BackendConfig = { it },
     timeSource: TimeSource = TimeSource.Monotonic,
-): WhisperEngine = WhisperEngine.open(
-    path,
-    config,
-    options,
-    WhisperBridgeHolder { bridge },
-    { available },
-    dispatcherFactory,
-    autoPolicy,
-    diagnostics,
-    deviceProfile,
-    timeSource,
-)
+    source: ModelSource? = null,
+): WhisperEngine = if (source == null) {
+    WhisperEngine.open(
+        path,
+        config,
+        options,
+        WhisperBridgeHolder { bridge },
+        { available },
+        dispatcherFactory,
+        autoPolicy,
+        diagnostics,
+        deviceProfile,
+        timeSource,
+    )
+} else {
+    WhisperEngine.open(
+        "",
+        config,
+        options,
+        WhisperBridgeHolder { bridge },
+        { available },
+        dispatcherFactory,
+        autoPolicy,
+        diagnostics,
+        deviceProfile,
+        timeSource,
+        source,
+    )
+}
 
 /** This event without its timings (#413), to compare with an expected [TranscriptionEvent.Completed]. */
 internal fun TranscriptionEvent.untimed(): TranscriptionEvent =
@@ -253,13 +271,34 @@ internal class FakeWhisperBridge(
 
     override fun systemInfo(): String = "FAKE"
 
-    override fun initFromFile(
-        modelPath: String,
+    /** Descriptors [dupFd] handed out and [closeFd] has not closed; the duplicate of `fd` is `fd + 1000`. */
+    val openFds = ConcurrentSet<Int>()
+
+    /** Status returned by dupFd. */
+    var dupStatus: Int = WhisperStatus.OK
+
+    override fun dupFd(fd: Int): RawIntResult {
+        if (dupStatus != WhisperStatus.OK) {
+            lastErrorMessage = "fake dup failure"
+            return RawIntResult(dupStatus, -1)
+        }
+        openFds.add(fd + 1000)
+        return RawIntResult(WhisperStatus.OK, fd + 1000)
+    }
+
+    override fun closeFd(fd: Int) {
+        check(fd in openFds.items) { "descriptor $fd is not open" }
+        openFds.remove(fd)
+    }
+
+    override fun initModel(
+        source: ModelSource,
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
         alignmentHeads: Int,
     ): RawHandleResult {
+        val modelPath = (source as? ModelSource.Path)?.path ?: source.toString()
         inits.add(InitCall(modelPath, backendKind, gpuDevice, flashAttention, alignmentHeads))
         val status = initStatus(backendKind)
         if (status != WhisperStatus.OK) {

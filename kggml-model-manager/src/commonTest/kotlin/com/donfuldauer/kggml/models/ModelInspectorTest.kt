@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ModelSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -37,5 +38,33 @@ class ModelInspectorTest {
         fs.files["/models/w.bin"] = tinyWhisperGgml()
         assertIs<ModelHeaderInfo.Whisper>(ModelInspector.inspectFile("/models/w.bin", fs))
         assertFailsWith<ModelFileSystemException> { ModelInspector.inspectFile("/missing", fs) }
+    }
+
+    @Test
+    fun inspectsModelSources() {
+        val fs = FakeFileSystem()
+        fs.files["/models/w.bin"] = tinyWhisperGgml()
+        assertIs<ModelHeaderInfo.Whisper>(ModelInspector.inspect(ModelSource.Path("/models/w.bin"), fs))
+        assertIs<ModelHeaderInfo.Gguf>(ModelInspector.inspect(ModelSource.Bytes(tinyLlamaGguf())))
+    }
+
+    @Test
+    fun aRangeOfAFileIsAModelOfItsOwn() {
+        val model = tinyLlamaGguf()
+        val file = ByteArrayModelSource(ByteArray(33) { 9 } + model + ByteArray(50) { 9 })
+        val toEnd = ModelSource.FileDescriptor.TO_END
+
+        val range = RangeModelSource(file, 33, model.size.toLong())
+        assertEquals(model.size.toLong(), range.size)
+        assertIs<ModelHeaderInfo.Gguf>(ModelInspector.inspect(range))
+        val buffer = ByteArray(100)
+        assertEquals(10, range.read(model.size - 10L, buffer, 0, 100), "never past the range")
+        assertEquals(-1, range.read(model.size.toLong(), buffer, 0, 100))
+        assertEquals(model.size + 50L, RangeModelSource(file, 33, toEnd).size)
+
+        assertFailsWith<ModelFileSystemException> { RangeModelSource(file, 33, model.size + 51L) }
+        assertFailsWith<ModelFileSystemException> { RangeModelSource(file, file.size, toEnd) }
+        assertFailsWith<ModelFileSystemException> { RangeModelSource(file, Long.MAX_VALUE, toEnd) }
+        assertFailsWith<ModelFormatException> { ModelInspector.inspect(RangeModelSource(file, 33, 100)) }
     }
 }

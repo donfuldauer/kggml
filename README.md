@@ -51,6 +51,7 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 - [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
   [Diffusion](#image-generation-kggml-diffusion), [Upscaler](#image-upscaling-kggml-upscaler), [Model manager](#downloads-and-memory-kggml-model-manager),
+  [Android assets / SAF](#loading-models-from-android-assets--saf),
   [Microphone](#microphone-capture-kggml-audio), [Moonshine](#streaming-speech-to-text-kggml-transcribe)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
@@ -1175,6 +1176,44 @@ suspend fun downloadFromHub(cache: ModelCache): String {
     return ModelDownloader().downloadTo(resolver.downloadRequest(resolved, cache)).path
 }
 ```
+
+### Loading models from Android assets / SAF
+
+`WhisperEngine`, `LlamaEngine`, `LlamaModel` and `ModelInspector` also read a model from an open file descriptor or from
+memory, so a model in the APK or a document the user picked needs no copy on disk (experimental, `ModelSource`):
+
+<!-- snippet: model-source -->
+```kotlin
+// Loading from a ModelSource is experimental (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun loadPackedModel(fd: Int, startOffset: Long, length: Long): LlamaEngine {
+    // `length` bytes at `startOffset` of an open file. On Android: assets.openFd("model.gguf").toModelSource()
+    val source = ModelSource.FileDescriptor(fd, startOffset, length)
+    val info = ModelInspector.inspect(source) // optional: header only, before loading
+    println("~${info.estimatedPeakRam.totalBytes shr 20} MiB peak")
+    return LlamaEngine(source) // WhisperEngine(source) and LlamaModel(source) work the same way
+}
+```
+
+On Android, `toModelSource()` turns an `AssetFileDescriptor` or a `ParcelFileDescriptor` into a source:
+
+- **Asset:** `assets.openFd("model.gguf").use { LlamaEngine(it.toModelSource()) }`. The asset must be stored uncompressed,
+  or `openFd` throws: add its file extension in the app module,
+  `android { androidResources { noCompress += listOf("gguf", "bin") } }`.
+- **Storage Access Framework:**
+  `contentResolver.openFileDescriptor(uri, "r")!!.use { LlamaEngine(it.toModelSource()) }`. The document must be a regular
+  file; one its provider streams (some cloud providers) must be copied to a file first.
+
+The descriptor stays yours: close it once the factory has returned, as `use` does above, even while the engine runs.
+On Linux, macOS and iOS any POSIX descriptor works; Windows has none, so use a path there.
+
+- **Memory:** `kggml-llama` maps a model into memory (`BackendConfig.useMmap`) only when its data lies at a multiple of
+  32 bytes in the file. A model file of its own, such as a picked document, does. An asset usually does not, because APKs
+  align to 4 bytes: its weights are then read into allocated memory, which the system cannot drop and read again under
+  memory pressure as it can mapped pages. For a large LLM prefer a file of its own.
+- `ModelSource.Bytes(byteArray)` loads a small model from memory and takes up to three times its size during the load.
+- Projectors, LoRA adapters, draft and VAD models, Whisper's Core ML encoder, split GGUF files and the image,
+  text-to-speech and Moonshine engines still need paths.
 
 ## Compute backends
 

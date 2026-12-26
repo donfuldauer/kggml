@@ -1,5 +1,8 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.ModelSource
+
 /** Container format of a model file. */
 public enum class ModelFormat {
     /** GGUF (llama.cpp, libmtmd projectors, stable-diffusion.cpp). */
@@ -78,4 +81,25 @@ public object ModelInspector {
     /** Opens [path] with [fileSystem] and inspects it. */
     public fun inspectFile(path: String, fileSystem: ModelFileSystem = defaultModelFileSystem()): ModelHeaderInfo =
         fileSystem.openRead(path).use { inspect(it) }
+
+    /**
+     * Inspects the model an engine would load from [source], e.g. an uncompressed Android asset, before loading it. A
+     * [ModelSource.Path] is opened with [fileSystem]; a file descriptor is only read during the call, at explicit
+     * positions, and not closed.
+     *
+     * Experimental (#418).
+     *
+     * @throws ModelFormatException if the format is unknown or the header is corrupt or truncated.
+     * @throws ModelFileSystemException if the source cannot be read, its range does not lie inside the file, or it is a
+     *   file descriptor on Windows.
+     */
+    @ExperimentalKggmlApi
+    public fun inspect(source: ModelSource, fileSystem: ModelFileSystem = defaultModelFileSystem()): ModelHeaderInfo =
+        when (source) {
+            is ModelSource.Path -> inspectFile(source.path, fileSystem)
+            is ModelSource.Bytes -> inspect(ByteArrayModelSource(source.bytes))
+            is ModelSource.FileDescriptor -> openDescriptor(source.fd).use { file ->
+                inspect(RangeModelSource(file, source.offset, source.length))
+            }
+        }
 }

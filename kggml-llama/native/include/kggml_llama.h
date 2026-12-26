@@ -123,6 +123,32 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_default_params(kggml_llama_model_
 KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, const kggml_llama_model_params * params,
                                                     kggml_llama_model ** out_model);
 
+/**
+ * kggml_llama_model_load() for a GGUF inside an open file (#418): `length` bytes (-1 = up to the end of the file) at
+ * `offset` of `fd`, e.g. an uncompressed Android asset. `fd` is only borrowed: the caller may close it once this
+ * returns, also when the model stays memory-mapped.
+ *
+ * With `use_mmap` the model is mapped when its tensor data starts at a multiple of 32 bytes in the FILE and the file can
+ * be mapped; otherwise the weights are read into memory and a warning is logged. The file offset of `fd` is not moved,
+ * except when a mapping is made and the system refuses to open the file again: then the offset (shared with every
+ * duplicate of `fd`) moves during the load and is put back, and `fd` must not be read through its offset meanwhile.
+ *
+ * INVALID_ARGUMENT for a negative `fd` / `offset`, a `length` that is neither positive nor -1, and on Windows;
+ * MODEL_LOAD_FAILED when `fd` is not a readable regular file, the file does not hold the whole range, a tensor ends
+ * after it, or the model is one file of a split GGUF. Otherwise as kggml_llama_model_load().
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_model_load_from_fd(int32_t fd, int64_t offset, int64_t length,
+                                                            const kggml_llama_model_params * params,
+                                                            kggml_llama_model ** out_model);
+
+/**
+ * kggml_llama_model_load() for the `size` bytes of a GGUF at `data` (#418), borrowed until this returns. The weights are
+ * copied (`use_mmap` is ignored), so both exist during the load; on Windows the model also goes through a temporary file.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_model_load_from_buffer(const void * data, size_t size,
+                                                                const kggml_llama_model_params * params,
+                                                                kggml_llama_model ** out_model);
+
 /** Frees a model. NULL is a no-op. Every context / sampler / mtmd object / LoRA adapter created from it must be freed
  *  first. */
 KGGML_LLAMA_API void kggml_llama_model_free(kggml_llama_model * model);

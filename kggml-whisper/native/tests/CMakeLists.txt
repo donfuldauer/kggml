@@ -35,6 +35,7 @@ add_executable(
     test_decoding.cpp
     test_tokens.cpp
     test_language.cpp
+    test_model_source.cpp
     test_timings.cpp
     test_audio_ctx.cpp
     test_vad.cpp

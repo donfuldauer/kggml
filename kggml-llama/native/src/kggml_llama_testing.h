@@ -105,6 +105,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_speculative_fail_draft(kggml_llama
 KGGML_LLAMA_API kggml_status kggml_llama_test_speculative_drafting(const kggml_llama_speculative * spec,
                                                                    int32_t * out_drafting, int32_t * out_draft_history);
 
+/**
+ * Makes descriptor loads (#418) behave as if the system refused to open the descriptor's file again, so a mapping uses
+ * the file offset shared with the caller's descriptor.
+ */
+KGGML_LLAMA_API void kggml_llama_test_fd_no_reopen(int32_t no_reopen);
+
+/** 1 when the last kggml_llama_model_load_from_fd() / _from_buffer() on this thread memory-mapped the model. */
+KGGML_LLAMA_API int32_t kggml_llama_test_last_load_mapped(void);
+
 #ifdef __cplusplus
 }
 #endif

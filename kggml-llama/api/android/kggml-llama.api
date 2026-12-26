@@ -583,8 +583,10 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine$Companion {
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaEngineKt {
+	public static final fun LlamaEngine (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun LlamaEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun LlamaEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun LlamaEngine$default (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun LlamaEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun LlamaEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -728,7 +730,9 @@ public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaModelKt {
+	public static final fun LlamaModel (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun LlamaModel (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun LlamaModel$default (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun LlamaModel$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 

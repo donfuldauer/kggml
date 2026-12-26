@@ -49,6 +49,8 @@ kggml_llama_model_free
 kggml_llama_model_get_info
 kggml_llama_model_is_reranker
 kggml_llama_model_load
+kggml_llama_model_load_from_buffer
+kggml_llama_model_load_from_fd
 kggml_llama_model_n_classifier_labels
 kggml_llama_request_abort
 kggml_llama_rerank_tokenize

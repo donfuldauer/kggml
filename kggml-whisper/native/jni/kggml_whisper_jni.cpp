@@ -471,6 +471,30 @@ jint pcm_to_whisper(JNIEnv * env, Array in, jint format, jint frames, jint chann
     return static_cast<jint>(status);
 }
 
+/// The shared part of the nativeInitFrom*() entry points: builds the parameters, runs `load(params, &context)` and
+/// stores the context's handle into `outHandle[0]`.
+template <typename Load>
+jint init_context(JNIEnv * env, jint backend, jint gpuDevice, jint flashAttn, jint alignmentHeads, jlongArray outHandle,
+                  const Load & load) {
+    if (outHandle == nullptr || env->GetArrayLength(outHandle) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+    kggml_whisper_context_params params;
+    if (const auto s = kggml_whisper_context_default_params(&params); s != KGGML_STATUS_OK) {
+        return static_cast<jint>(s);
+    }
+    params.backend = backend;
+    params.gpu_device = gpuDevice;
+    params.flash_attn = flashAttn;
+    params.alignment_heads = alignmentHeads;
+
+    kggml_whisper_context * context = nullptr;
+    const kggml_status status = load(&params, &context);
+    if (status == KGGML_STATUS_OK) {
+        const auto handle = static_cast<jlong>(reinterpret_cast<intptr_t>(context));
+        env->SetLongArrayRegion(outHandle, 0, 1, &handle);
+    }
+    return static_cast<jint>(status);
+}
+
 } // namespace
 
 #define KGGML_JNI(name) Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_##name
@@ -511,29 +535,62 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jbyte
                                                      jint gpuDevice, jint flashAttn, jint alignmentHeads,
                                                      jlongArray outHandle) {
     return jni_guard([&]() -> jint {
-        if (modelPath == nullptr || outHandle == nullptr || env->GetArrayLength(outHandle) < 1) {
-            return KGGML_STATUS_INVALID_ARGUMENT;
-        }
+        if (modelPath == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
         const Utf8Bytes path(env, modelPath);
         if (path.has_nul()) return KGGML_STATUS_INVALID_ARGUMENT;
+        return init_context(env, backend, gpuDevice, flashAttn, alignmentHeads, outHandle,
+                            [&](const kggml_whisper_context_params * params, kggml_whisper_context ** context) {
+                                return kggml_whisper_init_from_file(path.c_str(), params, context);
+                            });
+    });
+}
 
-        kggml_whisper_context_params params;
-        if (const auto s = kggml_whisper_context_default_params(&params); s != KGGML_STATUS_OK) {
-            return static_cast<jint>(s);
-        }
-        params.backend = backend;
-        params.gpu_device = gpuDevice;
-        params.flash_attn = flashAttn;
-        params.alignment_heads = alignmentHeads;
+/** nativeInitFromFile for `length` bytes (-1 = to the end) at `offset` of the open descriptor `fd` (#418). */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFd)(JNIEnv * env, jclass, jint fd, jlong offset, jlong length,
+                                                   jint backend, jint gpuDevice, jint flashAttn, jint alignmentHeads,
+                                                   jlongArray outHandle) {
+    return jni_guard([&]() -> jint {
+        return init_context(env, backend, gpuDevice, flashAttn, alignmentHeads, outHandle,
+                            [&](const kggml_whisper_context_params * params, kggml_whisper_context ** context) {
+                                return kggml_whisper_init_from_fd(fd, offset, length, params, context);
+                            });
+    });
+}
 
-        kggml_whisper_context * context = nullptr;
-        const kggml_status status = kggml_whisper_init_from_file(path.c_str(), &params, &context);
-        if (status == KGGML_STATUS_OK) {
-            const auto handle = static_cast<jlong>(reinterpret_cast<intptr_t>(context));
-            env->SetLongArrayRegion(outHandle, 0, 1, &handle);
-        }
+/**
+ * nativeInitFromFile for a model in memory (#418). Loads a native copy of `model`: a load is far too long for a JNI
+ * critical region.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromBytes)(JNIEnv * env, jclass, jbyteArray model, jint backend,
+                                                      jint gpuDevice, jint flashAttn, jint alignmentHeads,
+                                                      jlongArray outHandle) {
+    return jni_guard([&]() -> jint {
+        if (model == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+        const jsize size = env->GetArrayLength(model);
+        std::vector<jbyte> copy(static_cast<size_t>(size));
+        env->GetByteArrayRegion(model, 0, size, copy.data());
+        return init_context(env, backend, gpuDevice, flashAttn, alignmentHeads, outHandle,
+                            [&](const kggml_whisper_context_params * params, kggml_whisper_context ** context) {
+                                return kggml_whisper_init_from_buffer(copy.data(), copy.size(), params, context);
+                            });
+    });
+}
+
+/** Duplicates `fd` into `outFd[0]` (#418). Returns a kggml_status. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDupFd)(JNIEnv * env, jclass, jint fd, jintArray outFd) {
+    return jni_guard([&]() -> jint {
+        if (outFd == nullptr || env->GetArrayLength(outFd) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t copy = -1;
+        const kggml_status status = kggml_whisper_dup_fd(fd, &copy);
+        const jint out = copy;
+        env->SetIntArrayRegion(outFd, 0, 1, &out);
         return static_cast<jint>(status);
     });
+}
+
+/** Closes a descriptor nativeDupFd returned. */
+JNIEXPORT void JNICALL KGGML_JNI(nativeCloseFd)(JNIEnv *, jclass, jint fd) {
+    kggml_whisper_close_fd(fd);
 }
 
 JNIEXPORT void JNICALL KGGML_JNI(nativeFree)(JNIEnv *, jclass, jlong handle) {
