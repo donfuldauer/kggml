@@ -175,6 +175,15 @@ void kggml_sd_test_model_make_dit(sd_ctx_t * sd_ctx) {
     sd_ctx->sd->default_flow_shift = 3.0f; // init()'s value for SD 3; unset it is infinite, and every sigma NaN
 }
 
+float kggml_sd_test_model_t_to_sigma(const sd_ctx_t * sd_ctx, float t) {
+    return sd_ctx->sd->denoiser->t_to_sigma(t);
+}
+
+std::vector<float> kggml_sd_test_model_schedule(const sd_ctx_t * sd_ctx, int32_t scheduler, int32_t steps) {
+    return sd_ctx->sd->denoiser->get_sigmas(static_cast<uint32_t>(steps), 0, static_cast<scheduler_t>(scheduler),
+                                            sd_ctx->sd->version);
+}
+
 int32_t kggml_sd_test_model_computes(const sd_ctx_t * sd_ctx) {
     return kggml::diffusion::test_model::fake_model(sd_ctx).computes;
 }

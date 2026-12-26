@@ -2424,6 +2424,35 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_make_dit_model(kggml_diffu
     });
 }
 
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_t_to_sigma(const kggml_diffusion_context * context, float t,
+                                                                 float * out_sigma) {
+    return guarded(__func__, [&] {
+        if (context == nullptr || context->sd == nullptr || out_sigma == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model or out_sigma is NULL");
+        }
+        *out_sigma = kggml_sd_test_model_t_to_sigma(context->sd, t);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_schedule(const kggml_diffusion_context * context,
+                                                               int32_t scheduler, int32_t steps, float * out,
+                                                               size_t n_floats) {
+    return guarded(__func__, [&] {
+        if (context == nullptr || context->sd == nullptr || out == nullptr || scheduler < 0 ||
+            scheduler >= static_cast<int32_t>(SCHEDULER_COUNT) || steps < 1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no test model, or an argument is out of range");
+        }
+        const std::vector<float> sigmas = kggml_sd_test_model_schedule(context->sd, scheduler, steps);
+        if (sigmas.size() != n_floats) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("the schedule has " + std::to_string(sigmas.size()) + " sigmas").c_str());
+        }
+        std::copy(sigmas.begin(), sigmas.end(), out);
+        return KGGML_STATUS_OK;
+    });
+}
+
 KGGML_DIFFUSION_API int32_t kggml_diffusion_test_model_computes(const kggml_diffusion_context * context) {
     return context != nullptr && context->sd != nullptr ? kggml_sd_test_model_computes(context->sd) : 0;
 }
