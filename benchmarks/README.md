@@ -46,6 +46,8 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `llama-qwen05-q4km-parallel` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 4 prompts generated one after the other and in one batch (below) | `loadMs`, `sequentialTokensPerSecond`, `batchedTokensPerSecond`, `batchedSpeedup`, `peakRssMb` |
 | `llama-qwen05-q4km-shared` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 4 engines of one `LlamaModel` generating at the same time (below) | `loadMs`, `concurrentTokensPerSecond`, `aloneTokensPerSecond`, `engineRssMb`, `peakRssMb` |
 | `diffusion-sdxs-512` | `sdxs.safetensors` (ci) | `generateImage`, prompt "a lighthouse on a cliff at sunset", 512×512, `sampleSteps = 1`, `cfgScale = 1.0`, seed 42 | `loadMs`, `generateMs`, `peakRssMb` |
+| `diffusion-sd15-q8` | `stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf` (extended) | as above (a single step: speed only, not a usable picture) | as above |
+| `diffusion-sd15-q8-step-cache` | as above (**report-only**) | one image without and with each step cache (below) | `loadMs`, `uncachedMs`, `{ucache,spectrum}Ms`, `{ucache,spectrum}Speedup`, `peakRssMb` |
 
 **Whisper streaming workloads.** Each Whisper model runs three scenarios: `transcribe` (the plain id), `stream` and
 `stream-fit-audio` (the driver passes `--workload`; Android: `-e kggml.bench.workload`). The streaming ones record the
@@ -102,7 +104,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.7 GB; `extended`
-adds about 4.3 GB.
+adds about 6 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a
@@ -136,6 +138,21 @@ all the threads. `engineRssMb` is the resident memory the second, third and four
 generated (listed, not judged; Linux and Android), and `peakRssMb` covers the weights once plus every context. An engine
 that adds half of `details.weightsMb` or more makes the scenario `invalid`: the weights were not shared.
 
+**Step-cache workload (#423, report-only).** A diffusion entry with `"stepCache": true` adds `<id>-step-cache`
+(`--workload step-cache`): a 256×256 image, 20 Euler steps, `cfgScale = 5`, seed 42, first without a step cache and then
+with every `DiffusionCache` mode the model supports at its default settings, all on one engine. `<mode>Speedup` is the
+uncached time divided by the mode's within a repetition; both include the text encoder and the VAE. `details` holds
+`<mode>CachedSteps` and `<mode>PsnrDb`, the similarity of the picture to the uncached one (higher = more alike). The
+manifest has SD 1.5 (extended). For a DiT model, whose licence keeps it out of the manifest, run the harness by hand; a
+Stable Diffusion 3.5 GGUF without text encoders needs their files:
+
+```bash
+java -Dkggml.native.path=build/native/lib -Dkggml.diffusion.native.path=build/native-diffusion/lib \
+  -cp 'benchmarks/build/benchmark-dist/lib/*' com.donfuldauer.kggml.benchmarks.BenchmarkMainKt \
+  --scenario sd35-medium-step-cache --engine diffusion --workload step-cache --model "$SD35_GGUF" \
+  --clip-l "$CLIP_L_GGUF" --clip-g "$CLIP_G_GGUF" --repetitions 1 --warmup 0 --out build/bench-step-cache.json
+```
+
 ### Metric definitions
 
 | Metric | Definition |
@@ -150,6 +167,7 @@ that adds half of `details.weightsMb` or more makes the scenario `invalid`: the 
 | `singleTextsPerSecond`, `batchedTextsPerSecond` | Texts embedded per second of wall time, one `embed(text)` call per text or one `embed(texts)` call for all. |
 | `sequentialTokensPerSecond`, `batchedTokensPerSecond` | Tokens generated per second of wall time for four prompts, one `generate` call each or one `generateBatch` call for all. |
 | `generateMs` | Wall time of one `generateImage` call (diffusion). |
+| `uncachedMs`, `<mode>Ms` | Wall time of one image without a step cache and with the mode (step-cache workload). |
 | `peakRssMb` | Peak resident set size of the scenario's process minus that of `noop`, in MiB (2^20 bytes). JVM: measured by the driver with `/usr/bin/time -v` (Linux, "Maximum resident set size", KiB) or `/usr/bin/time -l` (macOS, bytes) around the whole JVM; Android: `VmHWM` of `/proc/self/status`, read by the test. The raw values are kept in `details.peakRssRawMb` / `details.noopPeakRssRawMb`. |
 
 Times use `kotlin.time.TimeSource.Monotonic`. Every metric reports `median`, `min`, `max`, `cv` (coefficient of

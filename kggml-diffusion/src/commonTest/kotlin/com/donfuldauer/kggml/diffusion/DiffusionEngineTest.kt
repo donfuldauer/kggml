@@ -95,7 +95,8 @@ class DiffusionEngineTest {
             assertEquals(1, raw.weightType)
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
             assertFalse(engine.usesGpu)
-            assertEquals(DiffusionModelInfo(true, DiffusionSampler.EULER_A, 4), engine.modelInfo)
+            val caches = setOf(DiffusionCacheMode.UCACHE, DiffusionCacheMode.SPECTRUM)
+            assertEquals(DiffusionModelInfo(true, DiffusionSampler.EULER_A, 4, supportedCacheModes = caches), engine.modelInfo)
             assertEquals(model, engine.model)
             assertEquals(config, engine.backendConfig)
         }

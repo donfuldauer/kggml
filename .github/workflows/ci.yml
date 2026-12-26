@@ -495,14 +495,18 @@ jobs:
           grep -q 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}"
           ! grep -A1 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}" | grep -q '<skipped' \
             || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
-          # Issue #295: a Q8_0 KV cache on GPU_VULKAN (lavapipe) generates the CPU's greedy tokens.
+          # Issue #295: a Q8_0 KV cache on GPU_VULKAN (lavapipe) generates the CPU's greedy tokens. Issue #415: engines
+          # sharing one model generate at the same time there.
           report=kggml-llama/build/test-results/jvmTest/TEST-com.donfuldauer.kggml.llama.JvmNativeLlamaTest.xml
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
           ./scripts/ci/gradle-strict.sh :kggml-llama:jvmTest --tests '*JvmNativeLlamaTest.vulkanQuantizedKvCache*' \
-            $NATIVE_GRADLE_ARGS -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/linux-x86_64/ggml-vulkan \
+            --tests '*JvmNativeLlamaTest.vulkanEnginesShareOneModel*' $NATIVE_GRADLE_ARGS -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/linux-x86_64/ggml-vulkan \
             || { grep -A8 '<failure' "${report}" >&2 || true; exit 1; }
           ! grep -A1 'testcase name="vulkanQuantizedKvCacheGeneratesTheCpuTokens' "${report}" | grep -q '<skipped' \
             || { echo "the Vulkan KV cache test was skipped" >&2; exit 1; }
+          grep -q 'testcase name="vulkanEnginesShareOneModel' "${report}"
+          ! grep -A1 'testcase name="vulkanEnginesShareOneModel' "${report}" | grep -q '<skipped' \
+            || { echo "the Vulkan shared-model test was skipped" >&2; exit 1; }
 
       # The samples build against this checkout (an included build, -Pkggml.sdk=checkout: explicit, since a release
       # pull request's non-SNAPSHOT version would default to Maven Central), with this job's native builds.

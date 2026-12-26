@@ -241,7 +241,9 @@ public class DiffusionEngine internal constructor(
      *   (64 for SD 1.x / 2.x / XL), before any native work.
      * @throws InvalidInputException immediately if [DiffusionGenerationParams.preview] asks for
      *   [DiffusionPreviewMode.TAESD] previews and the engine was loaded without [DiffusionModelFiles.taesdPath], or
-     *   [DiffusionGenerationParams.control] is set and it was loaded without [DiffusionModelFiles.controlNetPath].
+     *   [DiffusionGenerationParams.control] is set and it was loaded without [DiffusionModelFiles.controlNetPath], or
+     *   the model or the sampler does not support the [DiffusionGenerationParams.cache]
+     *   ([DiffusionModelInfo.supportedCacheModes]).
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
         checkGenerate(params)
@@ -268,7 +270,8 @@ public class DiffusionEngine internal constructor(
      *   [DiffusionGenerationParams.height], or the size is not a multiple of [DiffusionModelInfo.dimensionMultiple].
      * @throws InvalidInputException immediately for [DiffusionPreviewMode.TAESD] previews without a
      *   [DiffusionModelFiles.taesdPath], or a [DiffusionGenerationParams.control] without a
-     *   [DiffusionModelFiles.controlNetPath] (see [generate]).
+     *   [DiffusionModelFiles.controlNetPath], or a [DiffusionGenerationParams.cache] the model or the sampler does not
+     *   support (see [generate]).
      */
     @ExperimentalKggmlApi
     public fun generate(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams): Flow<DiffusionEvent> {
@@ -301,6 +304,19 @@ public class DiffusionEngine internal constructor(
             throw InvalidInputException(
                 "a control image needs a ControlNet: load the engine with DiffusionModelFiles(controlNetPath = ...)",
             )
+        }
+        params.cache?.let { checkCache(it.mode, params.sampler) }
+    }
+
+    /** stable-diffusion.cpp would silently generate without a cache it does not support (#423). */
+    private fun checkCache(mode: DiffusionCacheMode, sampler: DiffusionSampler) {
+        val supported = modelInfo.supportedCacheModes
+        if (mode !in supported) {
+            throw InvalidInputException("the step cache $mode does not support this model, which supports $supported")
+        }
+        val cfgPlusPlus = sampler == DiffusionSampler.EULER_CFG_PP || sampler == DiffusionSampler.EULER_A_CFG_PP
+        if (mode == DiffusionCacheMode.SPECTRUM && cfgPlusPlus) {
+            throw InvalidInputException("the step cache SPECTRUM does not support the sampler $sampler")
         }
     }
 
@@ -548,6 +564,7 @@ public class DiffusionEngine internal constructor(
             threads = raw.threads,
             dimensionMultiple = multiple,
             supportsImageToImage = raw.vaeEncoder,
+            supportedCacheModes = DiffusionCacheMode.fromMask(raw.cacheModes),
         )
     }
 
@@ -616,7 +633,7 @@ public class DiffusionEngine internal constructor(
             if (images.size != params.count) {
                 throw NativeFailureException(message = "kggml_diffusion_generate returned ${images.size} of ${params.count} images")
             }
-            out.send(DiffusionEvent.Completed(images.first(), images))
+            out.send(DiffusionEvent.Completed(images.first(), images, result.cachedSteps))
         } catch (e: InferenceException) {
             out.send(DiffusionEvent.Error(e))
         }
@@ -759,4 +776,5 @@ internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImage
     count = count,
     controlImage = control?.let { RawImageInput.of(it.image) },
     controlStrength = control?.strength ?: DiffusionControl.DEFAULT_STRENGTH,
+    cache = cache?.toRaw(),
 )

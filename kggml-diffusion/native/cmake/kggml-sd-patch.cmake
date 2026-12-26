@@ -101,6 +101,10 @@
 # gradients in its result, found edges in the rounding errors of a flat image, marked every pixel of a black one and kept
 # a line 3 px from the right and bottom borders.
 #
+# #423: step caches (src/sd_cache.hpp). A cache mode that does not support the model only logs a warning upstream, and so
+# does the number of steps a cache replaced. kggml_sd_cache_modes() is appended, so a request can be rejected first, and the
+# sampler reports the replaced steps of each image to kggml_sd_steps_cached().
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -407,6 +411,51 @@ function(_kggml_sd_patch_batch content_var)
         "// kggml #422: batches (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
 #include \"${_kggml_sd_batch_header}\"
 ${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
+# #423: reports the steps a cache replaced, sends the noisy previews of the steps SPECTRUM predicts (upstream returns before
+# its noisy preview), and appends kggml_sd_cache_modes().
+function(_kggml_sd_patch_cache content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+        "        sd_sample::log_sample_cache_summary(cache_runtime, steps);\n"
+        "        sd_sample::log_sample_cache_summary(cache_runtime, steps);
+        kggml_sd_steps_cached(cache_runtime.easycache.total_steps_skipped + cache_runtime.ucache.total_steps_skipped +
+                              cache_runtime.cachedit.total_steps_skipped +
+                              cache_runtime.spectrum.total_steps_skipped);  // kggml #423\n"
+        "#423 cached steps"
+    )
+    _kggml_sd_replace_once(_content
+[=[                    cache_runtime.spectrum.predict(&denoised);
+]=]
+[=[                    if (kggml_sd_preview_due(step, true) && preview.callback != nullptr) {  // kggml #423
+                        preview_image(step, noised_input, version, preview.mode, preview.callback, preview.data, true);
+                    }
+                    cache_runtime.spectrum.predict(&denoised);
+]=]
+        "#423 noisy preview of a predicted step"
+    )
+    cmake_path(SET _kggml_sd_cache_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_cache.hpp")
+    set(${content_var}
+        "// kggml #423: step caches (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_cache_header}\"
+${_content}
+// Appended by kggml-sd-patch.cmake (#423): the conditions of the init_*_runtime() functions in sample-cache.cpp.
+int32_t kggml_sd_cache_modes(const sd_ctx_t* sd_ctx) noexcept {
+    if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
+        return 0;
+    }
+    if (sd_version_is_unet(sd_ctx->sd->version)) {
+        return (1 << SD_CACHE_UCACHE) | (1 << SD_CACHE_SPECTRUM);
+    }
+    if (sd_version_is_dit(sd_ctx->sd->version)) {
+        return (1 << SD_CACHE_EASYCACHE) | (1 << SD_CACHE_DBCACHE) | (1 << SD_CACHE_SPECTRUM);
+    }
+    return 0;
+}
+"
         PARENT_SCOPE
     )
 endfunction()
@@ -863,6 +912,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_patch_phases(_sd)
     _kggml_sd_patch_previews(_sd)
     _kggml_sd_patch_batch(_sd)
+    _kggml_sd_patch_cache(_sd)
     _kggml_sd_patch_control(_sd)
     _kggml_sd_replace_once(_sd
         "        ggml_log_set(ggml_log_callback_default, nullptr);\n"

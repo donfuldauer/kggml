@@ -210,6 +210,20 @@ class ManifestTest(unittest.TestCase):
                 next(m for m in broken["models"] if m["id"] == model_id)["shared"] = value
                 self.assertTrue(any("shared must be true" in e for e in bench.validate_manifest(broken)))
 
+    def test_step_cache_scenario_only_on_diffusion_entries_that_ask_for_it(self) -> None:
+        manifest = bench.load_manifest()
+        wanted = ["diffusion-sd15-q8-step-cache"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual(
+            [(sid, m["id"], w) for sid, m, w in bench.plan_scenarios(selected, wanted)],
+            [("diffusion-sd15-q8-step-cache", "diffusion-sd15-q8", "step-cache")],
+        )
+        for model_id, value in (("llama-qwen05-q40", True), ("diffusion-sdxs-512", "yes")):
+            with self.subTest(model=model_id):
+                broken = copy.deepcopy(manifest)
+                next(m for m in broken["models"] if m["id"] == model_id)["stepCache"] = value
+                self.assertTrue(any("stepCache must be true" in e for e in bench.validate_manifest(broken)))
+
     def test_child_args_pass_the_workload(self) -> None:
         args = bench.child_args(
             "w-stream", "whisper", "CPU_ONLY", Path("out.json"), Path("m.bin"), Path("a.wav"), 5, "stream"

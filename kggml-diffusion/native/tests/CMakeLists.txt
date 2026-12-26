@@ -36,6 +36,7 @@ add_executable(
     test_upload.cpp
     test_img2img.cpp
     test_batch.cpp
+    test_cache.cpp
     test_control.cpp
     test_backend_spec.cpp
     test_preview.cpp

@@ -116,6 +116,17 @@
       "set": "ci"
     },
     {
+      "id": "diffusion-sd15-q8",
+      "engine": "diffusion",
+      "url": "https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/resolve/031b5f5df991f511b3f5fa8fed6d99048ababb69/stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf",
+      "sha256": "d0555243938c62faeefb4ac93f6c7a053ad373a4290c5256bce229aeb193bf94",
+      "sizeBytes": 1763578176,
+      "license": "CreativeML-OpenRAIL-M",
+      "licenseUrl": "https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/blob/031b5f5df991f511b3f5fa8fed6d99048ababb69/README.md",
+      "set": "extended",
+      "stepCache": true
+    },
+    {
       "id": "speech-kokoro-82m-f32",
       "engine": "speech",
       "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/Kokoro-82M-F32.gguf",

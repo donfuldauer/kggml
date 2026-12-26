@@ -47,7 +47,8 @@ internal data class GenerateCall(val context: Long, val params: RawGenerateParam
  *   [previewPixels] to the listener's `onPreview`, like the native dispatch. On success it "allocates" a native image,
  *   copies a deterministic gradient out of it and "frees" it, so tests can assert that no image buffer leaks. A batch
  *   ([RawGenerateParams.count], #422) samples every image, then decodes each and hands it to the listener's `onImage`
- *   ([deliveredImages] of them), its gradient made with `seed + index`.
+ *   ([deliveredImages] of them), its gradient made with `seed + index`. With a step cache ([RawGenerateParams.cache], #423)
+ *   half of the steps of each image count as cached.
  * - Every handle is tracked so tests can assert that each context is freed exactly once.
  */
 internal class FakeDiffusionBridge(
@@ -77,6 +78,8 @@ internal class FakeDiffusionBridge(
     var encodeTiles: Int = 0,
     /** How many images of a batch reach the listener (`null` = all; fewer simulates a misbehaving native layer). */
     var deliveredImages: Int? = null,
+    /** `cache_modes` reported by contextInfo (default: a UNet model, #423). */
+    var cacheModes: Int = (1 shl DiffusionCacheMode.UCACHE.nativeValue) or (1 shl DiffusionCacheMode.SPECTRUM.nativeValue),
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = ConcurrentSet<Long>()
@@ -143,6 +146,7 @@ internal class FakeDiffusionBridge(
             defaultSampleMethod = DiffusionSampler.EULER_A.nativeValue,
             spatialMultiple = spatialMultiple,
             vaeEncoder = encoderOf.load().getValue(context),
+            cacheModes = cacheModes,
         )
     }
 
@@ -239,7 +243,7 @@ internal class FakeDiffusionBridge(
         val (w, h, c) = imageDims?.invoke(params) ?: Triple(params.width, params.height, 3)
         imagesAllocated += 1
         try {
-            return RawImageResult(DiffusionStatus.OK, w, h, c, gradient(w, h, c, params.seed))
+            return RawImageResult(DiffusionStatus.OK, w, h, c, gradient(w, h, c, params.seed), cachedSteps(params))
         } finally {
             imagesFreed += 1 // kggml_diffusion_image_free()
         }
@@ -261,8 +265,10 @@ internal class FakeDiffusionBridge(
             }
         }
         if (generateStatus != DiffusionStatus.OK) lastErrorText = generateError
-        return RawImageResult(generateStatus)
+        return RawImageResult(generateStatus, cachedSteps = cachedSteps(params))
     }
+
+    private fun cachedSteps(params: RawGenerateParams): Int = if (params.cache == null) 0 else params.sampleSteps / 2 * params.count
 
     companion object {
         /** Every pixel of the fake preview of [step] is {step, step, step}. */

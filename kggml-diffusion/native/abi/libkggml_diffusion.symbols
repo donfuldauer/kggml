@@ -1,4 +1,5 @@
 kggml_diffusion_abort_requested
+kggml_diffusion_cached_steps
 kggml_diffusion_canny_edges
 kggml_diffusion_clear_abort
 kggml_diffusion_clear_last_error

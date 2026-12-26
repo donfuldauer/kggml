@@ -6,6 +6,19 @@
 // - Show declarations: true
 
 // Library unique name: <com.donfuldauer:kggml-diffusion>
+final enum class com.donfuldauer.kggml.diffusion/DiffusionCacheMode : kotlin/Enum<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> { // com.donfuldauer.kggml.diffusion/DiffusionCacheMode|null[0]
+    enum entry DBCACHE // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.DBCACHE|null[0]
+    enum entry EASYCACHE // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.EASYCACHE|null[0]
+    enum entry SPECTRUM // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.SPECTRUM|null[0]
+    enum entry UCACHE // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.UCACHE|null[0]
+
+    final val entries // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.diffusion/DiffusionCacheMode // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> // com.donfuldauer.kggml.diffusion/DiffusionCacheMode.values|values#static(){}[0]
+}
+
 final enum class com.donfuldauer.kggml.diffusion/DiffusionLoraApplyMode : kotlin/Enum<com.donfuldauer.kggml.diffusion/DiffusionLoraApplyMode> { // com.donfuldauer.kggml.diffusion/DiffusionLoraApplyMode|null[0]
     enum entry AUTO // com.donfuldauer.kggml.diffusion/DiffusionLoraApplyMode.AUTO|null[0]
     enum entry MERGE // com.donfuldauer.kggml.diffusion/DiffusionLoraApplyMode.MERGE|null[0]
@@ -93,8 +106,10 @@ final enum class com.donfuldauer.kggml.diffusion/DiffusionScheduler : kotlin/Enu
 sealed interface com.donfuldauer.kggml.diffusion/DiffusionEvent { // com.donfuldauer.kggml.diffusion/DiffusionEvent|null[0]
     final class Completed : com.donfuldauer.kggml.diffusion/DiffusionEvent { // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed|null[0]
         constructor <init>(com.donfuldauer.kggml.diffusion/DiffusionImage) // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.<init>|<init>(com.donfuldauer.kggml.diffusion.DiffusionImage){}[0]
-        constructor <init>(com.donfuldauer.kggml.diffusion/DiffusionImage, kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionImage> = ...) // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.<init>|<init>(com.donfuldauer.kggml.diffusion.DiffusionImage;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionImage>){}[0]
+        constructor <init>(com.donfuldauer.kggml.diffusion/DiffusionImage, kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionImage> = ..., kotlin/Int = ...) // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.<init>|<init>(com.donfuldauer.kggml.diffusion.DiffusionImage;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionImage>;kotlin.Int){}[0]
 
+        final val cachedSteps // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.cachedSteps|{}cachedSteps[0]
+            final fun <get-cachedSteps>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.cachedSteps.<get-cachedSteps>|<get-cachedSteps>(){}[0]
         final val image // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.image|{}image[0]
             final fun <get-image>(): com.donfuldauer.kggml.diffusion/DiffusionImage // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.image.<get-image>|<get-image>(){}[0]
         final val images // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.images|{}images[0]
@@ -102,8 +117,9 @@ sealed interface com.donfuldauer.kggml.diffusion/DiffusionEvent { // com.donfuld
 
         final fun component1(): com.donfuldauer.kggml.diffusion/DiffusionImage // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.component1|component1(){}[0]
         final fun component2(): kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionImage> // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.component2|component2(){}[0]
+        final fun component3(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.component3|component3(){}[0]
         final fun copy(com.donfuldauer.kggml.diffusion/DiffusionImage = ...): com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.copy|copy(com.donfuldauer.kggml.diffusion.DiffusionImage){}[0]
-        final fun copy(com.donfuldauer.kggml.diffusion/DiffusionImage = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionImage> = ...): com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.copy|copy(com.donfuldauer.kggml.diffusion.DiffusionImage;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionImage>){}[0]
+        final fun copy(com.donfuldauer.kggml.diffusion/DiffusionImage = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionImage> = ..., kotlin/Int = ...): com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.copy|copy(com.donfuldauer.kggml.diffusion.DiffusionImage;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionImage>;kotlin.Int){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionEvent.Completed.toString|toString(){}[0]
@@ -191,6 +207,52 @@ sealed interface com.donfuldauer.kggml.diffusion/DiffusionEvent { // com.donfuld
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionEvent.Progress.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionEvent.Progress.toString|toString(){}[0]
     }
+}
+
+final class com.donfuldauer.kggml.diffusion/DiffusionCache { // com.donfuldauer.kggml.diffusion/DiffusionCache|null[0]
+    constructor <init>(com.donfuldauer.kggml.diffusion/DiffusionCacheMode, kotlin/Float? = ..., kotlin/Float? = ..., kotlin/Float? = ..., com.donfuldauer.kggml.diffusion/DiffusionCacheTuning = ...) // com.donfuldauer.kggml.diffusion/DiffusionCache.<init>|<init>(com.donfuldauer.kggml.diffusion.DiffusionCacheMode;kotlin.Float?;kotlin.Float?;kotlin.Float?;com.donfuldauer.kggml.diffusion.DiffusionCacheTuning){}[0]
+
+    final val endFraction // com.donfuldauer.kggml.diffusion/DiffusionCache.endFraction|{}endFraction[0]
+        final fun <get-endFraction>(): kotlin/Float? // com.donfuldauer.kggml.diffusion/DiffusionCache.endFraction.<get-endFraction>|<get-endFraction>(){}[0]
+    final val mode // com.donfuldauer.kggml.diffusion/DiffusionCache.mode|{}mode[0]
+        final fun <get-mode>(): com.donfuldauer.kggml.diffusion/DiffusionCacheMode // com.donfuldauer.kggml.diffusion/DiffusionCache.mode.<get-mode>|<get-mode>(){}[0]
+    final val startFraction // com.donfuldauer.kggml.diffusion/DiffusionCache.startFraction|{}startFraction[0]
+        final fun <get-startFraction>(): kotlin/Float? // com.donfuldauer.kggml.diffusion/DiffusionCache.startFraction.<get-startFraction>|<get-startFraction>(){}[0]
+    final val threshold // com.donfuldauer.kggml.diffusion/DiffusionCache.threshold|{}threshold[0]
+        final fun <get-threshold>(): kotlin/Float? // com.donfuldauer.kggml.diffusion/DiffusionCache.threshold.<get-threshold>|<get-threshold>(){}[0]
+    final val tuning // com.donfuldauer.kggml.diffusion/DiffusionCache.tuning|{}tuning[0]
+        final fun <get-tuning>(): com.donfuldauer.kggml.diffusion/DiffusionCacheTuning // com.donfuldauer.kggml.diffusion/DiffusionCache.tuning.<get-tuning>|<get-tuning>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionCache.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionCache.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionCache.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.diffusion/DiffusionCacheTuning { // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning|null[0]
+    constructor <init>(kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ...) // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.<init>|<init>(kotlin.Float;kotlin.Boolean;kotlin.Boolean;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Int){}[0]
+
+    final val errorDecay // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.errorDecay|{}errorDecay[0]
+        final fun <get-errorDecay>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.errorDecay.<get-errorDecay>|<get-errorDecay>(){}[0]
+    final val relativeThreshold // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.relativeThreshold|{}relativeThreshold[0]
+        final fun <get-relativeThreshold>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.relativeThreshold.<get-relativeThreshold>|<get-relativeThreshold>(){}[0]
+    final val resetErrorOnCompute // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.resetErrorOnCompute|{}resetErrorOnCompute[0]
+        final fun <get-resetErrorOnCompute>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.resetErrorOnCompute.<get-resetErrorOnCompute>|<get-resetErrorOnCompute>(){}[0]
+    final val spectrumBlend // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumBlend|{}spectrumBlend[0]
+        final fun <get-spectrumBlend>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumBlend.<get-spectrumBlend>|<get-spectrumBlend>(){}[0]
+    final val spectrumDegree // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumDegree|{}spectrumDegree[0]
+        final fun <get-spectrumDegree>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumDegree.<get-spectrumDegree>|<get-spectrumDegree>(){}[0]
+    final val spectrumRegularization // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumRegularization|{}spectrumRegularization[0]
+        final fun <get-spectrumRegularization>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumRegularization.<get-spectrumRegularization>|<get-spectrumRegularization>(){}[0]
+    final val spectrumWarmupSteps // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWarmupSteps|{}spectrumWarmupSteps[0]
+        final fun <get-spectrumWarmupSteps>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWarmupSteps.<get-spectrumWarmupSteps>|<get-spectrumWarmupSteps>(){}[0]
+    final val spectrumWindow // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWindow|{}spectrumWindow[0]
+        final fun <get-spectrumWindow>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWindow.<get-spectrumWindow>|<get-spectrumWindow>(){}[0]
+    final val spectrumWindowGrowth // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWindowGrowth|{}spectrumWindowGrowth[0]
+        final fun <get-spectrumWindowGrowth>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.spectrumWindowGrowth.<get-spectrumWindowGrowth>|<get-spectrumWindowGrowth>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionCacheTuning.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.diffusion/DiffusionControl { // com.donfuldauer.kggml.diffusion/DiffusionControl|null[0]
@@ -299,8 +361,10 @@ final class com.donfuldauer.kggml.diffusion/DiffusionEngineOptions { // com.donf
 final class com.donfuldauer.kggml.diffusion/DiffusionGenerationParams { // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams|null[0]
     constructor <init>(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean){}[0]
     constructor <init>(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ...) // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?){}[0]
-    constructor <init>(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ..., kotlin/Int = ..., com.donfuldauer.kggml.diffusion/DiffusionControl? = ...) // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?;kotlin.Int;com.donfuldauer.kggml.diffusion.DiffusionControl?){}[0]
+    constructor <init>(kotlin/String, kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ..., kotlin/Int = ..., com.donfuldauer.kggml.diffusion/DiffusionControl? = ..., com.donfuldauer.kggml.diffusion/DiffusionCache? = ...) // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?;kotlin.Int;com.donfuldauer.kggml.diffusion.DiffusionControl?;com.donfuldauer.kggml.diffusion.DiffusionCache?){}[0]
 
+    final val cache // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.cache|{}cache[0]
+        final fun <get-cache>(): com.donfuldauer.kggml.diffusion/DiffusionCache? // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.cache.<get-cache>|<get-cache>(){}[0]
     final val cfgScale // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.cfgScale|{}cfgScale[0]
         final fun <get-cfgScale>(): kotlin/Float // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.cfgScale.<get-cfgScale>|<get-cfgScale>(){}[0]
     final val clipSkip // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.clipSkip|{}clipSkip[0]
@@ -342,6 +406,7 @@ final class com.donfuldauer.kggml.diffusion/DiffusionGenerationParams { // com.d
     final fun component14(): com.donfuldauer.kggml.diffusion/DiffusionPreview? // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component14|component14(){}[0]
     final fun component15(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component15|component15(){}[0]
     final fun component16(): com.donfuldauer.kggml.diffusion/DiffusionControl? // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component16|component16(){}[0]
+    final fun component17(): com.donfuldauer.kggml.diffusion/DiffusionCache? // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component17|component17(){}[0]
     final fun component2(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component2|component2(){}[0]
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component3|component3(){}[0]
     final fun component4(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component4|component4(){}[0]
@@ -352,7 +417,7 @@ final class com.donfuldauer.kggml.diffusion/DiffusionGenerationParams { // com.d
     final fun component9(): com.donfuldauer.kggml.diffusion/DiffusionSampler // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.component9|component9(){}[0]
     final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.diffusion/DiffusionGenerationParams // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean){}[0]
     final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ...): com.donfuldauer.kggml.diffusion/DiffusionGenerationParams // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ..., kotlin/Int = ..., com.donfuldauer.kggml.diffusion/DiffusionControl? = ...): com.donfuldauer.kggml.diffusion/DiffusionGenerationParams // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?;kotlin.Int;com.donfuldauer.kggml.diffusion.DiffusionControl?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Long = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., com.donfuldauer.kggml.diffusion/DiffusionScheduler = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<com.donfuldauer.kggml.diffusion/DiffusionLora> = ..., com.donfuldauer.kggml.diffusion/DiffusionPreview? = ..., kotlin/Int = ..., com.donfuldauer.kggml.diffusion/DiffusionControl? = ..., com.donfuldauer.kggml.diffusion/DiffusionCache? = ...): com.donfuldauer.kggml.diffusion/DiffusionGenerationParams // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Long;com.donfuldauer.kggml.diffusion.DiffusionSampler;com.donfuldauer.kggml.diffusion.DiffusionScheduler;kotlin.Int;kotlin.Boolean;kotlin.collections.List<com.donfuldauer.kggml.diffusion.DiffusionLora>;com.donfuldauer.kggml.diffusion.DiffusionPreview?;kotlin.Int;com.donfuldauer.kggml.diffusion.DiffusionControl?;com.donfuldauer.kggml.diffusion.DiffusionCache?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionGenerationParams.toString|toString(){}[0]
@@ -485,11 +550,14 @@ final class com.donfuldauer.kggml.diffusion/DiffusionModelInfo { // com.donfulda
     constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int){}[0]
     constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int, kotlin/Int = ...) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int){}[0]
     constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int, kotlin/Int = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int, kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/Set<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> = ...) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.collections.Set<com.donfuldauer.kggml.diffusion.DiffusionCacheMode>){}[0]
 
     final val defaultSampler // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.defaultSampler|{}defaultSampler[0]
         final fun <get-defaultSampler>(): com.donfuldauer.kggml.diffusion/DiffusionSampler // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.defaultSampler.<get-defaultSampler>|<get-defaultSampler>(){}[0]
     final val dimensionMultiple // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.dimensionMultiple|{}dimensionMultiple[0]
         final fun <get-dimensionMultiple>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.dimensionMultiple.<get-dimensionMultiple>|<get-dimensionMultiple>(){}[0]
+    final val supportedCacheModes // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportedCacheModes|{}supportedCacheModes[0]
+        final fun <get-supportedCacheModes>(): kotlin.collections/Set<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportedCacheModes.<get-supportedCacheModes>|<get-supportedCacheModes>(){}[0]
     final val supportsImageGeneration // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportsImageGeneration|{}supportsImageGeneration[0]
         final fun <get-supportsImageGeneration>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportsImageGeneration.<get-supportsImageGeneration>|<get-supportsImageGeneration>(){}[0]
     final val supportsImageToImage // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportsImageToImage|{}supportsImageToImage[0]
@@ -502,9 +570,11 @@ final class com.donfuldauer.kggml.diffusion/DiffusionModelInfo { // com.donfulda
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component3|component3(){}[0]
     final fun component4(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component5|component5(){}[0]
+    final fun component6(): kotlin.collections/Set<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component6|component6(){}[0]
     final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int){}[0]
     final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int){}[0]
     final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/Set<com.donfuldauer.kggml.diffusion/DiffusionCacheMode> = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.collections.Set<com.donfuldauer.kggml.diffusion.DiffusionCacheMode>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.toString|toString(){}[0]

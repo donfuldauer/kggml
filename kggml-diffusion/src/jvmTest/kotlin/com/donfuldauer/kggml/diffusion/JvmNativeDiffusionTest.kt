@@ -183,8 +183,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         assertEquals(DiffusionStatus.OK, KggmlDiffusionJni.nativeTestContextCreateStub(handle))
         try {
             fun generate(ints: IntArray): Int = KggmlDiffusionJni.nativeGenerate(
-                handle[0], "p".encodeToByteArray(), null, ints, floatArrayOf(1f, 1f, 1f, 1f), 1L,
-                null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                handle[0], "p".encodeToByteArray(), null, ints, FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT) { 1f }, 1L,
+                null, null, null, null, null, null, IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT), arrayOfNulls(1),
             )
 
             // width, height, steps, ...: 7x7 is rejected by kggml_diffusion_generate().
@@ -381,7 +381,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     2,
                 ),
-                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null,
+                IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT), arrayOfNulls(1),
             ),
         )
         assertEquals(
@@ -391,7 +392,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 IntArray(
                     KggmlDiffusionJni.GENERATE_INT_COUNT,
                 ),
-                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null, IntArray(3), arrayOfNulls(1),
+                FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null, null, null, null,
+                IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT), arrayOfNulls(1),
             ),
             "NULL context",
         )
@@ -508,8 +510,9 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             withStub { ctx ->
                 val status = KggmlDiffusionJni.nativeGenerate(
                     ctx, "x".encodeToByteArray(), null, IntArray(KggmlDiffusionJni.GENERATE_INT_COUNT),
-                    floatArrayOf(7f, 0f, 0f, 0f), -1L, null, null, null,
-                    arrayOf(present.encodeToByteArray()), FloatArray(2), null, IntArray(3), arrayOfNulls(1),
+                    FloatArray(KggmlDiffusionJni.GENERATE_FLOAT_COUNT), -1L, null, null, null,
+                    arrayOf(present.encodeToByteArray()), FloatArray(2), null,
+                    IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT), arrayOfNulls(1),
                 )
                 assertEquals(DiffusionStatus.INVALID_ARGUMENT, status)
             }

@@ -59,6 +59,7 @@ engine.close()
 | `DiffusionPreview` / `DiffusionEvent.Preview` | Live previews while denoising (experimental, [below](#live-previews)): `DiffusionGenerationParams(preview = DiffusionPreview(...))` adds `Preview(step, totalSteps, image)` events before the step's `Progress`. |
 | `DiffusionEvent.ImageReady` / `generateImages(params, onProgress)` | Several images per call (experimental, [below](#several-images-per-call)): `DiffusionGenerationParams(count = n)` emits one `ImageReady(index, seed, image)` per image, and `Completed.images` / `generateImages` hold all of them. |
 | `DiffusionControl` / `DiffusionImages.cannyEdges` | ControlNet (experimental, [below](#controlnet)): `DiffusionModelFiles(controlNetPath = …)` loads one, `DiffusionGenerationParams(control = DiffusionControl(image, strength))` makes a picture follow the control image. |
+| `DiffusionCache` | Step cache (experimental, [below](#step-caches)): `DiffusionGenerationParams(cache = DiffusionCache(mode))` skips part of the model runs. `modelInfo.supportedCacheModes` lists the modes for the loaded model, `Completed.cachedSteps` says how many steps were skipped. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. Also the input of image-to-image: an RGB init image and a 1-channel mask. |
 | `DiffusionPhase` | `DENOISING` (sampler steps), `VAE_TILES` (tiles of a tiled VAE decode, after the steps), `VAE_ENCODE_TILES` (experimental: tiles of the tiled VAE encode of an image-to-image request, before the steps). The phase comes from native code (`kggml_diffusion_progress_phase()`). |
 | `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
@@ -280,6 +281,60 @@ val image = engine.generateImage(
   ([`native/README.md`](native/README.md#controlnet-and-canny-edges-419)), so its edges differ from `sd-cli --canny`.
 - **Cancellation** takes effect between steps, as without a control image.
 
+## Step caches
+
+A step cache reuses or predicts the model's output on some denoising steps instead of running the model (#423,
+`@ExperimentalKggmlApi`). The picture changes a little:
+
+```kotlin
+val mode = DiffusionCacheMode.SPECTRUM
+check(mode in engine.modelInfo.supportedCacheModes)
+engine.generate(DiffusionGenerationParams(prompt, sampleSteps = 20, seed = 42, cache = DiffusionCache(mode)))
+    .collect { event -> if (event is DiffusionEvent.Completed) println("${event.cachedSteps} steps skipped") }
+```
+
+| Mode | Models | How it works | `threshold` |
+| --- | --- | --- | --- |
+| `SPECTRUM` | UNet and DiT | After 4 full steps the model runs only every few steps, less often as the generation goes on; the others are predicted. The number of skipped steps depends only on the step count. | none |
+| `UCACHE` | UNet: SD 1.x, 2.x, XL | Reuses the last output while the estimated error stays below the threshold. | 1.0 |
+| `EASYCACHE` | DiT: SD 3.5, Flux, Z-Image, Qwen-Image, ... | Reuses the last output while the change estimated from the input stays below the threshold. | 0.2 |
+| `DBCACHE` | DiT | Reuses the last output while the input has changed by less than the threshold. | 0.08 |
+
+Measured with the `step-cache` workload of [`:benchmarks`](../benchmarks/README.md) at each mode's default settings:
+one 256x256 image, 20 Euler steps, `cfgScale = 5`, `CPU_ONLY` with 4 threads on a 4-core cloud VM (Intel Xeon, 2.10 GHz).
+The times include the text encoders and the VAE. PSNR compares the picture with the uncached one (higher = more alike).
+
+| Model | Mode | Steps skipped | Time | Speed-up | PSNR |
+| --- | --- | --- | --- | --- | --- |
+| SD 1.5 Q8_0 (2 runs) | none | 0 of 20 | 97 / 102 s | | |
+| | `UCACHE` | 9 of 20 | 55 / 63 s | 1.8x / 1.6x | 19.1 dB |
+| | `SPECTRUM` | 9 of 20 | 55 / 68 s | 1.8x / 1.5x | 21.8 dB |
+| SD 3.5 medium Q4_0, CLIP-L + CLIP-G (1 run) | none | 0 of 20 | 296 s | | |
+| | `EASYCACHE` | 9 of 20 | 180 s | 1.6x | 24.7 dB |
+| | `DBCACHE` | 4 of 20 | 248 s | 1.2x | 24.0 dB |
+| | `SPECTRUM` | 9 of 20 | 160 s | 1.8x | 23.1 dB |
+
+In these pictures (one prompt and seed per model, compared by eye) `SPECTRUM`, `EASYCACHE` and `DBCACHE` kept the scene and
+changed details. `UCACHE` at its default threshold left blotches and a grid in the sky; at 0.5 and 0.3 (7 of 20 steps
+skipped) and at 0.2 (5 steps) faint bands remained, at about 25 dB.
+
+Speed on GPUs and phones has not been measured ([manual check](#manual-check-step-caches-423)).
+
+- **Recommended settings.** Start with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and 20 or more steps. When the
+  picture drifts too far, raise `DiffusionCacheTuning(spectrumWarmupSteps = ...)`, or, for a DiT model, use `EASYCACHE`
+  with a lower `threshold`. For `UCACHE` set `threshold = 0.5f` or less: the default (stable-diffusion.cpp's) skips too
+  much. The right threshold depends on the model, sampler and step count, so check `cachedSteps`.
+- **Few-step models** (SD-Turbo, SDXS, LCM, Lightning) gain nothing: the first steps always run the model.
+- **Rejected requests.** A mode the model does not support, and `SPECTRUM` with the `EULER_CFG_PP` / `EULER_A_CFG_PP`
+  samplers, throw `InvalidInputException` before any work; stable-diffusion.cpp would silently sample without a cache.
+- **Samplers with two model runs per step** (`HEUN`, `DPM2`, `DPMPP_2S_A`, `RES_2S`): `EASYCACHE`, `UCACHE` and `DBCACHE` only
+  ever skip one of the two, so they gain less.
+- It combines with batches (each image has its own cache), LoRAs, image-to-image, previews, cancellation and
+  `keepTextEncoderOnCpu` / `keepVaeOnCpu`. With a ControlNet use `SPECTRUM`: a step the other modes skip still runs the
+  ControlNet.
+- **TaylorSeer and Cache-DiT**, stable-diffusion.cpp's two other modes, are not offered: at the pinned commit they do the same
+  as `DBCACHE` ([`native/README.md`](native/README.md#step-caches-423)).
+
 ## Backends
 
 `BackendConfig` is applied when the model is loaded:
@@ -364,7 +419,8 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   mid-generation cancellation and `abortActiveGeneration` at the native step, close during a generation, concurrent
   engines, a throwing progress listener, batches (`count`, #422: also through stable-diffusion.cpp's real
   `generate_image()` on a fake model, image `i` compared with a single generation of `seed + i`), a ControlNet (#419: a tiny generated one, its real network
-  next to the fake model: strength 0 equals no control), invalid JNI arguments, and the native live-context count returning to its
+  next to the fake model: strength 0 equals no control), step caches (#423: fewer model runs, and the same bits as before
+  without one), invalid JNI arguments, and the native live-context count returning to its
   baseline. It needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.
 - `androidHostTest`: the Android binding degrades into a typed `NativeFailureException` on the host JVM, and the Kotlin
@@ -481,6 +537,17 @@ With an SD 1.5 checkpoint and `control_v11p_sd15_canny` (original layout), on th
 3. On a GPU backend, once more with `keepControlNetOnCpu = true`: a similar picture, less GPU memory, slower steps.
 4. In the showcase's Diffusion Image Studio, set the ControlNet file, draw a sketch with a finger and generate (a scribble
    ControlNet follows it best); then **Use the result's edges** and generate with another prompt.
+
+### Manual check: step caches (#423)
+
+With an SD 1.5 checkpoint on a desktop GPU, an Android phone and an iPhone, 512x512, 20 steps, one seed:
+
+1. Generate without a cache, then with `DiffusionCache(DiffusionCacheMode.SPECTRUM)` and with `UCACHE`. Compare the time of
+   the denoising steps and `Completed.cachedSteps`: the time falls about in proportion to the skipped steps.
+2. The `SPECTRUM` picture shows the same scene with small differences: no noise, blotches or washed-out colours. `UCACHE`
+   may show some at its default threshold and at most faint bands with `threshold = 0.5f`.
+3. Cancel a cached generation halfway: it stops at the next step.
+4. Repeat 1 and 2 with a DiT model (SD 3.5 or Flux) and `EASYCACHE`, `DBCACHE` and `SPECTRUM` where memory allows.
 
 ### Manual check: text encoder and VAE on the CPU (#549)
 

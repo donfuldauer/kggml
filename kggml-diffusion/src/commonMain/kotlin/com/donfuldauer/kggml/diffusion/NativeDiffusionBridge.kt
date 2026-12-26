@@ -149,6 +149,8 @@ internal data class RawContextInfo(
     val spatialMultiple: Int = 0,
     /** `vae_encoder`: the context loaded the VAE encoder and accepts init images (#291). */
     val vaeEncoder: Boolean = false,
+    /** `cache_modes` (#423): bit mask of `1 << KGGML_DIFFUSION_CACHE_*`. */
+    val cacheModes: Int = 0,
 )
 
 /** `kggml_diffusion_generate_params`. */
@@ -185,10 +187,34 @@ internal data class RawGenerateParams(
     val controlImage: RawImageInput? = null,
     /** `control_strength`, only read with [controlImage]. */
     val controlStrength: Float = DiffusionControl.DEFAULT_STRENGTH,
+    /** `cache` (#423), `null` = `KGGML_DIFFUSION_CACHE_NONE`. */
+    val cache: RawStepCache? = null,
 ) {
     companion object {
         /** `KGGML_DIFFUSION_PREVIEW_NONE`. */
         const val PREVIEW_NONE: Int = 0
+    }
+}
+
+/** `kggml_diffusion_cache_params` (#423). */
+internal data class RawStepCache(
+    val mode: Int,
+    val threshold: Float,
+    val startFraction: Float,
+    val endFraction: Float,
+    val errorDecay: Float,
+    val relativeThreshold: Boolean,
+    val resetErrorOnCompute: Boolean,
+    val spectrumBlend: Float,
+    val spectrumDegree: Int,
+    val spectrumRegularization: Float,
+    val spectrumWindow: Int,
+    val spectrumWindowGrowth: Float,
+    val spectrumWarmupSteps: Int,
+) {
+    companion object {
+        /** `threshold` / `end_fraction`: the default of the mode. */
+        const val MODE_DEFAULT: Float = -1f
     }
 }
 
@@ -218,13 +244,17 @@ internal class RawImageInput(val width: Int, val height: Int, val channels: Int,
 /** A status code plus an opaque handle (`0` unless [status] is OK). */
 internal data class RawHandleResult(val status: Int, val handle: Long)
 
-/** A status code plus the copied RGB8 image (empty unless [status] is OK, and for a batch, #422). */
+/**
+ * A status code plus the copied RGB8 image (empty unless [status] is OK, and for a batch, #422). [cachedSteps] is
+ * `kggml_diffusion_cached_steps()` after the call (#423), for a batch too.
+ */
 internal class RawImageResult(
     val status: Int,
     val width: Int = 0,
     val height: Int = 0,
     val channels: Int = 0,
     val pixels: ByteArray = ByteArray(0),
+    val cachedSteps: Int = 0,
 )
 
 /** `kggml_status` values used by the diffusion ABI. Codes 0..6 equal `NativeErrorCode`. */

@@ -449,6 +449,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#419] ControlNet with a real model (SD 1.5 and `control_v11p_sd15_canny`) on desktop, Android and iPhone: the
   picture follows the edges of a photo, `keepControlNetOnCpu` on a GPU, and the showcase's sketch pad and edges —
   [`kggml-diffusion/README.md` ("Manual check: ControlNet")](../kggml-diffusion/README.md#manual-check-controlnet-419)
+- [ ] [#423] Step caches with a real model (SD 1.5, and a DiT model where memory allows) on a real GPU, an Android phone and
+  an iPhone: time saved in proportion to `cachedSteps`, no visible artifacts, cancellation —
+  [`kggml-diffusion/README.md` ("Manual check: step caches")](../kggml-diffusion/README.md#manual-check-step-caches-423)
 - [ ] [#549] GPU memory and speed of a diffusion model with and without `keepTextEncoderOnCpu` / `keepVaeOnCpu` on a real
   GPU (Metal, Vulkan; no CPU fallback, one engine loaded at a time): less GPU memory, a similar picture, denoising as fast —
   [`kggml-diffusion/README.md` ("Manual check: text encoder and VAE on the CPU")](../kggml-diffusion/README.md#manual-check-text-encoder-and-vae-on-the-cpu-549)
