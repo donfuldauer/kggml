@@ -10,9 +10,14 @@ import com.donfuldauer.kggml.testing.fileDescriptorsSupported
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 /** The #418 checks of [NativeLlamaEngineContract]: models read from a descriptor range and from memory. */
 @OptIn(ExperimentalKggmlApi::class)
@@ -105,6 +110,25 @@ internal class NativeModelSourceChecks(
                 assertFailsWith<ModelLoadException> { LlamaModel(ModelSource.FileDescriptor(file.fd, 1), config) }
             }
             assertFailsWith<ModelLoadException>("not open") { load(ModelSource.FileDescriptor(1 shl 20)) }
+        }
+    }
+
+    companion object {
+        /** Every check, with a short timeout of its own so that a hang fails quickly on every platform. */
+        fun test(
+            modelPath: String,
+            config: BackendConfig,
+            write: (String, ByteArray) -> String,
+            delete: (String) -> Unit,
+        ): TestResult = runTest(timeout = 60.seconds) {
+            withContext(Dispatchers.Default) {
+                with(NativeModelSourceChecks(modelPath, config, write, delete)) {
+                    aModelInMemory()
+                    aRangeOfADescriptor()
+                    oneDescriptorForASharedModelAndConcurrentLoads()
+                    rangesOutsideTheFileAreModelLoadExceptions()
+                }
+            }
         }
     }
 }

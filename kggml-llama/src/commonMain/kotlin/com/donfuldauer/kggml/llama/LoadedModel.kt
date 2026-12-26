@@ -127,6 +127,9 @@ internal interface ProbeContext {
 /** A native model handle and whether the model runs on a GPU. */
 internal class ProbedModel(val handle: Long, val usesGpu: Boolean)
 
+/** The path of a [ModelSource.Path], or `""`: [LlamaEngine.modelPath]. */
+internal fun ModelSource.pathOrEmpty(): String = (this as? ModelSource.Path)?.path.orEmpty()
+
 /** Loads the model of [source] on the first backend that works, starting from the one [backendConfig] asks for. */
 internal class ModelLoader(
     private val source: ModelSource,

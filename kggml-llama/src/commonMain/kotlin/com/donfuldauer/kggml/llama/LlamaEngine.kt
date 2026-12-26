@@ -1637,9 +1637,6 @@ internal fun requireModelPath(modelPath: String) {
     require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
 }
 
-/** The path of a [ModelSource.Path], or `""`: [LlamaEngine.modelPath]. */
-internal fun ModelSource.pathOrEmpty(): String = (this as? ModelSource.Path)?.path.orEmpty()
-
 /** Rejects a [draftModel] with a context of several sequences, which speculative decoding does not support. */
 internal fun requireOneSequenceFor(draftModel: LlamaDraftModel?, contextConfig: LlamaContextConfig) {
     require(draftModel == null || contextConfig.maxSequences == 1) {

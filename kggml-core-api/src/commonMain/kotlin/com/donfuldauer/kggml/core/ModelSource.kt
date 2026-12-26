@@ -14,14 +14,14 @@ package com.donfuldauer.kggml.core
  * Experimental (#418).
  */
 @ExperimentalKggmlApi
-public sealed class ModelSource {
+public sealed interface ModelSource {
     /**
      * The model file at [path]; the same as passing the path to the factory.
      *
      * @property path path of the model file.
      * @throws IllegalArgumentException if [path] is empty or contains a NUL character.
      */
-    public class Path(public val path: String) : ModelSource() {
+    public class Path(public val path: String) : ModelSource {
         init {
             require(path.isNotEmpty()) { "path must not be empty" }
             require('\u0000' !in path) { "path must not contain NUL characters" }
@@ -63,7 +63,7 @@ public sealed class ModelSource {
         public val fd: Int,
         public val offset: Long = 0L,
         public val length: Long = TO_END,
-    ) : ModelSource() {
+    ) : ModelSource {
         init {
             require(fd >= 0) { "fd must be >= 0, was $fd" }
             require(offset >= 0) { "offset must be >= 0, was $offset" }
@@ -99,7 +99,7 @@ public sealed class ModelSource {
      * @property bytes the whole model file.
      * @throws IllegalArgumentException if [bytes] is empty.
      */
-    public class Bytes(public val bytes: ByteArray) : ModelSource() {
+    public class Bytes(public val bytes: ByteArray) : ModelSource {
         init {
             require(bytes.isNotEmpty()) { "bytes must not be empty" }
         }

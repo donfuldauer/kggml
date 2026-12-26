@@ -44,12 +44,12 @@ private class PosixDescriptorSource(private var fd: Int, override val size: Long
     override fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         if (fd < 0) throw ModelFileSystemException("source is closed")
         if (length == 0) return 0
-        while (true) {
-            val n = buffer.usePinned { pread(fd, it.addressOf(offset), length.convert(), position) }.toInt()
-            if (n > 0) return n
-            if (n == 0) return -1
-            if (errno != EINTR) throw ModelFileSystemException("read failed: ${lastErrorText()}")
-        }
+        var n: Int
+        do {
+            n = buffer.usePinned { pread(fd, it.addressOf(offset), length.convert(), position) }.toInt()
+        } while (n < 0 && errno == EINTR)
+        if (n < 0) throw ModelFileSystemException("read failed: ${lastErrorText()}")
+        return if (n == 0) -1 else n
     }
 
     override fun close() {

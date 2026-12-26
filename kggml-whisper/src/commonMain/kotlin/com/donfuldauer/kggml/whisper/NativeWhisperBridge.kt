@@ -32,8 +32,9 @@ internal interface NativeWhisperBridge {
     fun systemInfo(): String
 
     /**
-     * `kggml_whisper_init_from_file()`, `_from_fd()` or `_from_buffer()`, by the kind of [source], with `backend` (a [WhisperBackendKind]) and [alignmentHeads] (a
-     * `kggml_whisper_alignment_heads`, [WhisperAlignmentHeads.ordinal]), returning the context handle.
+     * `kggml_whisper_init_from_file()`, `_from_fd()` or `_from_buffer()`, by the kind of [source], with
+     * `backend` (a [WhisperBackendKind]) and [alignmentHeads] (a `kggml_whisper_alignment_heads`,
+     * [WhisperAlignmentHeads.ordinal]), returning the context handle.
      */
     fun initModel(
         source: ModelSource,

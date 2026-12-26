@@ -173,7 +173,7 @@ public final class com/donfuldauer/kggml/core/ModelLoadException : com/donfuldau
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
-public abstract class com/donfuldauer/kggml/core/ModelSource {
+public abstract interface class com/donfuldauer/kggml/core/ModelSource {
 }
 
 public final class com/donfuldauer/kggml/core/ModelSource$Bytes : com/donfuldauer/kggml/core/ModelSource {

@@ -7,7 +7,7 @@ import com.donfuldauer.kggml.models.ModelInspector
 
 // README.md snippet for ModelSource. Compiled by :docs-snippets; see build.gradle.kts.
 
-internal suspend fun modelSource(fd: Int, startOffset: Long, length: Long) {
+internal suspend fun modelSource(file: Int, start: Long, size: Long) {
     // snippet:start model-source
     // Loading from a ModelSource is experimental (README, "Versioning and API stability").
     @OptIn(ExperimentalKggmlApi::class)
@@ -19,5 +19,5 @@ internal suspend fun modelSource(fd: Int, startOffset: Long, length: Long) {
         return LlamaEngine(source) // WhisperEngine(source) and LlamaModel(source) work the same way
     }
     // snippet:end model-source
-    loadPackedModel(fd, startOffset, length).close()
+    loadPackedModel(file, start, size).close()
 }

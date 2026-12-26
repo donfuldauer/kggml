@@ -342,14 +342,7 @@ abstract class NativeLlamaEngineContract {
 
     /** #418: models read from a descriptor range and from memory (bodies in NativeModelSourceChecks.kt). */
     @Test
-    fun modelsLoadFromDescriptorsAndMemory() = nativeTest {
-        with(NativeModelSourceChecks(modelPath, CPU2, ::writeTempFile, ::deleteFile)) {
-            aModelInMemory()
-            aRangeOfADescriptor()
-            oneDescriptorForASharedModelAndConcurrentLoads()
-            rangesOutsideTheFileAreModelLoadExceptions()
-        }
-    }
+    fun modelsLoadFromDescriptorsAndMemory() = NativeModelSourceChecks.test(modelPath, CPU2, ::writeTempFile, ::deleteFile)
 
     /** #415: several engines on one loaded model (bodies in NativeSharedModelChecks.kt). */
     @Test
