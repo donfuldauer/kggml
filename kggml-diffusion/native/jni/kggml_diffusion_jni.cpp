@@ -53,15 +53,19 @@ constexpr jsize kModelPathCount = 9;     // model, diffusion_model, vae, taesd, 
 constexpr jsize kContextParamCount = 13; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
                                          // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type,
                                          // lora_apply_mode, tae_preview_only, keep_control_net_on_cpu
-constexpr jsize kContextInfoCount = 7;   // backend, uses_gpu, n_threads, supports_image_generation,
-                                         // default_sample_method, spatial_multiple, vae_encoder
-constexpr jsize kGenerateIntCount = 20; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
+constexpr jsize kContextInfoCount = 8;   // backend, uses_gpu, n_threads, supports_image_generation,
+                                         // default_sample_method, spatial_multiple, vae_encoder, cache_modes
+constexpr jsize kGenerateIntCount = 26; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
                                         // init width / height / channels, mask width / height / channels,
                                         // preview_mode, preview_interval, preview_noisy, batch_count,
-                                        // control width / height / channels
-constexpr jsize kGenerateFloatCount = 4; // cfg_scale, distilled_guidance, strength, control_strength
-constexpr jsize kCannyFloatCount = 4;    // high_threshold, low_threshold, weak, strong
-constexpr jsize kImageDimsCount = 3;     // width, height, channels
+                                        // control width / height / channels, cache mode, relative_threshold,
+                                        // reset_error_on_compute, spectrum_degree, spectrum_window,
+                                        // spectrum_warmup_steps
+constexpr jsize kGenerateFloatCount = 11; // cfg_scale, distilled_guidance, strength, control_strength, cache threshold,
+                                          // start_fraction, end_fraction, error_decay, spectrum_blend,
+                                          // spectrum_regularization, spectrum_window_growth
+constexpr jsize kCannyFloatCount = 4;     // high_threshold, low_threshold, weak, strong
+constexpr jsize kImageDimsCount = 4;      // width, height, channels, cached_steps
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall. The thread's last error is cleared first: a
 /// failure of the JNI layer itself (bad arguments, no memory for the input copies) must not report an earlier call's.
@@ -277,9 +281,9 @@ jint hand_over_image(JNIEnv * env, const kggml_diffusion_image & image, jintArra
     env->SetByteArrayRegion(array, 0, static_cast<jsize>(n), reinterpret_cast<const jbyte *>(image.data));
     env->SetObjectArrayElement(out_pixels, 0, array);
     env->DeleteLocalRef(array);
-    const std::array<jint, kImageDimsCount> dims = {static_cast<jint>(image.width), static_cast<jint>(image.height),
-                                                    static_cast<jint>(image.channels)};
-    env->SetIntArrayRegion(out_dims, 0, kImageDimsCount, dims.data());
+    const std::array<jint, 3> dims = {static_cast<jint>(image.width), static_cast<jint>(image.height),
+                                      static_cast<jint>(image.channels)};
+    env->SetIntArrayRegion(out_dims, 0, 3, dims.data());
     return KGGML_STATUS_OK;
 }
 
@@ -317,6 +321,8 @@ jint generate_with_listener(JNIEnv * env, kggml_diffusion_context * context, job
         }
     }
     if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+    const jint cached_steps = kggml_diffusion_cached_steps(context); // #423, also for a batch
+    env->SetIntArrayRegion(out_dims, 3, 1, &cached_steps);
     if (batch_count > 1) return KGGML_STATUS_OK;
     return hand_over_image(env, guard.image, out_dims, out_pixels);
 }
@@ -415,7 +421,7 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeContextFree)(JNIEnv *, jclass, jlong hand
 }
 
 /// `out`: backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple,
-/// vae_encoder.
+/// vae_encoder, cache_modes.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, kContextInfoCount)) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -428,7 +434,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextInfo)(JNIEnv * env, jclass, jlong 
                                                 info.supports_image_generation,
                                                 info.default_sample_method,
                                                 info.spatial_multiple,
-                                                info.vae_encoder};
+                                                info.vae_encoder,
+                                                info.cache_modes};
         env->SetIntArrayRegion(out, 0, kContextInfoCount, values);
         return KGGML_STATUS_OK;
     });
@@ -471,12 +478,12 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeVocabRegistered)(JNIEnv *, jclass, jint k
 
 /// txt2img, or image-to-image with `init_pixels` (+ inpainting with `mask_pixels`, #291). `ints`: width, height,
 /// sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels, mask width / height /
-/// channels, preview_mode, preview_interval, preview_noisy, batch_count. `floats`: cfg_scale, distilled_guidance, strength. The
-/// init / mask bytes are copied (GetByteArrayRegion) before the call. `lora_paths` (UTF-8 byte[] each) and
+/// channels, preview_mode, preview_interval, preview_noisy, batch_count, ... (kGenerateIntCount). `floats`: cfg_scale,
+/// distilled_guidance, strength, ... (kGenerateFloatCount). The init / mask bytes are copied (GetByteArrayRegion) before the call. `lora_paths` (UTF-8 byte[] each) and
 /// `lora_weights` are the request's LoRAs (#411), both null or of the same length. `listener` (a
 /// DiffusionProgressListener, may be null) receives every progress point and every requested live preview (#410) on
 /// this thread, and each image of a batch (batch_count > 1, #422) as it is decoded. On OK, `out_dims` = width, height,
-/// channels and `out_pixels[0]` = a new byte[] with the RGB8 pixels (both untouched for a batch).
+/// channels, cached_steps (#423) and `out_pixels[0]` = a new byte[] with the RGB8 pixels (a batch only sets cached_steps).
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong handle, jbyteArray prompt_utf8,
                                                  jbyteArray negative_utf8, jintArray ints, jfloatArray floats,
                                                  jlong seed, jbyteArray init_pixels, jbyteArray mask_pixels,
@@ -546,6 +553,19 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
         p.preview_interval = v[14];
         p.preview_noisy = v[15];
         p.batch_count = v[16];
+        p.cache.mode = v[20]; // #423
+        p.cache.relative_threshold = v[21];
+        p.cache.reset_error_on_compute = v[22];
+        p.cache.spectrum_degree = v[23];
+        p.cache.spectrum_window = v[24];
+        p.cache.spectrum_warmup_steps = v[25];
+        p.cache.threshold = f[4];
+        p.cache.start_fraction = f[5];
+        p.cache.end_fraction = f[6];
+        p.cache.error_decay = f[7];
+        p.cache.spectrum_blend = f[8];
+        p.cache.spectrum_regularization = f[9];
+        p.cache.spectrum_window_growth = f[10];
 
         kggml_diffusion_context * context = from_handle(handle);
         return generate_with_listener(env, context, listener, p.batch_count, out_dims, out_pixels,

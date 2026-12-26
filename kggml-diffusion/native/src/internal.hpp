@@ -74,6 +74,8 @@ struct kggml_diffusion_context {
     /// The identity each LoRA path had when a generation last used it (#411): a file merged into the weights (MERGE
     /// mode) must still be the same file when a later generation takes it out again.
     std::unordered_map<std::string, std::string> lora_keys;
+    /// Model evaluations the step cache replaced in the last successful generation (#423). Only touched by generations.
+    int32_t cached_steps = 0;
     /// Metal context: a generation that could not watch ggml's log for nil buffers for its whole run fails (#239).
     bool watch_gpu_log = false;
 

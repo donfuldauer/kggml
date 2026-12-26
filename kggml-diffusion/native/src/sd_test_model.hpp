@@ -20,6 +20,12 @@ sd_ctx_t * kggml_sd_test_model_create(int32_t weight_type);
 /// VAE whose decode enlarges the first three latent channels 8 times, so the image depends on the seed.
 void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx);
 
+/// kggml_diffusion_test_make_dit_model() (#423).
+void kggml_sd_test_model_make_dit(sd_ctx_t * sd_ctx);
+
+/// kggml_diffusion_test_model_computes() (#423).
+int32_t kggml_sd_test_model_computes(const sd_ctx_t * sd_ctx);
+
 /// kggml_diffusion_test_write_control_net() (#419).
 void kggml_sd_test_write_control_net(const char * path, int32_t variant);
 

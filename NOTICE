@@ -60,6 +60,7 @@ The benchmark suite (`:benchmarks`, unpublished; driven by `scripts/ci/benchmark
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF @ `9217f5db79a29953eb74d5343926648285ec7e67` | Apache-2.0 | extended |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` | https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF @ `91cad51170dc346986eccefdc2dd33a9da36ead9` | Apache-2.0 | extended |
 | `diffusion-sdxs-512` | `sdxs.safetensors` | https://huggingface.co/akleine/sdxs-512 @ `17ef024d73ebee1db9b0643f9c90454dae6c5772` | OpenRAIL++-M | ci |
+| `diffusion-sd15-q8` | `stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf` | https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF @ `031b5f5df991f511b3f5fa8fed6d99048ababb69` | CreativeML-OpenRAIL-M | extended |
 | `speech-kokoro-82m-f32` | `Kokoro-82M-F32.gguf` | https://huggingface.co/ggml-org/Kokoro-82M-GGUF @ `ed4a98eab16351c7d803ff011e88267a5b036666` | Apache-2.0 | ci |
 | `speech-kokoro-82m-mmproj-f16` | `mmproj-Kokoro-82M-F16.gguf` | https://huggingface.co/ggml-org/Kokoro-82M-GGUF @ `ed4a98eab16351c7d803ff011e88267a5b036666` | Apache-2.0 | ci |
 | `jfk` (audio, `audio` in the manifest) | `samples/jfk.wav` (11.0 s, 16 kHz mono; read from the whisper.cpp submodule checkout, not downloaded) | https://github.com/ggml-org/whisper.cpp (the pinned whisper.cpp submodule) | Public domain (U.S. government work) | ci, extended (whisper and transcribe scenarios) |

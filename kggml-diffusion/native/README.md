@@ -310,6 +310,22 @@ and the context is left in a state that broke the next generation. Two guards:
   right and bottom borders, and weak edges were dropped unless a strong pixel was next to them (they now stay when a run
   of weak pixels links them to one).
 
+## Step caches (#423)
+
+- `kggml_diffusion_generate_params.cache` (appended: initialise the struct with its `*_default_params()`),
+  `kggml_diffusion_context_info.cache_modes` and `kggml_diffusion_cached_steps()`. The defaults are those of
+  stable-diffusion.cpp's `sd_cache_params_init()`; `threshold` and `end_fraction` below 0 stand for the mode's own.
+- stable-diffusion.cpp logs a warning and samples **without** a cache when the mode does not fit the model, when a range is
+  empty, and for SPECTRUM with the CFG++ samplers. The wrapper rejects all of them with `KGGML_STATUS_INVALID_ARGUMENT`.
+- **TaylorSeer and Cache-DiT are left out** (mode values 4 and 5 are rejected). At the pinned commit
+  `CacheDitConditionState` never calls `TaylorSeerState::approximate()`, so both reuse the last output exactly like
+  DBCACHE. In the same code the warm-up, the limits on cached steps and the step mask have no effect, because `begin_step()`
+  marks the step active before it checks them, so the C ABI has no fields for them. Check this again when the pin moves.
+- SPECTRUM reads an end that rounds down to step 0 as "no end"; the wrapper then samples without a cache.
+- The patch ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake), [`src/sd_cache.hpp`](src/sd_cache.hpp)) appends
+  `kggml_sd_cache_modes()`, reports the number of replaced model evaluations, which upstream only logs, and sends the noisy
+  previews of the steps SPECTRUM predicts, which upstream skips.
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):
@@ -400,6 +416,9 @@ real inference with a synthetic diffusion model is not part of #16. It covers:
   no control, other-sized control images, batches, no stale hint after an abort, a failing graph, and the load errors
   (SD 1.x / 2.x mix-ups, a missing tensor, the diffusers layout, models without the full UNet). Canny against a golden
   picture, flat and tiny images, `inverse`, in-place use and bad arguments.
+- **Step caches** (`test_cache.cpp`, #423): stable-diffusion.cpp's real sampler and caches around a fake UNet and a fake DiT
+  model that count their runs: every mode replaces runs and reports them, no cache is bit-identical before and after one,
+  threshold 0, ranges, CFG, batches, a ControlNet, aborts, and every rejected mode, sampler and value.
 - **ABI**: `GGML_MAX_NAME == 128` in this module's translation units and the 100-character tensor-name check above.
 
 ## Manual verification

@@ -22,24 +22,31 @@ internal object KggmlDiffusionJni {
      */
     const val CONTEXT_PARAM_COUNT: Int = 13
 
-    /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple, vae_encoder. */
-    const val CONTEXT_INFO_COUNT: Int = 7
+    /**
+     * backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple, vae_encoder,
+     * cache_modes.
+     */
+    const val CONTEXT_INFO_COUNT: Int = 8
 
     /**
      * width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels,
      * mask width / height / channels, preview_mode, preview_interval, preview_noisy, batch_count,
-     * control width / height / channels.
+     * control width / height / channels, cache mode, relative_threshold, reset_error_on_compute, spectrum_degree,
+     * spectrum_window, spectrum_warmup_steps.
      */
-    const val GENERATE_INT_COUNT: Int = 20
+    const val GENERATE_INT_COUNT: Int = 26
 
-    /** cfg_scale, distilled_guidance, strength, control_strength. */
-    const val GENERATE_FLOAT_COUNT: Int = 4
+    /**
+     * cfg_scale, distilled_guidance, strength, control_strength, cache threshold, start_fraction, end_fraction, error_decay,
+     * spectrum_blend, spectrum_regularization, spectrum_window_growth.
+     */
+    const val GENERATE_FLOAT_COUNT: Int = 11
 
     /** high_threshold, low_threshold, weak, strong. */
     const val CANNY_FLOAT_COUNT: Int = 4
 
-    /** width, height, channels. */
-    const val IMAGE_DIMS_COUNT: Int = 3
+    /** width, height, channels, `kggml_diffusion_cached_steps()` (#423). */
+    const val IMAGE_DIMS_COUNT: Int = 4
 
     @JvmStatic external fun nativeVersionString(which: Int): String?
 

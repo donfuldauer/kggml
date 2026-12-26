@@ -30,6 +30,7 @@ struct FakeDiffusionModel : public DiffusionModel {
     ggml_backend_buffer_t buffer = nullptr;
     ggml_tensor * weight = nullptr;
     bool holds_compute_buffer = false;
+    int32_t computes = 0;
 
     FakeDiffusionModel(ggml_backend_t backend, ggml_type type) {
         ggml_init_params params{};
@@ -58,6 +59,7 @@ struct FakeDiffusionModel : public DiffusionModel {
     std::string get_desc() override { return "kggml-test"; }
     sd::Tensor<float> compute(int, const DiffusionParams & params) override {
         holds_compute_buffer = true;
+        ++computes;
         sd::Tensor<float> out = *params.x * 0.1f;
         if (params.controls != nullptr && !params.controls->empty()) { // #419: [w, h, 32, 1] of the first zero conv
             const sd::Tensor<float> & control = params.controls->front();
@@ -165,6 +167,16 @@ void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx) {
         denoiser->log_sigmas[i] = std::log(denoiser->sigmas[i]);
     }
     sd.denoiser = denoiser;
+}
+
+void kggml_sd_test_model_make_dit(sd_ctx_t * sd_ctx) {
+    sd_ctx->sd->version = VERSION_SD3;
+    sd_ctx->sd->denoiser = std::make_shared<DiscreteFlowDenoiser>();
+    sd_ctx->sd->default_flow_shift = 3.0f; // init()'s value for SD 3; unset it is infinite, and every sigma NaN
+}
+
+int32_t kggml_sd_test_model_computes(const sd_ctx_t * sd_ctx) {
+    return kggml::diffusion::test_model::fake_model(sd_ctx).computes;
 }
 
 std::vector<float> kggml_sd_test_model_weight(const sd_ctx_t * sd_ctx) {

@@ -171,6 +171,7 @@ set_property(
         CMAKE_CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_batch.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_cache.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_phase.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_lora_check.inl"

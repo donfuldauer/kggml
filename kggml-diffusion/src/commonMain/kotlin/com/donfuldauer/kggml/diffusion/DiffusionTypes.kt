@@ -275,6 +275,8 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  * @property control a control image that steers the structure of the picture ([DiffusionControl]), or `null` for none
  *   (the default). Needs an engine loaded with [DiffusionModelFiles.controlNetPath]. Works for txt2img, image-to-image
  *   and batches. Experimental (passing it uses experimental API): new in 0.7.0.
+ * @property cache a step cache that skips model runs to make the generation faster ([DiffusionCache]), or `null` for none
+ *   (the default: every step runs the model). Experimental (passing it uses experimental API): new in 0.7.0.
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -301,6 +303,9 @@ public data class DiffusionGenerationParams(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.7.0")
     val control: DiffusionControl? = null,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.7.0")
+    val cache: DiffusionCache? = null,
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
@@ -703,12 +708,18 @@ public sealed interface DiffusionEvent {
      * @property image the generated image; the first one of a batch.
      * @property images every generated image, in order ([DiffusionGenerationParams.count] of them; the same instances
      *   [ImageReady] delivered). Experimental: new in 0.7.0.
+     * @property cachedSteps how many denoising steps reused or predicted the model's output instead of running the model
+     *   ([DiffusionGenerationParams.cache]), summed over the images of a batch; 0 without a cache. A sampler that runs the
+     *   model twice per step can count a step twice with [DiffusionCacheMode.SPECTRUM]. Experimental: new in 0.7.0.
      */
     public data class Completed(
         val image: DiffusionImage,
         @property:ExperimentalKggmlApi
         @IntroducedAt("0.7.0")
         val images: List<DiffusionImage> = listOf(image),
+        @property:ExperimentalKggmlApi
+        @IntroducedAt("0.7.0")
+        val cachedSteps: Int = 0,
     ) : DiffusionEvent
 
     /**
@@ -742,6 +753,14 @@ public data class DiffusionModelInfo(
     @property:ExperimentalKggmlApi
     @IntroducedAt("0.5.0")
     val supportsImageToImage: Boolean = false,
+    /**
+     * The step caches this model supports ([DiffusionGenerationParams.cache]): [DiffusionCacheMode.UCACHE] and
+     * [DiffusionCacheMode.SPECTRUM] for UNets (SD 1.x / 2.x / XL), [DiffusionCacheMode.EASYCACHE],
+     * [DiffusionCacheMode.DBCACHE] and [DiffusionCacheMode.SPECTRUM] for DiT models. Experimental: new in 0.7.0.
+     */
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.7.0")
+    val supportedCacheModes: Set<DiffusionCacheMode> = emptySet(),
 )
 
 /**

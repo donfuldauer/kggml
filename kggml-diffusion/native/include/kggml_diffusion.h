@@ -211,6 +211,8 @@ typedef struct kggml_diffusion_context_info {
     int32_t spatial_multiple;          /* width / height must be multiples of this (64 for SD 1.x / 2.x /
                                           XL; 8 or 16 for DiT models; 8 for test stubs), see generate()  */
     int32_t vae_encoder;               /* 1 if created with vae_decode_only = 0: init images are accepted */
+    int32_t cache_modes;               /* step cache modes the model supports (#423): bit mask of
+                                          (1 << KGGML_DIFFUSION_CACHE_*), 0 = none or a test stub         */
 } kggml_diffusion_context_info;
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_diffusion_context * context,
@@ -298,6 +300,38 @@ typedef void (*kggml_diffusion_preview_callback)(int32_t step, int32_t total_ste
 typedef void (*kggml_diffusion_image_callback)(int32_t index, int64_t seed, const kggml_diffusion_image_view * image,
                                                void * user_data);
 
+/* Step caches (#423), stable-diffusion.cpp sd_cache_mode_t. The values 4 (TaylorSeer) and 5 (Cache-DiT) are rejected: at
+   the pinned commit they never use their predictor and compute exactly what KGGML_DIFFUSION_CACHE_DBCACHE does. */
+#define KGGML_DIFFUSION_CACHE_NONE      (0) /* every step runs the model (default)                                  */
+#define KGGML_DIFFUSION_CACHE_EASYCACHE (1) /* DiT models: reuse while the estimated output change stays small      */
+#define KGGML_DIFFUSION_CACHE_UCACHE    (2) /* UNet models (SD 1.x / 2.x / XL): the same idea with an adaptive limit */
+#define KGGML_DIFFUSION_CACHE_DBCACHE   (3) /* DiT models: reuse while the model's input hardly changed             */
+#define KGGML_DIFFUSION_CACHE_SPECTRUM  (6) /* UNet and DiT models: predict steps from the previous ones            */
+
+/**
+ * Step cache of a generation (#423): some denoising steps reuse or predict the model's output instead of running it.
+ * Every field but `mode` has a default from kggml_diffusion_generate_default_params() (stable-diffusion.cpp's own).
+ */
+typedef struct kggml_diffusion_cache_params {
+    int32_t mode;    /* KGGML_DIFFUSION_CACHE_*                                                                   */
+    float threshold; /* EASYCACHE / UCACHE / DBCACHE: how much change a reused step may have; higher = more reuse,
+                        lower quality; 0 = never reuse. Finite; < 0 (default) = the mode's 0.2 / 1.0 / 0.08       */
+    float start_fraction; /* EASYCACHE / UCACHE: no reuse before this part of the schedule, [0, 1), default 0.15   */
+    float end_fraction;   /* EASYCACHE / UCACHE / SPECTRUM: no reuse after it, (0, 1] and > start_fraction for the first
+                             two; < 0 (default) = 0.95, SPECTRUM 0.9                                              */
+    /* UCACHE */
+    float error_decay;          /* [0, 1]: how much of the accumulated error carries over to the next step, default 1 */
+    int32_t relative_threshold; /* 1 = threshold is relative to the output's magnitude, default 1             */
+    int32_t reset_error_on_compute; /* 1 = a computed step resets the accumulated error, default 1                */
+    /* SPECTRUM */
+    float spectrum_blend;          /* [0, 1]: 0 = Taylor, 1 = Chebyshev prediction, default 0.4                   */
+    int32_t spectrum_degree;       /* degree of the Chebyshev polynomial, 1..8, default 3                         */
+    float spectrum_regularization; /* ridge regularization of its fit, > 0, default 1                             */
+    int32_t spectrum_window;       /* the model runs every this many steps after the warm-up, 1..10000, default 2 */
+    float spectrum_window_growth;  /* added to the window after each computed step, 0..1000, default 0.5          */
+    int32_t spectrum_warmup_steps; /* steps that always run the model first, 0..10000, default 4                  */
+} kggml_diffusion_cache_params;
+
 typedef struct kggml_diffusion_generate_params {
     const char * prompt;          /* required, UTF-8 (may be "")                                               */
     const char * negative_prompt; /* NULL = ""                                                                  */
@@ -338,10 +372,12 @@ typedef struct kggml_diffusion_generate_params {
        without a control image. */
     kggml_diffusion_image_view control_image;
     float control_strength;
+    /* Step cache (#423), mode KGGML_DIFFUSION_CACHE_NONE by default. */
+    kggml_diffusion_cache_params cache;
 } kggml_diffusion_generate_params;
 
 /** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
-    strength 0.75, no LoRAs, no previews, one image, no control image). */
+    strength 0.75, no LoRAs, no previews, one image, no control image, no step cache). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
@@ -432,6 +468,13 @@ typedef struct kggml_diffusion_image {
  * image on a context without control_net_path, one that is empty or not 3 channels, and a control_strength that is
  * negative or not finite.
  *
+ * Step cache (#423): with `cache.mode` set, some steps reuse or predict the model's output; progress, previews and aborts
+ * work as before, and kggml_diffusion_cached_steps() says how many evaluations were replaced. Each image of a batch has a
+ * cache of its own. With a ControlNet, a step EASYCACHE / UCACHE / DBCACHE reuses still runs the ControlNet once; SPECTRUM
+ * skips it too. KGGML_STATUS_INVALID_ARGUMENT for an unknown mode, a mode the model does not support
+ * (kggml_diffusion_context_info.cache_modes), SPECTRUM with a CFG++ sampler (upstream would silently sample without a
+ * cache in both cases) and a parameter of the chosen mode that is out of range.
+ *
  * LoRAs (#411): every entry of `loras` is checked before any stable-diffusion.cpp work. KGGML_STATUS_INVALID_ARGUMENT
  * (the message names the file) for more than KGGML_DIFFUSION_MAX_LORAS entries, a NULL / empty path, a path given
  * twice, a weight that is not finite, and a file that does not exist, is a directory, cannot be read, is empty or is
@@ -448,6 +491,13 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
                                                           kggml_diffusion_progress_callback progress_cb,
                                                           kggml_diffusion_abort_callback abort_cb, void * user_data,
                                                           kggml_diffusion_image * out_image);
+
+/**
+ * How many model evaluations the step cache (#423) replaced in the last successful kggml_diffusion_generate() of `context`,
+ * summed over the images of a batch: 0 without a cache, after a failed or aborted generation, and for NULL. Most samplers
+ * evaluate the model once per step. Call it on the thread that generates.
+ */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_cached_steps(const kggml_diffusion_context * context);
 
 /**
  * Canny edge detection (#419), e.g. to make the control image of a Canny ControlNet from a photo: writes the edges of

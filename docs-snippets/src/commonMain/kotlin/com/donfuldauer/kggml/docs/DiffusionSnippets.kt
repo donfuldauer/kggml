@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.docs
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.diffusion.DiffusionCache
+import com.donfuldauer.kggml.diffusion.DiffusionCacheMode
 import com.donfuldauer.kggml.diffusion.DiffusionControl
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
@@ -98,4 +100,17 @@ internal fun diffusionControl(modelPath: String) {
         }
     }
     // snippet:end diffusion-control
+}
+
+internal fun diffusionCache(modelPath: String) {
+    // snippet:start diffusion-cache
+    // Step caches are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun faster(prompt: String): DiffusionImage =
+        DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
+            // SPECTRUM supports UNets (SD 1.x / 2.x / XL) and DiT models; engine.modelInfo.supportedCacheModes lists them all.
+            val cache = DiffusionCache(DiffusionCacheMode.SPECTRUM)
+            engine.generateImage(DiffusionGenerationParams(prompt = prompt, sampleSteps = 20, seed = 42, cache = cache))
+        }
+    // snippet:end diffusion-cache
 }

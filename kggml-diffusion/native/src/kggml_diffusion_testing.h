@@ -277,6 +277,15 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_write_control_net(const ch
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_load_control_net(kggml_diffusion_context * context,
                                                                        const char * path, int32_t model);
 
+/**
+ * Turns a context of kggml_diffusion_test_context_create_image_model() into an SD 3 one (#423): a DiT with a flow
+ * schedule and 16 latent channels, for the step caches of DiT models.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_make_dit_model(kggml_diffusion_context * context);
+
+/** How often the fake diffusion model of such a context ran (#423), over its lifetime. */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_test_model_computes(const kggml_diffusion_context * context);
+
 /** Makes every graph compute of the context's CPU backend fail (`fail_all` != 0) or work again (0). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_fail_computes(kggml_diffusion_context * context,
                                                                     int32_t fail_all);
