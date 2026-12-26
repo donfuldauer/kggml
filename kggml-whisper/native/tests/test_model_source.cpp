@@ -51,6 +51,7 @@ std::string transcribe(kggml_whisper_context * context) {
         << kggml_whisper_last_error();
     int32_t count = 0;
     EXPECT_EQ(kggml_whisper_segment_count(context, &count), KGGML_STATUS_OK);
+    EXPECT_GT(count, 0) << "nothing to compare";
     std::string text = std::to_string(count);
     for (int32_t i = 0; i < count; ++i) {
         kggml_whisper_segment segment{};
