@@ -101,6 +101,9 @@ public sealed interface ModelSource {
      * it once they are loaded; `WhisperEngine` keeps it until it is closed, because `WhisperEngine.reinitialize` loads
      * the model again, so there the array must never be modified.
      *
+     * On Windows, `LlamaEngine` and `LlamaModel` write the model to a temporary file for the load, which is deleted
+     * afterwards: do not rely on this source there to keep a model off the disk.
+     *
      * @property bytes the whole model file.
      * @throws IllegalArgumentException if [bytes] is empty.
      */
