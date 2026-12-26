@@ -187,7 +187,6 @@ set_property(
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/pmid.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/control.hpp"
-            "${KGGML_DIFFUSION_SOURCE_DIR}/src/denoiser.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/preprocessing.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp"
 )

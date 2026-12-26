@@ -1,4 +1,4 @@
-# CTest script (#304, #291, #410, #411, #419, #422, #423, #567): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
+# CTest script (#304, #291, #410, #411, #419, #422, #423): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/stable-diffusion.cpp defines kggml_sd_spatial_multiple() and opens the VAE encode / decode
 #   phase scopes (#291) as the first statement of encode_to_vae_latents() / decode_first_stage().
 # - Patching fails (configuring would fail) when a copy lacks any accessor kggml_sd_spatial_multiple() relies on, or
@@ -19,7 +19,6 @@ set(_files
     stable-diffusion.cpp
     diffusion_model.hpp
     hidream_o1.hpp
-    denoiser.hpp
     lora.hpp
     pmid.hpp
 )
@@ -69,17 +68,6 @@ foreach(
         message(FATAL_ERROR "the patched stable-diffusion.cpp lacks `${_needle}`")
     endif()
 endforeach()
-
-# #567: the timestep is clamped before CompVisDenoiser::t_to_sigma() uses it as an index.
-file(READ "${KGGML_SD_WORK_DIR}/ok/denoiser.hpp" _denoiser)
-string(
-    REGEX MATCH "std::max\\(t, 0\\.0f\\);[^\n]*\n        int low_idx     = static_cast<int>\\(std::floor\\(t\\)\\);"
-    _clamp
-    "${_denoiser}"
-)
-if(_clamp STREQUAL "")
-    message(FATAL_ERROR "the patched denoiser.hpp does not clamp the timestep in t_to_sigma()")
-endif()
 
 # A copy without each accessor makes the patch fail, naming #304.
 foreach(_needle "int get_vae_scale_factor() {" "int get_diffusion_model_down_factor() {" "void align_image_size(")
