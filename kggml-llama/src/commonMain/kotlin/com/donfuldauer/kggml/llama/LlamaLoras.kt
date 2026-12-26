@@ -1,11 +1,11 @@
 package com.donfuldauer.kggml.llama
 
-import com.donfuldauer.kggml.core.ComputeBackend
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
- * The LoRA adapters of one [LlamaEngine] (#296): their native handles, identities and current scales. Every method
- * except [scales] runs on the engine thread.
+ * The LoRA adapters as one [LlamaEngine] applies them (#296): its contexts have their own scales of the adapters loaded
+ * with the model ([LoadedLoras], which other engines may use too, #415). Every method except [scales] runs on the
+ * engine thread.
  */
 internal class LlamaLoras(
     adapters: List<LlamaLoraAdapter>,
@@ -16,8 +16,7 @@ internal class LlamaLoras(
 ) {
     /** A snapshot: a caller mutating the list it passed in the options changes nothing. */
     private val adapters: List<LlamaLoraAdapter> = adapters.toList()
-    private var handles: LongArray = LongArray(0)
-    private var identities: LongArray = LongArray(0)
+    private var loaded: LoadedLoras = LoadedLoras.NONE
     private val current = AtomicReference(this.adapters.map { it.scale })
 
     /** A failed [apply] could not restore the previous scales: the contexts may disagree with [scales] ([reconcile]). */
@@ -41,22 +40,10 @@ internal class LlamaLoras(
         return scales.toList()
     }
 
-    /**
-     * Loads every adapter for [model]. [handles] holds each loaded one as it goes, so [free] releases them when a later
-     * one fails. An adapter failure is never a backend failure: the caller does not fall back.
-     */
-    fun load(bridge: NativeLlamaBridge, model: Long, backend: ComputeBackend) {
-        handles = LongArray(adapters.size)
-        identities = LongArray(adapters.size)
-        adapters.forEachIndexed { i, adapter ->
-            val loaded = bridge.loraLoad(model, adapter.path)
-            bridge.check(loaded.status, "kggml_llama_lora_load", backend)
-            handles[i] = loaded.handle
-            val info = bridge.loraInfo(loaded.handle)
-            bridge.check(info.status, "kggml_llama_lora_get_info", backend)
-            identities[i] = info.identity
-        }
-        digest = LoraDigest.of(identities, scales)
+    /** Uses the adapters of the engine's model, [loaded], with the current [scales]. */
+    fun bind(loaded: LoadedLoras) {
+        this.loaded = loaded
+        digest = LoraDigest.of(loaded.identities, scales)
     }
 
     /**
@@ -73,8 +60,8 @@ internal class LlamaLoras(
 
     /** Sets the adapters with [scales] on [context]; nothing without adapters. */
     fun setOn(bridge: NativeLlamaBridge, context: Long, scales: List<Float> = this.scales) {
-        if (handles.isEmpty()) return
-        bridge.check(bridge.contextSetLoras(context, handles, scales.toFloatArray()), "kggml_llama_context_set_loras")
+        if (loaded.handles.isEmpty()) return
+        bridge.check(bridge.contextSetLoras(context, loaded.handles, scales.toFloatArray()), "kggml_llama_context_set_loras")
     }
 
     /**
@@ -84,7 +71,7 @@ internal class LlamaLoras(
      */
     fun apply(bridge: NativeLlamaBridge, scales: List<Float>) {
         val previous = this.scales
-        if (!inconsistent && (handles.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales))) {
+        if (!inconsistent && (loaded.handles.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales))) {
             current.store(scales) // the same active adapters and scales: the session stays valid
             return
         }
@@ -96,7 +83,7 @@ internal class LlamaLoras(
         }
         inconsistent = false
         current.store(scales)
-        digest = LoraDigest.of(identities, scales)
+        digest = LoraDigest.of(loaded.identities, scales)
         invalidate(bridge)
     }
 
@@ -107,12 +94,6 @@ internal class LlamaLoras(
      */
     fun reconcile(bridges: LlamaBridgeHolder) {
         if (inconsistent) apply(bridges.get(), scales)
-    }
-
-    /** Frees every adapter: after every context they were set on, before their model. */
-    fun free(bridge: NativeLlamaBridge) {
-        handles.forEach { if (it != 0L) bridge.loraFree(it) }
-        handles = LongArray(0)
     }
 }
 

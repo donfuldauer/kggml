@@ -32,9 +32,10 @@ class AndroidBenchmarkTest {
             options = options,
             readFile = { File(it).readBytes() },
             log = { println("KGGML_BENCH $it") },
+            residentMb = { statusMb("VmRSS") },
         )
         val report = runBlocking { runner.run(BenchmarkScenario.from(options) { directory.resolve(it).path }) }
-        val withRss = peakRssMb()?.let { rss ->
+        val withRss = statusMb("VmHWM")?.let { rss ->
             report.copy(scenario = report.scenario.copy(details = report.scenario.details + ("peakRssRawMb" to JsonPrimitive(rss))))
         } ?: report
         val out = directory.resolve(options.out ?: "${options.scenarioId}.json")
@@ -42,10 +43,13 @@ class AndroidBenchmarkTest {
         println("KGGML_BENCH report written: ${out.name} (${withRss.scenario.status.name.lowercase()})")
     }
 
-    /** Peak resident set size of this process (`VmHWM`, kB) in MB, `null` where `/proc` does not show it. */
-    private fun peakRssMb(): Double? = File("/proc/self/status").takeIf(File::canRead)?.useLines { lines ->
-        lines.firstOrNull { it.startsWith("VmHWM:") }
-            ?.removePrefix("VmHWM:")?.trim()?.substringBefore(' ')?.toLongOrNull()
+    /**
+     * A memory [field] of this process in MiB: `VmHWM` (peak resident set size) or `VmRSS` (the current one); `null`
+     * where `/proc` does not show it.
+     */
+    private fun statusMb(field: String): Double? = File("/proc/self/status").takeIf(File::canRead)?.useLines { lines ->
+        lines.firstOrNull { it.startsWith("$field:") }
+            ?.removePrefix("$field:")?.trim()?.substringBefore(' ')?.toLongOrNull()
             ?.let { kib -> kib / KIB_PER_MIB }
     }
 

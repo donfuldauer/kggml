@@ -8,6 +8,7 @@
 // [id_last, draft...] with logits for every position, accept with sample-and-accept-n semantics, drop the rejected
 // tail with llama_memory_seq_rm). Recurrent / hybrid memories, which cannot drop a tail, are rejected instead of
 // using upstream's checkpoints.
+#include "compute_lock.hpp"
 #include "guard.hpp"
 #include "internal.hpp"
 
@@ -147,7 +148,7 @@ bool lacks_partial_removal(const llama_model * model, bool forced) {
 /// Empties the draft's sequence 0 and history (after a draft failure, whose partial state is unknown).
 void reset_draft(kggml_llama_speculative * spec) noexcept {
     try {
-        llama_memory_clear(llama_get_memory(spec->draft->ctx), true);
+        clear_memory_data(spec->draft);
     } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the next sync starts over anyway
     }
     spec->draft->logits_valid = false;
@@ -158,7 +159,11 @@ void reset_draft(kggml_llama_speculative * spec) noexcept {
 /// Drops positions >= `keep` of sequence 0 of `context`; clears the whole memory if a partial removal is refused.
 void truncate_seq0(kggml_llama_context * context, size_t keep) {
     llama_memory_t memory = llama_get_memory(context->ctx);
-    if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(keep), -1)) llama_memory_clear(memory, true);
+    const bool removed = [&] {
+        const ComputeLock lock = memory_lock(context);
+        return llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(keep), -1);
+    }();
+    if (!removed) clear_memory_data(context);
     context->logits_valid = false;
     context->outputs_count = 0;
 }

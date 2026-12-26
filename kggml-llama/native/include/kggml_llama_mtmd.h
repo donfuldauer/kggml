@@ -10,8 +10,10 @@
  * C++ try/catch, and status codes 0..6 equal com.donfuldauer.kggml.core.NativeErrorCode.
  *
  * Object graph: kggml_llama_model -> kggml_llama_mtmd -> kggml_llama_mtmd_chunks. Free chunks before their projector
- * and every projector before its model. Threading as in kggml_llama.h: calls on a model and everything created from it
- * are serialized by the caller; kggml_llama_request_abort() on a context stops kggml_llama_mtmd_eval_chunks().
+ * and every projector before its model. Threading as in kggml_llama.h. One projector may serve several contexts of its model on
+ * different threads (#415): kggml_llama_mtmd_tokenize*() run concurrently, and kggml_llama_mtmd_eval_chunks() calls
+ * take turns with their media chunks. kggml_llama_request_abort() on a context stops its
+ * kggml_llama_mtmd_eval_chunks(), also while it waits for its turn.
  */
 #ifndef KGGML_LLAMA_MTMD_H
 #define KGGML_LLAMA_MTMD_H

@@ -20,10 +20,15 @@
  * BEFORE the model it was created from, every context BEFORE the LoRA adapters set on it, and every adapter BEFORE
  * its model.
  *
- * Threading: none of these objects is thread-safe. Callers serialize every call on a model and the objects
- * created from it on one thread (the Kotlin engines use a dedicated single-threaded dispatcher per instance).
+ * Threading: contexts, samplers and chat templates are not thread-safe. Callers serialize every call on a context and
+ * the objects used with it on one thread (the Kotlin engines use a dedicated single-threaded dispatcher per instance).
  * The only exceptions are kggml_llama_request_abort() and kggml_llama_abort_requested(), which are lock-free
  * and may be called from any thread at any time while the context is alive. Different models are independent.
+ * Several contexts of one model may be created, used and freed on different threads at the same time (#415): a loaded
+ * model is read-only. Only kggml_llama_lora_load() and kggml_llama_lora_free() change it, so call them while no other
+ * call uses the model (load adapters right after the model, free them right before it); a loaded adapter may be set on
+ * several contexts, each with its own scale. ggml's OpenCL backend cannot compute for several contexts at once, so
+ * calls on contexts of OpenCL models wait for each other, one llama_decode() at a time.
  */
 #ifndef KGGML_LLAMA_H
 #define KGGML_LLAMA_H

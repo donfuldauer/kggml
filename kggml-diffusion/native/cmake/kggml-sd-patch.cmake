@@ -105,6 +105,11 @@
 # does the number of steps a cache replaced. kggml_sd_cache_modes() is appended, so a request can be rejected first, and the
 # sampler reports the replaced steps of each image to kggml_sd_steps_cached().
 #
+# #567: DiscreteScheduler::get_sigmas() counts its timesteps down to 0 in float, so for some step counts (22; also 20 where
+# the compiler fuses the multiply and the subtraction, e.g. on ARM64) the last one lands just below 0 and
+# CompVisDenoiser::t_to_sigma() read log_sigmas[-1]. The patched copy of denoiser.hpp clamps it to 0. Its include guard keeps
+# the submodule's copy, which sample-cache.h includes too, out of the patched stable-diffusion.cpp.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -919,6 +924,12 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
         "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"
         "#317 init logger reset"
     )
+    # The comment changes the file: build trees and compiler caches from before the copy existed do not notice a new header.
+    _kggml_sd_replace_once(_sd
+        "#include \"denoiser.hpp\"\n"
+        "#include \"denoiser.hpp\"  // kggml #567: the patched copy next to this file\n"
+        "#567 denoiser include"
+    )
     _kggml_sd_write_if_changed("${out_dir}/stable-diffusion.cpp" "${_sd}")
 
     file(READ "${src_dir}/model.cpp" _model)
@@ -930,6 +941,14 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     file(READ "${src_dir}/control.hpp" _control)
     _kggml_sd_patch_control_net(_control)
     _kggml_sd_write_if_changed("${out_dir}/control.hpp" "${_control}")
+
+    file(READ "${src_dir}/denoiser.hpp" _denoiser)
+    _kggml_sd_replace_once(_denoiser
+        "        int low_idx     = static_cast<int>(std::floor(t));\n"
+        "        t               = std::max(t, 0.0f);  // kggml #567: rounding can leave the last timestep just below 0\n        int low_idx     = static_cast<int>(std::floor(t));\n"
+        "#567 t_to_sigma clamp"
+    )
+    _kggml_sd_write_if_changed("${out_dir}/denoiser.hpp" "${_denoiser}")
 
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` / `"lora.hpp"` (#411) resolve to
     # this directory.

@@ -493,6 +493,30 @@ public fun estimateWhisperPeakRam(header: WhisperModelHeader): PeakRamEstimate {
 }
 
 /**
+ * Combines the estimates of several engines on one loaded model (`LlamaModel.newEngine`, #415), each made for the same
+ * model with the engine's own context settings: the weights and the fixed overhead once, the KV caches and compute
+ * buffers of all [engines].
+ *
+ * Experimental (#415): follows the experimental engine API.
+ *
+ * @param engines one [estimateLlmPeakRam] per engine.
+ * @throws IllegalArgumentException if [engines] is empty or its estimates are for models of different sizes.
+ * @throws ModelFormatException if the sum overflows a [Long].
+ */
+@ExperimentalKggmlApi
+public fun sharedModelPeakRam(engines: List<PeakRamEstimate>): PeakRamEstimate {
+    require(engines.isNotEmpty()) { "engines must not be empty" }
+    val weights = engines.first().weightsBytes
+    require(engines.all { it.weightsBytes == weights }) { "the estimates are for different models" }
+    return PeakRamEstimate(
+        weightsBytes = weights,
+        kvCacheBytes = engines.fold(0L) { sum, engine -> checkedAdd(sum, engine.kvCacheBytes) },
+        computeBytes = engines.fold(0L) { sum, engine -> checkedAdd(sum, engine.computeBytes) },
+        overheadBytes = engines.maxOf { it.overheadBytes },
+    )
+}
+
+/**
  * Estimates the memory a LoRA adapter (`general.type = "adapter"`) takes in a `LlamaEngine` (`LlamaEngineOptions.loraAdapters`,
  * #296): its tensor data ([GgufModelHeader.tensorDataBytes]) as [PeakRamEstimate.weightsBytes], every other component
  * zero. Add it to the base model's [estimateLlmPeakRam].

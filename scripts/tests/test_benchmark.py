@@ -137,6 +137,7 @@ class ManifestTest(unittest.TestCase):
                 ("llama-qwen05-q4km", None),
                 ("llama-qwen05-q4km-embeddings", "embeddings"),
                 ("llama-qwen05-q4km-parallel", "parallel"),
+                ("llama-qwen05-q4km-shared", "shared"),
                 ("diffusion-sdxs-512", None),
                 ("speech-kokoro-82m-f32", None),
             ],
@@ -192,6 +193,22 @@ class ManifestTest(unittest.TestCase):
                 broken = copy.deepcopy(manifest)
                 next(m for m in broken["models"] if m["id"] == model_id)["parallel"] = value
                 self.assertTrue(any("parallel must be true" in e for e in bench.validate_manifest(broken)))
+
+    def test_shared_scenario_only_on_llama_entries_that_ask_for_it(self) -> None:
+        manifest = bench.load_manifest()
+        wanted = ["llama-qwen05-q4km-shared"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual(
+            [(sid, m["id"], w) for sid, m, w in bench.plan_scenarios(selected, wanted)],
+            [("llama-qwen05-q4km-shared", "llama-qwen05-q4km", "shared")],
+        )
+        self.assertEqual(bench.metric_direction("concurrentTokensPerSecond"), "higher")
+        self.assertIsNone(bench.metric_direction("engineRssMb"))
+        for model_id, value in (("whisper-tiny-en-q8", True), ("llama-qwen05-q40", "yes")):
+            with self.subTest(model=model_id):
+                broken = copy.deepcopy(manifest)
+                next(m for m in broken["models"] if m["id"] == model_id)["shared"] = value
+                self.assertTrue(any("shared must be true" in e for e in bench.validate_manifest(broken)))
 
     def test_step_cache_scenario_only_on_diffusion_entries_that_ask_for_it(self) -> None:
         manifest = bench.load_manifest()

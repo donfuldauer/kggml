@@ -32,6 +32,9 @@ KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_test_fail_projector_allocs(int32_t n)
  */
 KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_test_set_audio_ok(kggml_llama_mtmd * mtmd, int32_t audio_ok);
 
+/** -1 while no context encodes media with the projector, otherwise the number of contexts waiting for their turn. */
+KGGML_LLAMA_MTMD_API int32_t kggml_llama_mtmd_test_encoding_waiters(kggml_llama_mtmd * mtmd);
+
 /** Process-wide number of mtmd_tokenize() calls made by kggml_llama_mtmd_tokenize*() so far. */
 KGGML_LLAMA_MTMD_API int64_t kggml_llama_mtmd_test_tokenize_calls(void);
 

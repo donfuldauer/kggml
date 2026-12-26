@@ -3,6 +3,7 @@
 // fail runs behind kggml::llama::guarded().
 #include "kggml_llama.h"
 
+#include "compute_lock.hpp"
 #include "guard.hpp"
 #include "internal.hpp"
 
@@ -48,6 +49,7 @@ std::atomic<int64_t> g_live_objects{0};
 
 kggml_llama_model::~kggml_llama_model() {
     if (model != nullptr) {
+        const kggml::llama::ComputeLock lock(this);
         llama_model_free(model);
     }
     if (holds_runtime_ref) {
@@ -60,6 +62,7 @@ kggml_llama_context::~kggml_llama_context() {
         llama_batch_ext_free(batch);
     }
     if (ctx != nullptr) {
+        const kggml::llama::ComputeLock lock(owner);
         llama_free(ctx);
     }
 }
@@ -521,7 +524,10 @@ kggml_status check_batch_positions(const kggml_llama_context * context, const in
 
 /// Runs llama_process() (decode) on `batch` and maps its result to a status (#cancel / context full / invalid).
 kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batch) {
-    const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+    const int32_t ret = [&] {
+        const ComputeLock lock(context);
+        return lock.aborted() ? 2 : llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+    }();
     if (ret == 0) return KGGML_STATUS_OK;
     if (ret == 2 || abort_requested(context)) {
         return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
@@ -1002,9 +1008,11 @@ kggml_status prefill_grammar(kggml_llama_sampler & sampler) {
 kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const ScoreOutputs & out) {
     context->logits_valid = false;
     // The whole sequence (p0 = p1 = -1): supported by every memory type, unlike a partial removal.
-    if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id, -1, -1)) {
-        return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not clear the sequence");
-    }
+    const bool emptied = [&] {
+        const ComputeLock lock = memory_lock(context);
+        return llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id, -1, -1);
+    }();
+    if (!emptied) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not clear the sequence");
     const int32_t n_vocab = llama_vocab_n_tokens(context->owner->vocab);
     const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
     const int32_t first_output = out.first_scored - 1;
@@ -1111,7 +1119,10 @@ kggml_status embed_sequences(kggml_llama_context * context, const kggml_llama_to
     context->outputs_count = 0;
     context->seq_outputs.clear();
     if (abort_requested(context)) return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
-    llama_memory_clear(llama_get_memory(context->ctx), /*data=*/false);
+    {
+        const ComputeLock lock = memory_lock(context);
+        llama_memory_clear(llama_get_memory(context->ctx), /*data=*/false);
+    }
     context->shift_pending = false;
     llama_batch_ext * batch = context->batch;
     llama_batch_ext_clear(batch);
@@ -1238,7 +1249,6 @@ std::string warm_up(kggml_llama_context * context) {
     const std::vector<llama_token> tokens(kWarmupMaxTokens, token);
     const int32_t limit =
         std::min({static_cast<int32_t>(llama_n_ubatch(context->ctx)), usable_positions(context), kWarmupMaxTokens});
-    llama_memory_t memory = llama_get_memory(context->ctx);
     std::string why;
     int32_t done = 0;
     try {
@@ -1246,13 +1256,13 @@ std::string warm_up(kggml_llama_context * context) {
             const int32_t n = std::min(width, limit);
             if (n <= done) break;
             done = n;
-            llama_memory_clear(memory, true);
+            clear_memory_data(context);
             if (decode_tokens(context, tokens.data(), n, 0, 0, DecodeOutputs::LAST) != KGGML_STATUS_OK) {
                 why = "decode failed (" + std::to_string(n) + " tokens): " + last_error();
                 break;
             }
         }
-        llama_memory_clear(memory, true);
+        clear_memory_data(context);
     } catch (const std::exception & e) {
         // e.g. ggml-vulkan's vk::SystemError from a pipeline the driver cannot build; the context is discarded.
         why = std::string("decode threw (") + std::to_string(done) + " tokens): " + e.what();
@@ -1365,7 +1375,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
             mparams.progress_callback_user_data = &bridge;
         }
 
-        model->model = llama_model_load_from_file(model_path, mparams);
+        model->backend = p.backend; // before the load: the ComputeLock depends on it
+        {
+            const kggml::llama::ComputeLock lock(model.get());
+            model->model = llama_model_load_from_file(model_path, mparams);
+        }
         if (model->model == nullptr) {
             if (bridge.cancelled) {
                 return fail(KGGML_STATUS_CANCELLED, "model load cancelled by the progress callback");
@@ -1378,8 +1392,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
         if (model->vocab == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "model has no vocabulary");
         }
-        model->backend = p.backend;
         model->uses_gpu = p.backend != KGGML_BACKEND_CPU;
+        model->edits_use_backend = kggml::llama::edits_use_backend(model->model);
         *out_model = model.release();
         return KGGML_STATUS_OK;
     });
@@ -1586,15 +1600,18 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
             cparams.op_offload = false;
         }
 
-        context->ctx = llama_init_from_model(model->model, cparams);
-        if (context->ctx != nullptr && !llama_get_causal_attn(context->ctx) &&
-            llama_n_ubatch(context->ctx) < llama_n_batch(context->ctx)) {
-            // Non-causal attention needs every batch in one micro-batch (llama.cpp aborts the process otherwise). Only
-            // the context knows the model's attention type, so it is created again.
-            cparams.n_ubatch = llama_n_batch(context->ctx);
-            llama_free(context->ctx);
-            context->ctx = nullptr;
+        {
+            const kggml::llama::ComputeLock lock(model);
             context->ctx = llama_init_from_model(model->model, cparams);
+            if (context->ctx != nullptr && !llama_get_causal_attn(context->ctx) &&
+                llama_n_ubatch(context->ctx) < llama_n_batch(context->ctx)) {
+                // Non-causal attention needs every batch in one micro-batch (llama.cpp aborts the process otherwise).
+                // Only the context knows the model's attention type, so it is created again.
+                cparams.n_ubatch = llama_n_batch(context->ctx);
+                llama_free(context->ctx);
+                context->ctx = nullptr;
+                context->ctx = llama_init_from_model(model->model, cparams);
+            }
         }
         if (context->ctx == nullptr) {
             const std::string message =
@@ -1711,6 +1728,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             const llama_pos first = std::max<llama_pos>(pos0, stored_before + 1);
             if (first < pos0 + n_tokens) {
                 try {
+                    const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
                     static_cast<void>(llama_memory_seq_rm(memory, seq_id, first, pos0 + n_tokens));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
                 }
@@ -1783,6 +1801,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode_batch(kggml_llama_context * cont
         const auto roll_back = [&]() noexcept {
             for (int32_t i = 0; i < n_tokens; ++i) {
                 try {
+                    const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
                     static_cast<void>(
                         llama_memory_seq_rm(memory, seq_ids[i], ends[static_cast<size_t>(seq_ids[i])], -1));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
@@ -1855,6 +1874,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * con
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         }
         if (p0 < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "p0 must be >= 0");
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id < 0 ? -1 : seq_id, p0, p1 < 0 ? -1 : p1)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "partial sequence removal is not supported by this model's memory");
@@ -1872,6 +1892,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_cp(kggml_llama_context * con
         if (const auto s = kggml::llama::check_seq(context, seq_dst); s != KGGML_STATUS_OK) return s;
         if (seq_src == seq_dst) return fail(KGGML_STATUS_INVALID_ARGUMENT, "seq_src and seq_dst are the same sequence");
         llama_memory_t memory = llama_get_memory(context->ctx);
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         // Whole sequences only: every memory type can copy and remove those (a partial copy asserts in some).
         if (!llama_memory_seq_rm(memory, seq_dst, -1, -1)) {
             return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not empty seq_dst");
@@ -1884,7 +1905,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_cp(kggml_llama_context * con
 KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * context) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
-        llama_memory_clear(llama_get_memory(context->ctx), true);
+        kggml::llama::clear_memory_data(context);
         context->logits_valid = false;
         context->shift_pending = false;
         return KGGML_STATUS_OK;
@@ -1932,6 +1953,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
                             .c_str());
         }
         const llama_pos end = n_keep + n_discard;
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         if (!llama_memory_seq_rm(memory, seq_id, n_keep, end)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "partial sequence removal is not supported by this model's memory");
@@ -2046,6 +2068,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
             return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
                         ("state buffer too small, need " + std::to_string(needed) + " bytes").c_str());
         }
+        const kggml::llama::ComputeLock lock(context->owner);
         const size_t written = seq_id < 0 ? llama_state_get_data(context->ctx, buffer, capacity)
                                           : llama_state_seq_get_data(context->ctx, buffer, capacity, seq_id);
         if (written == 0 && needed != 0) return fail(KGGML_STATUS_NATIVE_FAILURE, "state serialization failed");
@@ -2069,23 +2092,25 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
             uint32_t arch_len = 0;
             if (size >= sizeof arch_len) std::memcpy(&arch_len, data, sizeof arch_len);
             if (size < sizeof arch_len || arch_len > size - sizeof arch_len) {
-                llama_memory_clear(llama_get_memory(context->ctx), true);
+                kggml::llama::clear_memory_data(context);
                 context->shift_pending = false;
                 return fail(KGGML_STATUS_INVALID_ARGUMENT, size < sizeof arch_len
                                                                ? "state data is truncated (no model info)"
                                                                : "state data is corrupt or truncated (model info "
                                                                  "longer than the data)");
             }
+            const kggml::llama::ComputeLock lock(context->owner);
             read = llama_state_set_data(context->ctx, data, size);
         } else {
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
+            const kggml::llama::ComputeLock lock(context->owner);
             read = llama_state_seq_set_data(context->ctx, data, size, seq_id);
         }
         if (read == 0) {
             if (seq_id < 0) {
                 // llama.cpp can fail a whole-context load after restoring part of the cells: leave an empty cache
                 // rather than a half-restored one (#387). (A sequence load clears its sequence itself.)
-                llama_memory_clear(llama_get_memory(context->ctx), true);
+                kggml::llama::clear_memory_data(context);
                 context->shift_pending = false;
             }
             return fail(

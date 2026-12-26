@@ -13,6 +13,7 @@
 #include "mtmd-helper.h"
 #include "mtmd.h"
 #include "projector_alloc.hpp"
+#include "turn_lock.hpp"
 
 #if defined(KGGML_LLAMA_MTMD_TEST_HOOKS)
 #    include "kggml_llama_mtmd_testing.h"
@@ -28,13 +29,46 @@
 #include <string>
 #include <vector>
 
+namespace kggml::llama_mtmd {
+namespace {
+
+/// The engine's compute lock (kggml_llama_addon.h) for the scope: waits for the lock of `model`, or gives up with
+/// ok() = false once an abort is requested on `context`. `opencl`: also when the model is not on OpenCL, for a projector
+/// that may be.
+class EngineComputeLock {
+public:
+    explicit EngineComputeLock(const kggml_llama_model * model, bool opencl) noexcept
+        : ok_(kggml_llama_addon_compute_lock_acquire(model, nullptr, opencl ? 1 : 0, &lock_) == KGGML_STATUS_OK) {}
+    explicit EngineComputeLock(const kggml_llama_context * context, bool opencl) noexcept
+        : ok_(kggml_llama_addon_compute_lock_acquire(nullptr, context, opencl ? 1 : 0, &lock_) == KGGML_STATUS_OK) {}
+    ~EngineComputeLock() { kggml_llama_addon_compute_lock_release(lock_); }
+
+    EngineComputeLock(const EngineComputeLock &) = delete;
+    EngineComputeLock & operator=(const EngineComputeLock &) = delete;
+    EngineComputeLock(EngineComputeLock &&) = delete;
+    EngineComputeLock & operator=(EngineComputeLock &&) = delete;
+
+    [[nodiscard]] bool ok() const noexcept { return ok_; }
+
+private:
+    kggml_llama_addon_compute_lock * lock_ = nullptr; // before ok_, whose initializer sets it
+    bool ok_;
+};
+
+} // namespace
+} // namespace kggml::llama_mtmd
+
 struct kggml_llama_mtmd {
     kggml::llama_mtmd::LiveCounter live;
     const kggml_llama_model * owner = nullptr; // identity check only
     mtmd_context * ctx = nullptr;
+    bool opencl = false;     // the encoder may run on OpenCL, whatever the model runs on (may_encode_on_opencl())
     bool vision = false;     // mtmd_support_vision()
     bool audio_ok = false;   // audio usable in regular prompts (kggml_llama_mtmd_get_caps(), #297)
     int32_t audio_rate = -1; // mtmd_get_audio_sample_rate(): the rate clips are converted to
+    /// Held from a media chunk's encode until its embeddings are decoded: libmtmd returns them in one buffer per
+    /// projector, which engines sharing a model share too (#415).
+    kggml::llama::TurnLock encoding;
 
     kggml_llama_mtmd() = default;
     kggml_llama_mtmd(const kggml_llama_mtmd &) = delete;
@@ -43,6 +77,7 @@ struct kggml_llama_mtmd {
     kggml_llama_mtmd & operator=(kggml_llama_mtmd &&) = delete;
     ~kggml_llama_mtmd() {
         if (ctx != nullptr) {
+            const kggml::llama_mtmd::EngineComputeLock lock(owner, opencl);
             mtmd_free(ctx);
         }
     }
@@ -70,6 +105,15 @@ kggml_llama_mtmd_params default_mtmd_params() {
     p.image_max_tokens = 0;
     p.warmup = 0;
     return p;
+}
+
+/// Whether libmtmd may put the encoder on OpenCL: a GPU encoder goes to the first GPU device, whichever GPU `params` name,
+/// and that can be an OpenCL one wherever the backend is loaded.
+bool may_encode_on_opencl(const kggml_llama_model * model, const kggml_llama_mtmd_params * params) {
+    const int32_t backend = params != nullptr ? params->backend : kggml_llama_addon_model_backend(model);
+    int32_t available = 0;
+    return backend != KGGML_BACKEND_CPU &&
+           kggml_runtime_backend_available(KGGML_BACKEND_OPENCL, &available) == KGGML_STATUS_OK && available == 1;
 }
 
 kggml_status check_mtmd(const kggml_llama_mtmd * mtmd) noexcept {
@@ -323,10 +367,26 @@ struct ChunkResult {
     bool decoding = true;
 };
 
-/// mtmd_helper_eval_chunk_single() with its two steps of a media chunk apart, so their failures are.
-ChunkResult eval_chunk(mtmd_context * mtmd, llama_context * lctx, const mtmd_input_chunk * chunk, llama_pos pos,
-                       int32_t seq_id, int32_t n_batch, bool logits_last, llama_pos * out_next) {
-    if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT) {
+/// What llama_process() returns for an abort; eval_chunk() also returns it when one ends the wait for a lock.
+constexpr int32_t kAborted = 2;
+
+/// mtmd_helper_eval_chunk_single() with its two steps of a media chunk apart, so their failures are. Engines sharing the
+/// projector take turns with their media chunks; text chunks do not touch it.
+ChunkResult eval_chunk(kggml_llama_mtmd & projector, kggml_llama_context * context, const mtmd_input_chunk * chunk,
+                       llama_pos pos, int32_t seq_id, int32_t n_batch, bool logits_last, llama_pos * out_next) {
+    mtmd_context * mtmd = projector.ctx;
+    llama_context * lctx = kggml_llama_addon_context(context);
+    const bool text = mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT;
+    kggml::llama::TurnGuard encoding;
+    if (!text) {
+        if (!projector.encoding.lock([context] { return kggml_llama_abort_requested(context) != 0; })) {
+            return {kAborted, true};
+        }
+        encoding.adopt(projector.encoding);
+    }
+    const EngineComputeLock compute(context, !text && projector.opencl);
+    if (!compute.ok()) return {kAborted, true};
+    if (text) {
         return {mtmd_helper_eval_chunk_single(mtmd, lctx, chunk, pos, seq_id, n_batch, logits_last, out_next), true};
     }
     if (const int32_t ret = mtmd_encode_chunk(mtmd, chunk); ret != 0) return {ret, false};
@@ -521,9 +581,14 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * mode
         if (llama == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
         auto mtmd = std::make_unique<kggml_llama_mtmd>();
         mtmd->owner = model;
-        if (const auto s = kggml::llama_mtmd::init_projector(model, mmproj_path, params, nullptr, nullptr, &mtmd->ctx);
-            s != KGGML_STATUS_OK) {
-            return s;
+        mtmd->opencl = kggml::llama_mtmd::may_encode_on_opencl(model, params);
+        {
+            const kggml::llama_mtmd::EngineComputeLock lock(model, mtmd->opencl);
+            if (const auto s =
+                    kggml::llama_mtmd::init_projector(model, mmproj_path, params, nullptr, nullptr, &mtmd->ctx);
+                s != KGGML_STATUS_OK) {
+                return s;
+            }
         }
         // #297: audio is usable in a prompt only with an audio encoder that has a preprocessor for regular input (not
         // realtime-only: Voxtral Realtime's token delay makes `chat` false) and no speech generation (Moshi, TTS
@@ -694,14 +759,15 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                 try {
                     const bool decoded = i > 0 || llama_memory_seq_pos_max(memory, seq_id) > stored_before;
                     kggml_llama_addon_context_end_decode(context, 0, decoded ? 1 : 0);
-                    static_cast<void>(llama_memory_seq_rm(memory, seq_id, std::max(pos, stored_before + 1), -1));
+                    // The engine's function: it takes the compute lock where the removal uses the backend.
+                    static_cast<void>(kggml_llama_memory_seq_rm(context, seq_id, std::max(pos, stored_before + 1), -1));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
                 }
             };
             llama_pos next = pos;
             kggml::llama_mtmd::ChunkResult result;
             try {
-                result = kggml::llama_mtmd::eval_chunk(mtmd->ctx, lctx, mtmd_input_chunks_get(chunks->chunks.get(), i),
+                result = kggml::llama_mtmd::eval_chunk(*mtmd, context, mtmd_input_chunks_get(chunks->chunks.get(), i),
                                                        pos, seq_id, n_batch, last && logits_last != 0, &next);
             } catch (...) {
                 drop_partial_chunk();
@@ -772,6 +838,10 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd,
 #if defined(KGGML_LLAMA_MTMD_TEST_HOOKS)
 KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_test_set_audio_ok(kggml_llama_mtmd * mtmd, int32_t audio_ok) {
     if (mtmd != nullptr) mtmd->audio_ok = audio_ok != 0;
+}
+
+KGGML_LLAMA_MTMD_API int32_t kggml_llama_mtmd_test_encoding_waiters(kggml_llama_mtmd * mtmd) {
+    return mtmd->encoding.waiters();
 }
 
 KGGML_LLAMA_MTMD_API int64_t kggml_llama_mtmd_test_tokenize_calls(void) {
