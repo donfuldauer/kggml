@@ -60,6 +60,25 @@ an error of about 1.0. Those products now take the backend's generic matrix-mult
 `GGML_OPENCL_MM_KQ_GQA_R4_IMG` / `GGML_OPENCL_MM_KQ_GQA_IMG` to `1` in the process environment before the first
 OpenCL graph runs turns them back on (upstream's default); ggml reads each variable once per process.
 
+All engines share one OpenCL context per device, with one set of kernel arguments and scratch buffers. The patch
+therefore runs one tensor transfer or graph at a time for the whole process, whichever engine asks (#317), and holds the
+same lock while the context is created, kernels are compiled and a backend is created or freed (#564). The configure step
+also fails if a ggml bump adds a backend callback, so that it is checked for shared state first. The runtime's CTest
+suite runs the patched backend from several threads on a stub OpenCL library
+(`kggml-runtime/native/tests/opencl/`), also with ThreadSanitizer. What this means for apps is in
+[Known limitations](../docs/KNOWN_LIMITATIONS.md).
+
+### Manual check: engines of different modules on OpenCL
+
+Needs an Adreno phone and an app with `kggml-whisper`, `kggml-llama` and this add-on (#564).
+
+1. Create a `WhisperEngine` and a `LlamaEngine` with `BackendConfig(backend = ComputeBackend.GPU_OPENCL)` from two
+   coroutines at the same time, right after the app starts, so that both race for the first use of the device. Both must
+   load, and `activeBackend` must be `GPU_OPENCL` for each.
+2. Transcribe a clip of about 30 seconds in a loop while the other engine generates 200 tokens greedily. The transcript
+   and the reply must equal the ones each engine gives alone (a near-tie may flip a token).
+3. Close and create one engine ten times while the other keeps running. No crash, and the output stays the same.
+
 ### Manual check: the KQ GQA kernels on an Adreno phone
 
 Needs an Adreno phone (Galaxy S22+, Adreno 730, or newer), `adb` and the Android NDK (#343).
