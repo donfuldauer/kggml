@@ -308,8 +308,8 @@ internal class FakeLlamaBridge(
         if (h == 0L) return
         val m = live
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
-        if (kind == "model") check(m.values.none { it != "model" }) { "model freed before its children" }
-        if (kind == "mtmd") check(m.values.none { it == "chunks" }) { "projector freed before its chunks" }
+        if (kind == "model") check(!hasLiveChildren(h)) { "model freed before its children" }
+        if (kind == "mtmd") check(!hasLiveChildren(h)) { "projector freed before its chunks" }
         if (kind == "context") check(specLinks.values.none { (t, d) -> h == t || h == d }) { "context freed before its speculative object" }
         if (kind == "lora") {
             check(contextLoras.none { (ctx, set) -> m[ctx] == "context" && h in set }) { "lora freed while set on a live context" }
@@ -331,7 +331,7 @@ internal class FakeLlamaBridge(
             lastErrorText = "cannot load $path"
             return RawHandleResult(status, 0L)
         }
-        return RawHandleResult(LlamaStatus.OK, alloc("model"))
+        return RawHandleResult(LlamaStatus.OK, alloc("model", parent = null))
     }
 
     override fun modelFree(model: Long) = release(model, "model")
@@ -344,7 +344,7 @@ internal class FakeLlamaBridge(
             lastErrorText = "bad lora $path"
             return RawHandleResult(status, 0L)
         }
-        val h = alloc("lora")
+        val h = alloc("lora", model)
         loraPaths[h] = path
         return RawHandleResult(LlamaStatus.OK, h)
     }
@@ -376,7 +376,7 @@ internal class FakeLlamaBridge(
             lastErrorText = speculativeError
             return RawHandleResult(speculativeStatus, 0L)
         }
-        val h = alloc("speculative")
+        val h = alloc("speculative", target)
         specLinks[h] = target to draft
         specMaxDraft[h] = maxDraft
         return RawHandleResult(LlamaStatus.OK, h)
@@ -501,7 +501,7 @@ internal class FakeLlamaBridge(
             lastErrorText = "warm-up failed"
             return RawHandleResult(status, 0L)
         }
-        val h = alloc("context")
+        val h = alloc("context", model)
         kv[h] = 0
         return RawHandleResult(LlamaStatus.OK, h)
     }
@@ -665,7 +665,7 @@ internal class FakeLlamaBridge(
             lastErrorText = "grammar does not parse"
             return RawHandleResult(samplerStatus, 0L)
         }
-        val h = alloc("sampler")
+        val h = alloc("sampler", model)
         samplerPos[h] = 0
         sequences.addSampler(h)
         samplerTop[h] = params.topLogprobs
@@ -734,7 +734,7 @@ internal class FakeLlamaBridge(
             lastErrorText = "libmtmd could not allocate the projector weight buffer for '$projectorPath'"
             return RawHandleResult(status, 0L)
         }
-        return RawHandleResult(LlamaStatus.OK, alloc("mtmd"))
+        return RawHandleResult(LlamaStatus.OK, alloc("mtmd", model))
     }
 
     override fun mtmdFree(mtmd: Long) = release(mtmd, "mtmd")
@@ -771,7 +771,7 @@ internal class FakeLlamaBridge(
             mediaTokens += tokens
         }
         val text = parts.sumOf { it.encodeToByteArray().size }
-        val h = alloc("chunks")
+        val h = alloc("chunks", mtmd)
         chunkPositions[h] = (text + (if (addSpecial) 1 else 0) + mediaTokens) to media.size
         return RawHandleResult(LlamaStatus.OK, h)
     }
@@ -822,7 +822,7 @@ internal class FakeLlamaBridge(
             )
             else -> "[$text]"
         }
-        val h = alloc("template")
+        val h = alloc("template", model)
         templatePrefixes[h] = prefix
         return RawHandleResult(LlamaStatus.OK, h)
     }

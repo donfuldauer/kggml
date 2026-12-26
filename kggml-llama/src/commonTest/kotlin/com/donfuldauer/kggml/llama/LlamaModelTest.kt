@@ -163,7 +163,6 @@ internal class LlamaModelTest {
                 assertEquals("warm-up failed", it.backendFallbackReason)
             }
         }
-        awaitCondition { failing.live.isEmpty() } // the fake frees no model while a context is live, whosever it is
         assertFailsWith<BackendUnavailableException> {
             openTestModel(failing, metal, metalAndCpu, LlamaModelOptions(allowBackendFallback = false))
         }
@@ -241,6 +240,22 @@ internal class LlamaModelTest {
             model.newEngine(context).use { assertEquals(false, it.backendConfig.useFlashAttention) }
         }
         assertFailsWith<IllegalArgumentException> { LlamaModelOptions(imageMinTokens = 2, imageMaxTokens = 1) }
+        awaitCondition { bridge.live.isEmpty() }
+    }
+
+    /** Two models on one fake: closing one must not depend on what the other still holds (#570). */
+    @Test
+    fun theFakeFreesAModelWhateverAnotherModelHolds() = test {
+        val bridge = bridge()
+        openTestModel(bridge).use { other ->
+            other.newEngine(context).use { engine ->
+                openTestModel(bridge).closeAndAwait()
+                assertEquals(listOf("model"), bridge.frees.items)
+                val (model, _) = bridge.live.entries.single { it.value == "model" }
+                assertFailsWith<IllegalStateException> { bridge.modelFree(model) } // its own context is live
+                assertEquals("ok", engine.generateText("hi", twoTokens).text)
+            }
+        }
         awaitCondition { bridge.live.isEmpty() }
     }
 }

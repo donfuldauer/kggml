@@ -9,6 +9,7 @@ import kotlin.concurrent.atomics.AtomicReference
 internal abstract class FakeHandles {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
+    private val parents = AtomicReference<Map<Long, Long>>(emptyMap()) // of every handle ever allocated but the models
 
     /** The kinds of the freed handles, in order. */
     val frees = ConcurrentLog<String>()
@@ -16,10 +17,18 @@ internal abstract class FakeHandles {
     /** Live handles by kind ("model", "context", "sampler"). */
     val live: Map<Long, String> get() = liveRef.load()
 
-    fun alloc(kind: String): Long {
+    /** A new handle created from [parent], which must outlive it; `null` for a model. */
+    fun alloc(kind: String, parent: Long?): Long {
         val h = nextHandle.addAndFetch(1).toLong()
+        if (parent != null) parents.update { it + (h to parent) }
         liveRef.update { it + (h to kind) }
         return h
+    }
+
+    /** Whether a handle created from [h], directly or through another one, is live. Those of other models do not count. */
+    protected fun hasLiveChildren(h: Long): Boolean {
+        val parentOf = parents.load()
+        return live.keys.any { child -> generateSequence(parentOf[child]) { parentOf[it] }.any { it == h } }
     }
 
     protected fun free(h: Long, kind: String) {
