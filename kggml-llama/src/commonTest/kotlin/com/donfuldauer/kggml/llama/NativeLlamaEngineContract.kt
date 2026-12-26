@@ -340,6 +340,10 @@ abstract class NativeLlamaEngineContract {
     @Test
     fun parallelSequences() = NativeBatchChecks.test({ cpuEngine(it) }, ::writeTempFile, ::deleteFile)
 
+    /** #418: models read from a descriptor range and from memory (bodies in NativeModelSourceChecks.kt). */
+    @Test
+    fun modelsLoadFromDescriptorsAndMemory() = NativeModelSourceChecks.test(modelPath, CPU2, ::writeTempFile, ::deleteFile)
+
     /** #415: several engines on one loaded model (bodies in NativeSharedModelChecks.kt). */
     @Test
     fun enginesShareOneModel() = nativeTest {

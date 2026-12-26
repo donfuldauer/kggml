@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.NativeFailureException
 import kotlin.concurrent.atomics.AtomicReference
 
@@ -39,7 +40,8 @@ internal interface NativeLlamaBridge {
 
     // ---- model ----
 
-    fun modelLoad(path: String, params: RawModelParams): RawHandleResult
+    /** `kggml_llama_model_load()`, `_from_fd()` or `_from_buffer()`, by the kind of [source]; borrowed during the call. */
+    fun modelLoad(source: ModelSource, params: RawModelParams): RawHandleResult
 
     fun modelFree(model: Long)
 

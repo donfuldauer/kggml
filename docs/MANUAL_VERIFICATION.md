@@ -499,6 +499,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#415] Two engines of one `LlamaModel` generate at the same time on Metal, Vulkan and OpenCL devices with the
   output of each alone, taking turns on OpenCL —
   [`kggml-llama/README.md` ("Manual verification", step 17)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#418] `AndroidAssetModelTest` of `kggml-llama` and `kggml-whisper` (a model loaded from an uncompressed asset and
+  from a `ParcelFileDescriptor`) passes on a device or emulator, with `./scripts/ci/run-android-instrumented.sh` —
+  [`kggml-llama/README.md` ("Tests")](../kggml-llama/README.md#tests)
 - [ ] [#564] On an Adreno phone, a `WhisperEngine` and a `LlamaEngine` on OpenCL load, compute and close at the same time
   with the output of each alone —
   [`kggml-runtime-opencl/README.md` ("Manual check")](../kggml-runtime-opencl/README.md#manual-check-engines-of-different-modules-on-opencl)

@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.whisper
 
+import com.donfuldauer.kggml.core.ModelSource
 /**
  * [NativeWhisperBridge] over the `kggml_whisper_jni` JNI library (Android + JVM Desktop).
  *
@@ -25,24 +26,43 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
 
     override fun systemInfo(): String = version(KggmlWhisperJni.VERSION_SYSTEM_INFO)
 
-    override fun initFromFile(
-        modelPath: String,
+    override fun initModel(
+        source: ModelSource,
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
         alignmentHeads: Int,
     ): RawHandleResult {
         val out = LongArray(1)
-        val status = KggmlWhisperJni.nativeInitFromFile(
-            modelPath.encodeToByteArray(),
-            backendKind,
-            gpuDevice,
-            flashAttention.toInt(),
-            alignmentHeads,
-            out,
-        )
+        val flash = flashAttention.toInt()
+        val status = when (source) {
+            is ModelSource.Path -> KggmlWhisperJni.nativeInitFromFile(
+                source.path.encodeToByteArray(),
+                backendKind,
+                gpuDevice,
+                flash,
+                alignmentHeads,
+                out,
+            )
+            is ModelSource.FileDescriptor -> KggmlWhisperJni.nativeInitFromFd(
+                source.fd,
+                source.offset,
+                source.length,
+                backendKind,
+                gpuDevice,
+                flash,
+                alignmentHeads,
+                out,
+            )
+            is ModelSource.Bytes ->
+                KggmlWhisperJni.nativeInitFromBytes(source.bytes, backendKind, gpuDevice, flash, alignmentHeads, out)
+        }
         return RawHandleResult(status, if (status == WhisperStatus.OK) out[0] else 0L)
     }
+
+    override fun dupFd(fd: Int): RawIntResult = intResult { KggmlWhisperJni.nativeDupFd(fd, it) }
+
+    override fun closeFd(fd: Int) = KggmlWhisperJni.nativeCloseFd(fd)
 
     override fun free(handle: Long) = KggmlWhisperJni.nativeFree(handle)
 

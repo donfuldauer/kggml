@@ -133,6 +133,48 @@ abstract interface com.donfuldauer.kggml.core/SpeechToTextEngine : com.donfuldau
     }
 }
 
+sealed interface com.donfuldauer.kggml.core/ModelSource { // com.donfuldauer.kggml.core/ModelSource|null[0]
+    final class Bytes : com.donfuldauer.kggml.core/ModelSource { // com.donfuldauer.kggml.core/ModelSource.Bytes|null[0]
+        constructor <init>(kotlin/ByteArray) // com.donfuldauer.kggml.core/ModelSource.Bytes.<init>|<init>(kotlin.ByteArray){}[0]
+
+        final val bytes // com.donfuldauer.kggml.core/ModelSource.Bytes.bytes|{}bytes[0]
+            final fun <get-bytes>(): kotlin/ByteArray // com.donfuldauer.kggml.core/ModelSource.Bytes.bytes.<get-bytes>|<get-bytes>(){}[0]
+
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/ModelSource.Bytes.toString|toString(){}[0]
+    }
+
+    final class FileDescriptor : com.donfuldauer.kggml.core/ModelSource { // com.donfuldauer.kggml.core/ModelSource.FileDescriptor|null[0]
+        constructor <init>(kotlin/Int, kotlin/Long = ..., kotlin/Long = ...) // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.<init>|<init>(kotlin.Int;kotlin.Long;kotlin.Long){}[0]
+
+        final val fd // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.fd|{}fd[0]
+            final fun <get-fd>(): kotlin/Int // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.fd.<get-fd>|<get-fd>(){}[0]
+        final val length // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.length|{}length[0]
+            final fun <get-length>(): kotlin/Long // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.length.<get-length>|<get-length>(){}[0]
+        final val offset // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.offset|{}offset[0]
+            final fun <get-offset>(): kotlin/Long // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.offset.<get-offset>|<get-offset>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.toString|toString(){}[0]
+
+        final object Companion { // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.Companion|null[0]
+            final const val TO_END // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.Companion.TO_END|{}TO_END[0]
+                final fun <get-TO_END>(): kotlin/Long // com.donfuldauer.kggml.core/ModelSource.FileDescriptor.Companion.TO_END.<get-TO_END>|<get-TO_END>(){}[0]
+        }
+    }
+
+    final class Path : com.donfuldauer.kggml.core/ModelSource { // com.donfuldauer.kggml.core/ModelSource.Path|null[0]
+        constructor <init>(kotlin/String) // com.donfuldauer.kggml.core/ModelSource.Path.<init>|<init>(kotlin.String){}[0]
+
+        final val path // com.donfuldauer.kggml.core/ModelSource.Path.path|{}path[0]
+            final fun <get-path>(): kotlin/String // com.donfuldauer.kggml.core/ModelSource.Path.path.<get-path>|<get-path>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/ModelSource.Path.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/ModelSource.Path.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/ModelSource.Path.toString|toString(){}[0]
+    }
+}
+
 sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent|null[0]
     final class Completed : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Completed|null[0]
         constructor <init>(kotlin/Int, com.donfuldauer.kggml.core/StopReason) // com.donfuldauer.kggml.core/TokenEvent.Completed.<init>|<init>(kotlin.Int;com.donfuldauer.kggml.core.StopReason){}[0]

@@ -6,6 +6,7 @@
 #include "compute_lock.hpp"
 #include "guard.hpp"
 #include "internal.hpp"
+#include "model_source.hpp"
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 #    include "kggml_llama_testing.h"
@@ -29,6 +30,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #ifndef KGGML_LLAMA_VERSION_STRING
@@ -1272,6 +1274,130 @@ std::string warm_up(kggml_llama_context * context) {
     return why;
 }
 
+// ---- Model sources (#418) ----------------------------------------------------------------------------------
+
+/// Where kggml_llama_model_load*() reads the model from; used only during the load.
+class ModelInput {
+public:
+    ModelInput() = default;
+    virtual ~ModelInput() = default;
+    ModelInput(const ModelInput &) = delete;
+    ModelInput & operator=(const ModelInput &) = delete;
+    ModelInput(ModelInput &&) = delete;
+    ModelInput & operator=(ModelInput &&) = delete;
+
+    /// Names the model in error messages.
+    [[nodiscard]] virtual const std::string & name() const = 0;
+    /// Finds what can be reported better than llama.cpp does, which returns NULL for every failure.
+    virtual kggml_status prepare() = 0;
+    /// NULL when llama.cpp rejects the model; `problem` holds the reason when it is known.
+    virtual llama_model * load(const llama_model_params & params, source::Result & problem) = 0;
+};
+
+/// A model file opened by llama.cpp.
+class PathInput final : public ModelInput {
+public:
+    explicit PathInput(const char * path) : path_(path), name_(std::string("'") + path + "'") {}
+
+    [[nodiscard]] const std::string & name() const override { return name_; }
+    kggml_status prepare() override {
+        std::FILE * f = std::fopen(path_, "rb");
+        if (f == nullptr) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, ("cannot open model file " + name_).c_str());
+        }
+        // Read-only existence probe: a failing fclose() cannot lose data.
+        static_cast<void>(std::fclose(f));
+        return KGGML_STATUS_OK;
+    }
+    llama_model * load(const llama_model_params & params, source::Result & /*problem*/) override {
+        return llama_model_load_from_file(path_, params);
+    }
+
+private:
+    const char * path_;
+    std::string name_;
+};
+
+/// A descriptor range or a buffer.
+class ReaderInput final : public ModelInput {
+public:
+    ReaderInput(source::ModelReader & reader, std::string name) : reader_(&reader), name_(std::move(name)) {}
+
+    [[nodiscard]] const std::string & name() const override { return name_; }
+    kggml_status prepare() override {
+        const source::Result r = check_gguf(*reader_, name_, layout_);
+        return r.ok() ? KGGML_STATUS_OK : fail(r.status, r.message.c_str());
+    }
+    llama_model * load(const llama_model_params & params, source::Result & problem) override {
+        return load_from_reader(*reader_, name_, layout_, params, problem);
+    }
+
+private:
+    source::ModelReader * reader_;
+    std::string name_;
+    GgufLayout layout_;
+};
+
+/// Loads `input`'s model with validated parameters `p`: kggml_llama_model_load() / _from_fd() / _from_buffer().
+kggml_status load_model(ModelInput & input, const kggml_llama_model_params & p, kggml_llama_model ** out_model) {
+    auto model = std::make_unique<kggml_llama_model>();
+    const kggml_status rt = kggml_runtime_init();
+    if (rt != KGGML_STATUS_OK) {
+        return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
+    }
+    model->holds_runtime_ref = true;
+
+    ResolvedDevices resolved;
+    if (const auto s = resolve_devices(p, resolved); s != KGGML_STATUS_OK) return s;
+
+    if (const auto s = input.prepare(); s != KGGML_STATUS_OK) return s;
+    llama_model_params mparams = llama_model_default_params();
+    mparams.devices = resolved.devices.data(); // decided before the model (and any backend buffer) exists
+    mparams.n_gpu_layers = resolved.n_gpu_layers;
+    mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
+    // Index into `devices`; -1 (CPU) makes llama.cpp drop every device, so nothing is ever offloaded.
+    mparams.main_gpu = p.backend == KGGML_BACKEND_CPU ? -1 : 0;
+    if (p.use_mmap != 0 && p.use_mlock != 0) {
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP_MLOCK;
+    } else if (p.use_mmap != 0) {
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    } else if (p.use_mlock != 0) {
+        mparams.load_mode = LLAMA_LOAD_MODE_MLOCK;
+    } else {
+        mparams.load_mode = LLAMA_LOAD_MODE_NONE;
+    }
+    mparams.vocab_only = p.vocab_only != 0;
+
+    ProgressBridge bridge{p.progress_callback, p.progress_user_data};
+    if (p.progress_callback != nullptr) {
+        mparams.progress_callback = progress_trampoline;
+        mparams.progress_callback_user_data = &bridge;
+    }
+
+    source::Result problem;
+    model->backend = p.backend; // before the load: the ComputeLock depends on it
+    {
+        const ComputeLock lock(model.get());
+        model->model = input.load(mparams, problem);
+    }
+    if (model->model == nullptr) {
+        if (bridge.cancelled) {
+            return fail(KGGML_STATUS_CANCELLED, "model load cancelled by the progress callback");
+        }
+        if (!problem.ok()) return fail(problem.status, problem.message.c_str());
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                    ("llama.cpp could not load model " + input.name() + " (invalid or unsupported GGUF)").c_str());
+    }
+    model->vocab = llama_model_get_vocab(model->model);
+    if (model->vocab == nullptr) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "model has no vocabulary");
+    }
+    model->uses_gpu = p.backend != KGGML_BACKEND_CPU;
+    model->edits_use_backend = kggml::llama::edits_use_backend(model->model);
+    *out_model = model.release();
+    return KGGML_STATUS_OK;
+}
+
 } // namespace
 } // namespace kggml::llama
 
@@ -1330,72 +1456,43 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
         }
         const kggml_llama_model_params p = params != nullptr ? *params : kggml::llama::default_model_params();
         if (const auto s = kggml::llama::validate_model_params(p); s != KGGML_STATUS_OK) return s;
+        kggml::llama::PathInput input(model_path);
+        return kggml::llama::load_model(input, p, out_model);
+    });
+}
 
-        auto model = std::make_unique<kggml_llama_model>();
-        const kggml_status rt = kggml_runtime_init();
-        if (rt != KGGML_STATUS_OK) {
-            return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
+KGGML_LLAMA_API kggml_status kggml_llama_model_load_from_fd(int32_t fd, int64_t offset, int64_t length,
+                                                            const kggml_llama_model_params * params,
+                                                            kggml_llama_model ** out_model) {
+    return guarded(__func__, [&] {
+        if (out_model == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_model is NULL");
+        *out_model = nullptr;
+        const kggml_llama_model_params p = params != nullptr ? *params : kggml::llama::default_model_params();
+        if (const auto s = kggml::llama::validate_model_params(p); s != KGGML_STATUS_OK) return s;
+        kggml::source::ModelReader reader;
+        if (const auto r = kggml::source::ModelReader::open_fd(fd, offset, length, reader); !r.ok()) {
+            return fail(r.status, r.message.c_str());
         }
-        model->holds_runtime_ref = true;
+        kggml::llama::ReaderInput input(reader, "file descriptor " + std::to_string(fd) + " at offset " +
+                                                    std::to_string(offset));
+        return kggml::llama::load_model(input, p, out_model);
+    });
+}
 
-        kggml::llama::ResolvedDevices resolved;
-        if (const auto s = kggml::llama::resolve_devices(p, resolved); s != KGGML_STATUS_OK) return s;
-
-        {
-            // Distinguish a missing file from a corrupt one (llama.cpp reports both as NULL).
-            std::FILE * f = std::fopen(model_path, "rb");
-            if (f == nullptr) {
-                return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                            (std::string("cannot open model file '") + model_path + "'").c_str());
-            }
-            // Read-only existence probe: a failing fclose() cannot lose data.
-            static_cast<void>(std::fclose(f));
+KGGML_LLAMA_API kggml_status kggml_llama_model_load_from_buffer(const void * data, size_t size,
+                                                                const kggml_llama_model_params * params,
+                                                                kggml_llama_model ** out_model) {
+    return guarded(__func__, [&] {
+        if (out_model == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_model is NULL");
+        *out_model = nullptr;
+        const kggml_llama_model_params p = params != nullptr ? *params : kggml::llama::default_model_params();
+        if (const auto s = kggml::llama::validate_model_params(p); s != KGGML_STATUS_OK) return s;
+        kggml::source::ModelReader reader;
+        if (const auto r = kggml::source::ModelReader::open_memory(data, size, reader); !r.ok()) {
+            return fail(r.status, r.message.c_str());
         }
-
-        llama_model_params mparams = llama_model_default_params();
-        mparams.devices = resolved.devices.data(); // decided before the model (and any backend buffer) exists
-        mparams.n_gpu_layers = resolved.n_gpu_layers;
-        mparams.split_mode = LLAMA_SPLIT_MODE_NONE;
-        // Index into `devices`; -1 (CPU) makes llama.cpp drop every device, so nothing is ever offloaded.
-        mparams.main_gpu = p.backend == KGGML_BACKEND_CPU ? -1 : 0;
-        if (p.use_mmap != 0 && p.use_mlock != 0) {
-            mparams.load_mode = LLAMA_LOAD_MODE_MMAP_MLOCK;
-        } else if (p.use_mmap != 0) {
-            mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
-        } else if (p.use_mlock != 0) {
-            mparams.load_mode = LLAMA_LOAD_MODE_MLOCK;
-        } else {
-            mparams.load_mode = LLAMA_LOAD_MODE_NONE;
-        }
-        mparams.vocab_only = p.vocab_only != 0;
-
-        kggml::llama::ProgressBridge bridge{p.progress_callback, p.progress_user_data};
-        if (p.progress_callback != nullptr) {
-            mparams.progress_callback = kggml::llama::progress_trampoline;
-            mparams.progress_callback_user_data = &bridge;
-        }
-
-        model->backend = p.backend; // before the load: the ComputeLock depends on it
-        {
-            const kggml::llama::ComputeLock lock(model.get());
-            model->model = llama_model_load_from_file(model_path, mparams);
-        }
-        if (model->model == nullptr) {
-            if (bridge.cancelled) {
-                return fail(KGGML_STATUS_CANCELLED, "model load cancelled by the progress callback");
-            }
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("llama.cpp could not load model '") + model_path +
-                                                         "' (invalid or unsupported GGUF)")
-                                                            .c_str());
-        }
-        model->vocab = llama_model_get_vocab(model->model);
-        if (model->vocab == nullptr) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "model has no vocabulary");
-        }
-        model->uses_gpu = p.backend != KGGML_BACKEND_CPU;
-        model->edits_use_backend = kggml::llama::edits_use_backend(model->model);
-        *out_model = model.release();
-        return KGGML_STATUS_OK;
+        kggml::llama::ReaderInput input(reader, "in memory (" + std::to_string(size) + " bytes)");
+        return kggml::llama::load_model(input, p, out_model);
     });
 }
 
@@ -2462,6 +2559,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_top_logprobs(const float * logits,
         *out_token0_logprob = kggml::llama::log_probability(logits[0], lse);
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_LLAMA_API void kggml_llama_test_fd_no_reopen(int32_t no_reopen) {
+    kggml::llama::test_fd_no_reopen(no_reopen != 0);
+}
+
+KGGML_LLAMA_API int32_t kggml_llama_test_last_load_mapped(void) {
+    return kggml::llama::test_last_load_mapped() ? 1 : 0;
 }
 
 #endif // KGGML_LLAMA_TEST_HOOKS

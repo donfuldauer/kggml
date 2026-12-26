@@ -53,6 +53,10 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeModelLoad(pathUtf8: ByteArray, ints: IntArray, outHandle: LongArray): Int
 
+    @JvmStatic external fun nativeModelLoadFromFd(fd: Int, offset: Long, length: Long, ints: IntArray, outHandle: LongArray): Int
+
+    @JvmStatic external fun nativeModelLoadFromBytes(bytes: ByteArray, ints: IntArray, outHandle: LongArray): Int
+
     @JvmStatic external fun nativeModelFree(handle: Long)
 
     @JvmStatic external fun nativeModelInfo(handle: Long, outInts: IntArray, outLongs: LongArray): Int

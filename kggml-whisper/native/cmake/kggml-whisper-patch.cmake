@@ -34,6 +34,10 @@
 # accumulated) and kggml_upstream_vad_n_window(). whisper_vad_init_with_params() is patched to value-initialize its
 # context and free it on every early failure return (an invalid or truncated VAD model leaked it).
 #
+# #418: when whisper_model_load() rejects a model after allocating its weights (a truncated file, an unknown tensor),
+# whisper_init_with_params_no_state() only deletes the context, which leaks the weight buffers and ggml contexts. The
+# patched copy releases it with whisper_free().
+#
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
 #
@@ -271,6 +275,28 @@ function(kggml_patch_whisper src_dir out_dir)
         "${_patched}"
     )
 
+    # #418: a rejected model releases its weight buffers and ggml contexts.
+    set(_load_needle
+        "        WHISPER_LOG_ERROR(\"%s: failed to load model\\n\", __func__);
+        delete ctx;"
+    )
+    string(FIND "${_patched}" "${_load_needle}" _at)
+    string(FIND "${_patched}" "${_load_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#418): expected one 'failed to load model' followed by 'delete ctx;' in "
+            "whisper_init_with_params_no_state; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_load_needle}"
+        "        WHISPER_LOG_ERROR(\"%s: failed to load model\\n\", __func__);
+        whisper_free(ctx); // kggml #418: with the weights allocated so far"
+        _patched
+        "${_patched}"
+    )
+
     # #301: the abortable language detection wrapper is appended; the static function it calls must exist once.
     set(_detect_needle "static int whisper_lang_auto_detect_internal(")
     string(LENGTH "${_patched}" _before)
@@ -389,7 +415,7 @@ int kggml_upstream_vad_n_window(const struct whisper_vad_context * vctx) {
 
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274, #300, #301, #302, #399, #413: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301, #302, #399, #413, #418: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,

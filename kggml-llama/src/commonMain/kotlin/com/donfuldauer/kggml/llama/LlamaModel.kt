@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
@@ -81,8 +82,33 @@ public suspend fun LlamaModel(
     modelPath: String,
     backendConfig: BackendConfig = BackendConfig.DEFAULT,
     options: LlamaModelOptions = LlamaModelOptions(),
+): LlamaModel {
+    requireModelPath(modelPath)
+    return LlamaModel(ModelSource.Path(modelPath), backendConfig, options)
+}
+
+/**
+ * Loads the GGUF model of [source] once, for any number of engines: the [LlamaModel] factory for a model that is not a
+ * file of its own, such as an Android asset. See the `LlamaEngine` factory with a [ModelSource] for how a source is
+ * read and what it costs.
+ *
+ * Experimental (#418).
+ *
+ * @throws com.donfuldauer.kggml.core.ModelLoadException if the source cannot be read, is truncated or is not a loadable
+ *   GGUF model, or the projector or a LoRA adapter cannot be loaded.
+ * @throws com.donfuldauer.kggml.core.InvalidInputException if [source] is a file descriptor on Windows, or a projector
+ *   is set without the multimodal add-on installed.
+ * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
+ * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights cannot be allocated.
+ * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
+ */
+@ExperimentalKggmlApi
+public suspend fun LlamaModel(
+    source: ModelSource,
+    backendConfig: BackendConfig = BackendConfig.DEFAULT,
+    options: LlamaModelOptions = LlamaModelOptions(),
 ): LlamaModel = LlamaModel.open(
-    modelPath = modelPath,
+    source = source,
     requestedConfig = backendConfig,
     backendConfig = DeviceProfiles.apply(DeviceProfiles.LLAMA, backendConfig),
     options = options,
@@ -133,8 +159,9 @@ internal class LlamaEnvironment(
  */
 @ExperimentalKggmlApi
 public class LlamaModel private constructor(
-    /** Path of the loaded GGUF model. */
+    /** Path of the loaded GGUF model; empty when it was loaded from another [ModelSource] than a path. */
     public val modelPath: String,
+    source: ModelSource,
     /** The configuration as passed to the factory, before the device profile. */
     private val requestedConfig: BackendConfig,
     /** The backend configuration this model was loaded with; its engines use it too. */
@@ -145,6 +172,9 @@ public class LlamaModel private constructor(
 ) : AutoCloseable {
     private val executor = SerialExecutor("kggml-llama-model-${nextInstanceId.addAndFetch(1)}", environment.dispatcherFactory)
     private val loaded = AtomicReference<LoadedModel?>(null)
+
+    /** What [start] loads; dropped once loaded, so that a [ModelSource.Bytes] does not stay in memory. */
+    private val pendingSource = AtomicReference<ModelSource?>(source)
     private val loadTime = AtomicReference(0.0)
     private val closed = AtomicBoolean(false)
 
@@ -229,7 +259,7 @@ public class LlamaModel private constructor(
                 environment.diagnostics,
                 kvCache,
                 environment.timeSource,
-                shared,
+                shared = shared,
             )
         } finally {
             if (engine == null) shared.release() // no engine that would do it
@@ -243,7 +273,7 @@ public class LlamaModel private constructor(
         try {
             executor.execute {
                 val loader = ModelLoader(
-                    modelPath,
+                    checkNotNull(pendingSource.exchange(null)) { "already loaded" },
                     backendConfig,
                     options.toEngineOptions(draftModel = null),
                     environment.availableBackends,
@@ -291,16 +321,15 @@ public class LlamaModel private constructor(
         private val nextInstanceId = AtomicInt(0)
 
         suspend fun open(
-            modelPath: String,
+            source: ModelSource,
             requestedConfig: BackendConfig,
             backendConfig: BackendConfig,
             options: LlamaModelOptions,
             environment: LlamaEnvironment,
         ): LlamaModel {
-            requireModelPath(modelPath)
             // The model's own list of adapters: the caller may change theirs.
             val owned = options.copy(loraAdapters = options.loraAdapters.toList())
-            val model = LlamaModel(modelPath, requestedConfig, backendConfig, owned, environment)
+            val model = LlamaModel(source.pathOrEmpty(), source, requestedConfig, backendConfig, owned, environment)
             model.start()
             return model
         }

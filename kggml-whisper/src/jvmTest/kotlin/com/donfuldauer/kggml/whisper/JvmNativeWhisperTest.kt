@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.runtime.KggmlRuntime
@@ -168,7 +169,7 @@ class JvmNativeWhisperTest {
     private fun dtwTimedTokens(heads: WhisperAlignmentHeads): Int {
         val bridge = WhisperBridgeHolder.platform.get()
         val speech = FloatArray(32_000) { 0.1f * ((it % 100) / 50f - 1f) }
-        val init = bridge.initFromFile(modelFile.absolutePath, WhisperBackendKind.CPU, 0, true, heads.ordinal)
+        val init = bridge.initModel(ModelSource.Path(modelFile.absolutePath), WhisperBackendKind.CPU, 0, true, heads.ordinal)
         assertEquals(WhisperStatus.OK, init.status, bridge.lastError())
         try {
             if (KggmlWhisperJni.nativeTestHooksAvailable()) {

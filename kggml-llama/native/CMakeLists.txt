@@ -274,6 +274,7 @@ set(_kggml_own_sources
     src/chat_template.cpp
     src/tts_prompt.cpp
     src/lora.cpp
+    src/model_source.cpp
     src/rerank.cpp
     src/speculative.cpp
     src/jinja_budget.cpp

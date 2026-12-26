@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.ModelSource
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
@@ -111,7 +112,10 @@ internal class LlamaDraft(private val draft: LlamaDraftModel?) {
     fun load(bridge: NativeLlamaBridge, target: Long, backend: ComputeBackend, params: RawModelParams, contextParams: RawContextParams) {
         val draft = draft ?: return
         val gpuLayers = if (backend == ComputeBackend.CPU_ONLY) 0 else draft.gpuLayers
-        val loaded = bridge.modelLoad(draft.path, params.copy(backend = LlamaBackendKind.of(backend), gpuLayers = gpuLayers))
+        val loaded = bridge.modelLoad(
+            ModelSource.Path(draft.path),
+            params.copy(backend = LlamaBackendKind.of(backend), gpuLayers = gpuLayers),
+        )
         bridge.check(loaded.status, "kggml_llama_model_load (draft model)", backend)
         model = loaded.handle
         // The draft decodes one token at a time after its catch-up; its batch only needs room for a whole step.

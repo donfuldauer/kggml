@@ -48,6 +48,30 @@ internal object KggmlWhisperJni {
         outHandle: LongArray,
     ): Int
 
+    @JvmStatic external fun nativeInitFromFd(
+        fd: Int,
+        offset: Long,
+        length: Long,
+        backend: Int,
+        gpuDevice: Int,
+        flashAttn: Int,
+        alignmentHeads: Int,
+        outHandle: LongArray,
+    ): Int
+
+    @JvmStatic external fun nativeInitFromBytes(
+        model: ByteArray,
+        backend: Int,
+        gpuDevice: Int,
+        flashAttn: Int,
+        alignmentHeads: Int,
+        outHandle: LongArray,
+    ): Int
+
+    @JvmStatic external fun nativeDupFd(fd: Int, outFd: IntArray): Int
+
+    @JvmStatic external fun nativeCloseFd(fd: Int)
+
     @JvmStatic external fun nativeFree(handle: Long)
 
     @JvmStatic external fun nativeGetBackend(handle: Long, out: IntArray): Int

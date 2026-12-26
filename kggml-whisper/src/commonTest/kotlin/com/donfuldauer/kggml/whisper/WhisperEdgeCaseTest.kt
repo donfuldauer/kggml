@@ -5,6 +5,7 @@ import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
@@ -157,7 +158,7 @@ class WhisperEdgeCaseTest {
     @Test
     fun streamSlotCreatesItsStateLazilyOnceAndReleasesItIdempotently() {
         val bridge = FakeWhisperBridge()
-        val context = bridge.initFromFile("/m.bin", WhisperBackendKind.CPU, 0, false).handle
+        val context = bridge.initModel(ModelSource.Path("/m.bin"), WhisperBackendKind.CPU, 0, false).handle
         var closedCallbacks = 0
         val slot = StreamSlot(maxPromptTokens = 7) { closedCallbacks++ }
         assertEquals(7, slot.maxPromptTokens)
@@ -177,7 +178,7 @@ class WhisperEdgeCaseTest {
     @Test
     fun streamSlotStateAllocationFailureIsTypedAndLeavesNoState() {
         val bridge = FakeWhisperBridge().apply { stateCreateStatus = WhisperStatus.OUT_OF_MEMORY }
-        val context = bridge.initFromFile("/m.bin", WhisperBackendKind.CPU, 0, false).handle
+        val context = bridge.initModel(ModelSource.Path("/m.bin"), WhisperBackendKind.CPU, 0, false).handle
         val slot = StreamSlot(1) {}
         val e = assertFailsWith<OutOfMemoryException> { slot.ensureState(bridge, context) }
         assertTrue(e.message!!.startsWith("kggml_whisper_state_create failed"), e.message)

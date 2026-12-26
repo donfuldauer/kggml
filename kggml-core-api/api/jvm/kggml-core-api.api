@@ -168,6 +168,39 @@ public final class com/donfuldauer/kggml/core/ModelLoadException : com/donfuldau
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public abstract interface class com/donfuldauer/kggml/core/ModelSource {
+}
+
+public final class com/donfuldauer/kggml/core/ModelSource$Bytes : com/donfuldauer/kggml/core/ModelSource {
+	public fun <init> ([B)V
+	public final fun getBytes ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/ModelSource$FileDescriptor : com/donfuldauer/kggml/core/ModelSource {
+	public static final field Companion Lcom/donfuldauer/kggml/core/ModelSource$FileDescriptor$Companion;
+	public static final field TO_END J
+	public fun <init> (IJJ)V
+	public synthetic fun <init> (IJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFd ()I
+	public final fun getLength ()J
+	public final fun getOffset ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/ModelSource$FileDescriptor$Companion {
+}
+
+public final class com/donfuldauer/kggml/core/ModelSource$Path : com/donfuldauer/kggml/core/ModelSource {
+	public fun <init> (Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPath ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/core/NativeErrorCode : java/lang/Enum {
 	public static final field BACKEND_UNAVAILABLE Lcom/donfuldauer/kggml/core/NativeErrorCode;
 	public static final field CANCELLED Lcom/donfuldauer/kggml/core/NativeErrorCode;

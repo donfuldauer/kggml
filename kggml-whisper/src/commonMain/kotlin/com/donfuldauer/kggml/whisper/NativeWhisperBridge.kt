@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.NativeFailureException
 import kotlin.concurrent.atomics.AtomicReference
 
@@ -31,16 +32,23 @@ internal interface NativeWhisperBridge {
     fun systemInfo(): String
 
     /**
-     * `kggml_whisper_init_from_file()` with `backend` (a [WhisperBackendKind]) and [alignmentHeads] (a
-     * `kggml_whisper_alignment_heads`, [WhisperAlignmentHeads.ordinal]), returning the context handle.
+     * `kggml_whisper_init_from_file()`, `_from_fd()` or `_from_buffer()`, by the kind of [source], with
+     * `backend` (a [WhisperBackendKind]) and [alignmentHeads] (a `kggml_whisper_alignment_heads`,
+     * [WhisperAlignmentHeads.ordinal]), returning the context handle.
      */
-    fun initFromFile(
-        modelPath: String,
+    fun initModel(
+        source: ModelSource,
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
         alignmentHeads: Int = 0,
     ): RawHandleResult
+
+    /** `kggml_whisper_dup_fd()`: a duplicate of [fd] for the caller to [closeFd]. */
+    fun dupFd(fd: Int): RawIntResult
+
+    /** `kggml_whisper_close_fd()`. */
+    fun closeFd(fd: Int)
 
     fun free(handle: Long)
 

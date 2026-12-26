@@ -1,8 +1,10 @@
 kggml_whisper_abort_requested
 kggml_whisper_clear_abort
 kggml_whisper_clear_last_error
+kggml_whisper_close_fd
 kggml_whisper_context_default_params
 kggml_whisper_detect_language
+kggml_whisper_dup_fd
 kggml_whisper_free
 kggml_whisper_get_alignment_heads
 kggml_whisper_get_backend
@@ -11,6 +13,8 @@ kggml_whisper_get_segment_token_data
 kggml_whisper_get_speech_region
 kggml_whisper_get_timings
 kggml_whisper_has_coreml
+kggml_whisper_init_from_buffer
+kggml_whisper_init_from_fd
 kggml_whisper_init_from_file
 kggml_whisper_is_multilingual
 kggml_whisper_lang_code

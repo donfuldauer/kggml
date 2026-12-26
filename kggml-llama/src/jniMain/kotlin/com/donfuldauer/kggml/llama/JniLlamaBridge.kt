@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.llama
 
+import com.donfuldauer.kggml.core.ModelSource
 /**
  * [NativeLlamaBridge] over the `kggml_llama_jni` JNI library (Android + JVM Desktop).
  *
@@ -26,14 +27,21 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun lastError(): String = KggmlLlamaJni.nativeLastError().orEmpty()
 
-    override fun modelLoad(path: String, params: RawModelParams): RawHandleResult {
+    override fun modelLoad(source: ModelSource, params: RawModelParams): RawHandleResult {
         val ints = IntArray(KggmlLlamaJni.MODEL_PARAM_COUNT)
         ints[0] = params.backend
         ints[1] = params.gpuLayers
         ints[2] = params.gpuDevice
         ints[3] = params.useMmap.toInt()
         ints[4] = params.useMlock.toInt()
-        return handleResult { KggmlLlamaJni.nativeModelLoad(path.encodeToByteArray(), ints, it) }
+        return handleResult {
+            when (source) {
+                is ModelSource.Path -> KggmlLlamaJni.nativeModelLoad(source.path.encodeToByteArray(), ints, it)
+                is ModelSource.FileDescriptor ->
+                    KggmlLlamaJni.nativeModelLoadFromFd(source.fd, source.offset, source.length, ints, it)
+                is ModelSource.Bytes -> KggmlLlamaJni.nativeModelLoadFromBytes(source.bytes, ints, it)
+            }
+        }
     }
 
     override fun modelFree(model: Long) = KggmlLlamaJni.nativeModelFree(model)

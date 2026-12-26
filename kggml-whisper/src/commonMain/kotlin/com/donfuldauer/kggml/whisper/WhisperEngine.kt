@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
@@ -82,8 +83,48 @@ public suspend fun WhisperEngine(
     modelPath: String,
     backendConfig: BackendConfig = BackendConfig.DEFAULT,
     options: WhisperEngineOptions = WhisperEngineOptions(),
+): WhisperEngine {
+    val config = WhisperEngine.checkDtw(backendConfig, options)
+    WhisperEngine.checkModelPath(modelPath)
+    return WhisperEngine(ModelSource.Path(modelPath), config, options)
+}
+
+/**
+ * [WhisperEngine] factory for a model that is not a file of its own: a part of an open file
+ * ([ModelSource.FileDescriptor], e.g. an uncompressed Android asset or a document of the Storage Access Framework) or an
+ * array ([ModelSource.Bytes]). Otherwise identical to the factory with a path.
+ *
+ * whisper.cpp reads the weights into its own memory in any case, so loading from a descriptor needs no more memory than
+ * loading from a path.
+ *
+ * **Lifetime.** A file descriptor may be closed once this function has returned: the engine keeps a duplicate until it
+ * is closed, because [WhisperEngine.reinitialize] (and with it the iOS background fallback) loads the model again. For
+ * the same reason it keeps a [ModelSource.Bytes] array, which must not be modified while the engine is open.
+ *
+ * **Core ML.** The encoder of [ComputeBackend.NPU_COREML] is looked up next to the model's path, so with a source that
+ * has none the encoder runs on Metal ([WhisperEngine.backendFallbackReason] says so).
+ *
+ * Experimental (#418).
+ *
+ * @param source where to read the whisper ggml model.
+ * @param backendConfig compute backend settings.
+ * @param options Whisper-specific construction options; [WhisperEngineOptions.vadModelPath] is still a path.
+ * @throws IllegalArgumentException if [WhisperEngineOptions.alignmentHeads] is set and `useFlashAttention` is `true`.
+ * @throws com.donfuldauer.kggml.core.InvalidInputException if [source] is a file descriptor on Windows, or
+ *   [WhisperEngineOptions.alignmentHeads] names a preset that does not fit the model.
+ * @throws com.donfuldauer.kggml.core.ModelLoadException if the source cannot be read, is truncated or is not a whisper
+ *   model, or [WhisperEngineOptions.vadModelPath] is missing or not a Silero VAD model.
+ * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and
+ *   [WhisperEngineOptions.allowBackendFallback] is `false`.
+ * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
+ */
+@ExperimentalKggmlApi
+public suspend fun WhisperEngine(
+    source: ModelSource,
+    backendConfig: BackendConfig = BackendConfig.DEFAULT,
+    options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
-    modelPath = modelPath,
+    modelPath = (source as? ModelSource.Path)?.path.orEmpty(),
     backendConfig = WhisperEngine.applyDeviceProfile(WhisperEngine.checkDtw(backendConfig, options)),
     options = options,
     bridges = WhisperBridgeHolder.platform,
@@ -91,6 +132,7 @@ public suspend fun WhisperEngine(
     dispatcherFactory = SerialDispatcherFactory.Default,
     autoPolicy = platformWhisperAutoPolicy(),
     diagnostics = BackendDiagnostics.Runtime,
+    source = source,
 )
 
 /** Backends usable by whisper on this device: the runtime's GPU backends plus whisper's own CoreML capability. */
@@ -163,7 +205,7 @@ internal expect fun platformWhisperAutoPolicy(): WhisperAutoPolicy
  * other's decoder state; their decodes are serialized on the engine's thread like every other native call.
  */
 public class WhisperEngine internal constructor(
-    /** Path of the loaded whisper ggml model (`.bin`). */
+    /** Path of the loaded whisper ggml model (`.bin`); empty when it was loaded from another [ModelSource] than a path. */
     public val modelPath: String,
     backendConfig: BackendConfig,
     /** Whisper-specific construction options. */
@@ -177,7 +219,20 @@ public class WhisperEngine internal constructor(
     private val deviceProfile: (BackendConfig) -> BackendConfig,
     /** The clock of [loadMs] and of every call's [InferenceTimings] (#413). */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    source: ModelSource,
 ) : InferenceEngine {
+
+    /**
+     * Where [loadModel] reads the model from, also after a [reinitialize] (#418): [adoptSource] replaces a caller's
+     * descriptor with a duplicate, [freeNative] drops it. Only read or written on [executor]'s thread.
+     */
+    private var source: ModelSource? = source
+
+    /** The duplicate [adoptSource] made, or `-1`. Only read or written on [executor]'s thread. */
+    private var ownedFd = -1
+
+    /** Names the model in error messages. */
+    private val modelLabel: String = modelPath.ifEmpty { source.toString() }
 
     /** Configuration and outcome of the most recent successful model load. */
     private class LoadState(
@@ -646,6 +701,7 @@ public class WhisperEngine internal constructor(
     internal suspend fun start() {
         try {
             executor.execute {
+                adoptSource()
                 // The small VAD model first: if it fails, no Whisper model is left waiting for close()'s release.
                 loadVad()
                 loadModel(state.load().config)
@@ -654,6 +710,16 @@ public class WhisperEngine internal constructor(
             close()
             throw failure
         }
+    }
+
+    /** Duplicates a [ModelSource.FileDescriptor], which the caller may close once the factory has returned. */
+    private fun adoptSource() {
+        val given = source as? ModelSource.FileDescriptor ?: return
+        val bridge = bridges.get()
+        val copy = bridge.dupFd(given.fd)
+        bridge.check(copy.status, "kggml_whisper_dup_fd")
+        ownedFd = copy.value
+        source = ModelSource.FileDescriptor(copy.value, given.offset, given.length)
     }
 
     /** Loads [WhisperEngineOptions.vadModelPath], if set (#302): CPU only, so it survives [reinitialize]. */
@@ -671,6 +737,10 @@ public class WhisperEngine internal constructor(
         val vad = vadHandle
         vadHandle = 0L
         if (vad != 0L) bridges.get().vadFree(vad)
+        source = null
+        val fd = ownedFd
+        ownedFd = -1
+        if (fd >= 0) bridges.get().closeFd(fd)
     }
 
     private fun loadModel(requested: BackendConfig) {
@@ -679,6 +749,7 @@ public class WhisperEngine internal constructor(
         // DTW needs flash attention off (#303): a device profile's `true` gives way, the caller's was rejected before.
         val dtw = options.alignmentHeads != WhisperAlignmentHeads.NONE
         val config = if (dtw && requested.useFlashAttention == true) requested.copy(useFlashAttention = false) else requested
+        val model = checkNotNull(source) { "WhisperEngine is closed" }
         val bridge = bridges.get()
         val available = availableBackends(bridge)
         val candidates = if (config.backend == ComputeBackend.AUTO) autoPolicy.autoCandidates(available) else available
@@ -686,8 +757,8 @@ public class WhisperEngine internal constructor(
         val fallback = BackendFallbackTracker(config.backend, diagnostics)
         fallback.resolved(backend, available, if (config.backend == ComputeBackend.AUTO) autoPolicy.autoReason else null)
         while (true) {
-            val result = bridge.initFromFile(
-                modelPath = modelPath,
+            val result = bridge.initModel(
+                source = model,
                 backendKind = WhisperBackendKind.of(backend),
                 gpuDevice = options.gpuDevice,
                 flashAttention = config.resolveFlashAttention(engineDefault = !dtw),
@@ -731,7 +802,13 @@ public class WhisperEngine internal constructor(
             bridge.check(audioContext.status, "kggml_whisper_n_audio_ctx", requested)
             modelAudioContext.store(audioContext.value)
             if (requested == ComputeBackend.NPU_COREML && backend != requested) {
-                fallback.note("the Core ML encoder (${coreMlEncoderOf(modelPath)}) could not be loaded")
+                fallback.note(
+                    if (modelPath.isEmpty()) {
+                        "a Core ML encoder is only looked up next to a model loaded from a path"
+                    } else {
+                        "the Core ML encoder (${coreMlEncoderOf(modelPath)}) could not be loaded"
+                    },
+                )
             }
             handle = newHandle
             state.store(
@@ -874,12 +951,12 @@ public class WhisperEngine internal constructor(
 
     /** [options] checked against the loaded model before anything is queued ([checkedLanguage]). */
     private fun withCheckedLanguage(options: TranscriptionOptions): TranscriptionOptions =
-        languages.load().let { checkedLanguage(options, it.multilingual, it.count, modelPath) }
+        languages.load().let { checkedLanguage(options, it.multilingual, it.count, modelLabel) }
 
     private fun checkDetectable(size: Int, sampleRate: Int, channels: Int): Int {
         check(!isClosed) { "WhisperEngine is closed" }
         if (!languages.load().multilingual) {
-            throw InvalidInputException("cannot detect a language: the model ($modelPath) is English-only")
+            throw InvalidInputException("cannot detect a language: the model ($modelLabel) is English-only")
         }
         val frames = validateShape(size, sampleRate, channels)
         if (frames == 0) throw InvalidInputException("no samples to detect a language from")
@@ -1081,6 +1158,14 @@ public class WhisperEngine internal constructor(
         internal fun applyDeviceProfile(config: BackendConfig): BackendConfig =
             DeviceProfiles.apply(DeviceProfiles.WHISPER, config)
 
+        /** Rejects a [modelPath] that cannot name a file. */
+        internal fun checkModelPath(modelPath: String) {
+            require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
+            // A C string ends at the first NUL: native code would load the prefix. The JNI bridge already rejected it
+            // as INVALID_ARGUMENT (InvalidInputException); this gives the same error on every platform.
+            if ('\u0000' in modelPath) throw InvalidInputException("modelPath must not contain NUL characters")
+        }
+
         internal suspend fun open(
             modelPath: String,
             backendConfig: BackendConfig,
@@ -1092,11 +1177,8 @@ public class WhisperEngine internal constructor(
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
             deviceProfile: (BackendConfig) -> BackendConfig = ::applyDeviceProfile,
             timeSource: TimeSource = TimeSource.Monotonic,
+            source: ModelSource = checkModelPath(modelPath).let { ModelSource.Path(modelPath) },
         ): WhisperEngine {
-            require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
-            // A C string ends at the first NUL: native code would load the prefix. The JNI bridge already rejected it
-            // as INVALID_ARGUMENT (InvalidInputException); this gives the same error on every platform.
-            if ('\u0000' in modelPath) throw InvalidInputException("modelPath must not contain NUL characters")
             val engine = WhisperEngine(
                 modelPath,
                 backendConfig,
@@ -1108,6 +1190,7 @@ public class WhisperEngine internal constructor(
                 diagnostics,
                 deviceProfile,
                 timeSource,
+                source,
             )
             engine.start()
             return engine

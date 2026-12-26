@@ -165,6 +165,16 @@ abstract class NativeWhisperEngineContract {
         }
     }
 
+    /** #418: models read from a descriptor range and from memory (bodies in NativeModelSourceChecks.kt). */
+    @Test
+    fun modelsLoadFromDescriptorsAndMemory() = nativeTest {
+        with(NativeModelSourceChecks(modelPath, ::writeTempFile, ::deleteFile)) {
+            aModelInMemory()
+            aRangeOfADescriptorThatIsClosedAfterTheLoad()
+            rangesOutsideTheModelAreModelLoadExceptions()
+        }
+    }
+
     @Test
     fun reinitializeFreesAndReloadsTheNativeContext() = nativeTest {
         WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->

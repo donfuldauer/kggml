@@ -366,7 +366,9 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngine$Companion {
 }
 
 public final class com/donfuldauer/kggml/whisper/WhisperEngineKt {
+	public static final fun WhisperEngine (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun WhisperEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun WhisperEngine$default (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun WhisperEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 

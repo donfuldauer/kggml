@@ -915,6 +915,7 @@ sealed class com.donfuldauer.kggml.models/ModelHeaderInfo { // com.donfuldauer.k
 }
 
 final object com.donfuldauer.kggml.models/ModelInspector { // com.donfuldauer.kggml.models/ModelInspector|null[0]
+    final fun inspect(com.donfuldauer.kggml.core/ModelSource, com.donfuldauer.kggml.models/ModelFileSystem = ...): com.donfuldauer.kggml.models/ModelHeaderInfo // com.donfuldauer.kggml.models/ModelInspector.inspect|inspect(com.donfuldauer.kggml.core.ModelSource;com.donfuldauer.kggml.models.ModelFileSystem){}[0]
     final fun inspect(com.donfuldauer.kggml.models/ModelByteSource): com.donfuldauer.kggml.models/ModelHeaderInfo // com.donfuldauer.kggml.models/ModelInspector.inspect|inspect(com.donfuldauer.kggml.models.ModelByteSource){}[0]
     final fun inspectFile(kotlin/String, com.donfuldauer.kggml.models/ModelFileSystem = ...): com.donfuldauer.kggml.models/ModelHeaderInfo // com.donfuldauer.kggml.models/ModelInspector.inspectFile|inspectFile(kotlin.String;com.donfuldauer.kggml.models.ModelFileSystem){}[0]
 }

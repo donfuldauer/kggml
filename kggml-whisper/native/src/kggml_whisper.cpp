@@ -13,6 +13,8 @@
 #    include "kggml_whisper_testing.h"
 #endif
 
+#include <kggml/model_source.hpp>
+
 #include "whisper.h"
 #include "ggml-backend.h"
 #include "ggml.h"
@@ -978,14 +980,12 @@ struct ModelHeader {
 
 constexpr uint32_t kGgmlMagic = 0x67676d6c; // "ggml", whisper.cpp's GGML_FILE_MAGIC
 
-/// Reads the magic and the 11 hyper-parameters of `path`; false for a short file or a wrong magic.
-bool read_header(const char * path, ModelHeader & out) {
-    std::FILE * f = std::fopen(path, "rb");
-    if (f == nullptr) return false;
-    std::array<int32_t, 12> raw{};
-    const size_t got = std::fread(raw.data(), sizeof(int32_t), raw.size(), f);
-    static_cast<void>(std::fclose(f)); // read-only: a failing fclose() cannot lose data
-    if (got != raw.size() || static_cast<uint32_t>(raw[0]) != kGgmlMagic) return false;
+/// The magic and the 11 hyper-parameters a model file starts with.
+using RawHeader = std::array<int32_t, 12>;
+
+/// Decodes `raw`; false for a wrong magic.
+bool parse_header(const RawHeader & raw, ModelHeader & out) {
+    if (static_cast<uint32_t>(raw[0]) != kGgmlMagic) return false;
     out.n_vocab = raw[1];
     out.n_audio_ctx = raw[2];
     out.n_audio_state = raw[3];
@@ -998,6 +998,16 @@ bool read_header(const char * path, ModelHeader & out) {
     out.n_mels = raw[10];
     out.ftype = raw[11];
     return true;
+}
+
+/// Reads the header of the model at `path`; false for a short file or a wrong magic.
+bool read_header(const char * path, ModelHeader & out) {
+    std::FILE * f = std::fopen(path, "rb");
+    if (f == nullptr) return false;
+    RawHeader raw{};
+    const size_t got = std::fread(raw.data(), sizeof(int32_t), raw.size(), f);
+    static_cast<void>(std::fclose(f)); // read-only: a failing fclose() cannot lose data
+    return got == raw.size() && parse_header(raw, out);
 }
 
 /// A released Whisper family and the alignment-head preset trained for it.
@@ -1087,6 +1097,126 @@ kggml_status alignment_heads_for(const char * model_path, int32_t requested, Ahe
     }
     return resolve_alignment_heads(requested, header, out);
 }
+
+// ---- Model sources (#418) ----------------------------------------------------------------------------------
+
+/// Where kggml_whisper_init_*() reads the model from. Used only during the load.
+class ModelInput {
+public:
+    ModelInput() = default;
+    virtual ~ModelInput() = default;
+    ModelInput(const ModelInput &) = delete;
+    ModelInput & operator=(const ModelInput &) = delete;
+    ModelInput(ModelInput &&) = delete;
+    ModelInput & operator=(ModelInput &&) = delete;
+
+    /// Names the model in error messages.
+    [[nodiscard]] virtual const std::string & name() const = 0;
+    /// Tells a missing model from a corrupt one, which whisper.cpp both reports as NULL.
+    [[nodiscard]] virtual kggml_status probe() const { return KGGML_STATUS_OK; }
+    /// Resolves `requested` alignment heads (not NONE) against the model's header.
+    virtual kggml_status alignment_heads(int32_t requested, AheadsChoice & out) = 0;
+    /// Loads the model without a state; NULL when whisper.cpp rejects it.
+    virtual whisper_context * load(const whisper_context_params & params) = 0;
+    /// Why the load failed although whisper.cpp may have accepted the data ("" = nothing to add).
+    [[nodiscard]] virtual std::string load_problem() const { return {}; }
+};
+
+/// A model file opened by whisper.cpp.
+class PathInput final : public ModelInput {
+public:
+    explicit PathInput(const char * path) : path_(path), name_(std::string("'") + path + "'") {}
+
+    [[nodiscard]] const std::string & name() const override { return name_; }
+    [[nodiscard]] kggml_status probe() const override {
+        std::FILE * f = std::fopen(path_, "rb");
+        if (f == nullptr) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, ("cannot open model file " + name_).c_str());
+        }
+        // Read-only existence probe: a failing fclose() cannot lose data.
+        static_cast<void>(std::fclose(f));
+        return KGGML_STATUS_OK;
+    }
+    kggml_status alignment_heads(int32_t requested, AheadsChoice & out) override {
+        return alignment_heads_for(path_, requested, out);
+    }
+    whisper_context * load(const whisper_context_params & params) override {
+        return whisper_init_from_file_with_params_no_state(path_, params);
+    }
+
+private:
+    const char * path_;
+    std::string name_;
+};
+
+/// A descriptor range or a buffer, read through a whisper_model_loader.
+class ReaderInput final : public ModelInput {
+public:
+    ReaderInput(source::ModelReader & reader, std::string name) : reader_(reader), name_(std::move(name)) {}
+
+    [[nodiscard]] const std::string & name() const override { return name_; }
+
+    kggml_status alignment_heads(int32_t requested, AheadsChoice & out) override {
+        RawHeader raw{};
+        ModelHeader header;
+        if (reader_.read_at(0, raw.data(), sizeof(raw)) != sizeof(raw) || !parse_header(raw, header)) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (name_ + " is not a whisper ggml model (bad or short header)").c_str());
+        }
+        return resolve_alignment_heads(requested, header, out);
+    }
+
+    whisper_context * load(const whisper_context_params & params) override {
+        position_ = 0;
+        missing_ = 0;
+        tensors_ = 0;
+        whisper_model_loader loader{};
+        loader.context = this;
+        loader.read = [](void * self, void * output, size_t n) -> size_t {
+            return static_cast<ReaderInput *>(self)->read(output, n);
+        };
+        loader.eof = [](void * self) -> bool { return static_cast<ReaderInput *>(self)->at_end(); };
+        loader.close = [](void * /*self*/) {};
+        return whisper_init_with_params_no_state(&loader, params);
+    }
+
+    /// whisper.cpp does not check how much a loader read: a model cut inside a tensor would load with the rest of that
+    /// tensor missing, and one cut before the first tensor as an "empty model for testing". A complete model is
+    /// over-read by exactly one tensor header (three int32).
+    [[nodiscard]] std::string load_problem() const override {
+        if (reader_.source().error() != 0) {
+            return "reading " + name_ + " failed: " + kggml::source::error_text(reader_.source().error());
+        }
+        constexpr uint64_t kTensorHeader = 3 * sizeof(int32_t);
+        if (missing_ != 0 && (missing_ != kTensorHeader || tensors_ == 0)) return name_ + " is truncated";
+        return {};
+    }
+
+private:
+    /// whisper.cpp asks once per tensor, after reading its header, and nowhere else.
+    bool at_end() {
+        if (missing_ > 0) return true;
+        ++tensors_;
+        return false;
+    }
+
+    /// Never lets whisper.cpp see uninitialised memory: bytes past the end are zero.
+    size_t read(void * output, size_t n) {
+        const size_t got = reader_.read_at(position_, output, n);
+        position_ += got;
+        if (got < n) {
+            std::memset(static_cast<char *>(output) + got, 0, n - got);
+            missing_ += n - got;
+        }
+        return got;
+    }
+
+    source::BufferedReader reader_;
+    std::string name_;
+    uint64_t position_ = 0;
+    uint64_t missing_ = 0; // bytes requested past the end
+    uint64_t tensors_ = 0; // tensor headers read
+};
 
 // ---- Logging (#302) ----------------------------------------------------------------------------------------
 
@@ -1401,6 +1531,159 @@ private:
     kggml_whisper_timings & target_;
 };
 
+/// The checks of kggml_whisper_init_*() that need no model: `params` (NULL = defaults) into `out`.
+kggml_status check_context_params(const kggml_whisper_context_params * params, kggml_whisper_context_params & out) {
+    out = params != nullptr ? *params : default_context_params();
+    if (!valid_backend(out.backend)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(out.backend)).c_str());
+    }
+    if (out.gpu_device < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "gpu_device must be >= 0");
+    }
+    if (!valid_alignment_heads(out.alignment_heads)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("unknown alignment heads " + std::to_string(out.alignment_heads)).c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// Loads `input` with checked parameters `p`: kggml_whisper_init_from_file() / _fd() / _buffer().
+kggml_status init_context(ModelInput & input, const kggml_whisper_context_params & p,
+                          kggml_whisper_context ** out_context) {
+    auto context = std::make_unique<kggml_whisper_context>();
+    const kggml_status rt = kggml_runtime_init();
+    if (rt != KGGML_STATUS_OK) {
+        return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
+    }
+    context->holds_runtime_ref = true;
+    // whisper.cpp puts its own logger back into ggml whenever it creates a backend; give it ggml's current logger
+    // (the runtime's logcat logger on Android, #220), behind the filter of whisper's per-call VAD lines (#302).
+    install_log_filter();
+
+    if (p.backend == KGGML_BACKEND_COREML) {
+        if (kggml_whisper_has_coreml() == 0) {
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
+                        "CoreML backend requested but this kggml_whisper build has no CoreML encoder");
+        }
+        // The CoreML encoder runs with use_gpu = true (whisper.cpp's decoder on Metal), so it needs a usable Metal
+        // device; the runtime offers none on the iOS simulator (#242).
+        if (!runtime_backend_available(KGGML_BACKEND_METAL)) {
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
+                        "CoreML backend requested but Metal is not available in this kggml runtime / on this device");
+        }
+    } else if (p.backend != KGGML_BACKEND_CPU && !runtime_backend_available(p.backend)) {
+        return fail(
+            KGGML_STATUS_BACKEND_UNAVAILABLE,
+            (std::string(backend_name(p.backend)) + " backend is not available in this kggml runtime / on this device")
+                .c_str());
+    }
+
+    if (const auto s = input.probe(); s != KGGML_STATUS_OK) return s;
+    AheadsChoice aheads;
+    if (p.alignment_heads != KGGML_WHISPER_AHEADS_NONE) {
+        // #303: the preset must be known before whisper.cpp loads the model, which only validates it while
+        // creating the state (and then fails like a backend would).
+        if (const auto s = input.alignment_heads(p.alignment_heads, aheads); s != KGGML_STATUS_OK) {
+            return s;
+        }
+    }
+
+    const auto resolved = resolve_backend(p.backend);
+    whisper_context_params cparams = whisper_context_default_params();
+    cparams.use_gpu = resolved.use_gpu; // must be decided before the context (and any backend) exists
+    cparams.flash_attn = p.flash_attn != 0;
+    cparams.gpu_device = p.gpu_device;
+    if (aheads.preset != WHISPER_AHEADS_NONE) {
+        cparams.dtw_token_timestamps = true;
+        cparams.dtw_aheads_preset = aheads.preset;
+        cparams.dtw_n_top = aheads.dtw_n_top;
+        cparams.flash_attn = false; // upstream silently drops DTW with flash attention
+    }
+    if (resolved.use_gpu) {
+        // gpu_device counts the devices of the requested backend; whisper.cpp counts every GPU device.
+        const int index = whisper_gpu_index(p.backend, p.gpu_device);
+        if (index < 0) {
+            return fail(
+                KGGML_STATUS_BACKEND_UNAVAILABLE,
+                (std::string(backend_name(p.backend)) + " has no GPU device " + std::to_string(p.gpu_device)).c_str());
+        }
+        cparams.gpu_device = index;
+    }
+
+    bool weights_unallocated = false;
+    {
+        const weight_alloc::Scope alloc_scope;
+        context->ctx = input.load(cparams);
+        weights_unallocated = alloc_scope.failed();
+    }
+    if (context->ctx == nullptr && weights_unallocated) {
+        // #274: a weight buffer the backend refused (device memory exhausted, a model too large for the GPU).
+        // On a GPU context that makes the backend unavailable, so WhisperEngine falls back along
+        // ComputeBackend.fallback (Metal / Vulkan -> CPU); on the CPU it is out of memory.
+        const std::string message = std::string(backend_name(p.backend)) +
+                                    " backend could not allocate the weight buffers of model " + input.name();
+        log_warn("kggml_whisper: " + message + "\n");
+        return fail(resolved.use_gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY, message.c_str());
+    }
+    if (const std::string problem = input.load_problem(); !problem.empty()) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED, problem.c_str());
+    }
+    if (context->ctx == nullptr) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                    ("whisper.cpp could not load model " + input.name() + " (invalid or unsupported)").c_str());
+    }
+
+    bool coreml_loaded = false;
+    {
+        coreml::Scope gate(resolved.coreml_allowed);
+        context->state = whisper_init_state(context->ctx);
+        coreml_loaded = gate.loaded();
+    }
+    if (context->state == nullptr) {
+        if (resolved.use_gpu) {
+            // #274: the GPU could not create its backend or allocate the KV cache / compute buffers; let
+            // WhisperEngine fall back to the next backend rather than fail the load outright.
+            const std::string message = std::string(backend_name(p.backend)) +
+                                        " backend could not create the whisper state (compute backend, KV cache "
+                                        "or compute buffer allocation)";
+            log_warn("kggml_whisper: " + message + "\n");
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+        }
+        return fail(KGGML_STATUS_NATIVE_FAILURE, "whisper_init_state failed (compute backend or KV cache allocation)");
+    }
+
+    if (should_warm_up(resolved.use_gpu)) {
+        // Fail the load (and let the caller fall back along ComputeBackend.fallback) rather than the first
+        // transcription when the backend cannot run this model (#219).
+        const std::string why = warm_up(context.get());
+        if (!why.empty()) {
+            const std::string message =
+                std::string(backend_name(p.backend)) + " backend failed the load-time warm-up: " + why;
+            log_warn("kggml_whisper: " + message + "\n");
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+        }
+    }
+
+    context->use_gpu = resolved.use_gpu;
+    context->alignment_heads = aheads.resolved;
+    context->flash_attn = cparams.flash_attn;
+    context->n_languages = model_lang_count(context->ctx);
+    if (p.backend == KGGML_BACKEND_COREML) {
+        if (coreml_loaded) {
+            context->backend = KGGML_BACKEND_COREML;
+        } else if (runtime_backend_available(KGGML_BACKEND_METAL)) {
+            context->backend = KGGML_BACKEND_METAL; // .mlmodelc missing: whisper.cpp fell back to the GPU encoder
+        } else {
+            context->backend = KGGML_BACKEND_CPU;
+        }
+    } else {
+        context->backend = p.backend;
+    }
+
+    *out_context = context.release();
+    return KGGML_STATUS_OK;
+}
+
 } // namespace
 } // namespace kggml::whisper
 
@@ -1469,162 +1752,61 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         if (model_path == nullptr || model_path[0] == '\0') {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "model_path is NULL or empty");
         }
-        const kggml_whisper_context_params p = params != nullptr ? *params : kggml::whisper::default_context_params();
-        if (!kggml::whisper::valid_backend(p.backend)) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
-        }
-        if (p.gpu_device < 0) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "gpu_device must be >= 0");
-        }
-        if (!kggml::whisper::valid_alignment_heads(p.alignment_heads)) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        ("unknown alignment heads " + std::to_string(p.alignment_heads)).c_str());
-        }
+        kggml_whisper_context_params p{};
+        if (const auto s = kggml::whisper::check_context_params(params, p); s != KGGML_STATUS_OK) return s;
+        kggml::whisper::PathInput input(model_path);
+        return kggml::whisper::init_context(input, p, out_context);
+    });
+}
 
-        auto context = std::make_unique<kggml_whisper_context>();
-        const kggml_status rt = kggml_runtime_init();
-        if (rt != KGGML_STATUS_OK) {
-            return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
+KGGML_WHISPER_API kggml_status kggml_whisper_init_from_fd(int32_t fd, int64_t offset, int64_t length,
+                                                          const kggml_whisper_context_params * params,
+                                                          kggml_whisper_context ** out_context) {
+    return guarded(__func__, [&] {
+        if (out_context == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
+        *out_context = nullptr;
+        kggml_whisper_context_params p{};
+        if (const auto s = kggml::whisper::check_context_params(params, p); s != KGGML_STATUS_OK) return s;
+        kggml::source::ModelReader reader;
+        if (const auto r = kggml::source::ModelReader::open_fd(fd, offset, length, reader); !r.ok()) {
+            return fail(r.status, r.message.c_str());
         }
-        context->holds_runtime_ref = true;
-        // whisper.cpp puts its own logger back into ggml whenever it creates a backend; give it ggml's current logger
-        // (the runtime's logcat logger on Android, #220), behind the filter of whisper's per-call VAD lines (#302).
-        kggml::whisper::install_log_filter();
+        kggml::whisper::ReaderInput input(reader, "file descriptor " + std::to_string(fd) + " at offset " +
+                                                      std::to_string(offset));
+        return kggml::whisper::init_context(input, p, out_context);
+    });
+}
 
-        if (p.backend == KGGML_BACKEND_COREML) {
-            if (kggml_whisper_has_coreml() == 0) {
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                            "CoreML backend requested but this kggml_whisper build has no CoreML encoder");
-            }
-            // The CoreML encoder runs with use_gpu = true (whisper.cpp's decoder on Metal), so it needs a usable Metal
-            // device; the runtime offers none on the iOS simulator (#242).
-            if (!kggml::whisper::runtime_backend_available(KGGML_BACKEND_METAL)) {
-                return fail(
-                    KGGML_STATUS_BACKEND_UNAVAILABLE,
-                    "CoreML backend requested but Metal is not available in this kggml runtime / on this device");
-            }
-        } else if (p.backend != KGGML_BACKEND_CPU && !kggml::whisper::runtime_backend_available(p.backend)) {
-            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                        (std::string(kggml::whisper::backend_name(p.backend)) +
-                         " backend is not available in this kggml runtime / on this device")
-                            .c_str());
+KGGML_WHISPER_API kggml_status kggml_whisper_init_from_buffer(const void * data, size_t size,
+                                                              const kggml_whisper_context_params * params,
+                                                              kggml_whisper_context ** out_context) {
+    return guarded(__func__, [&] {
+        if (out_context == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
+        *out_context = nullptr;
+        kggml_whisper_context_params p{};
+        if (const auto s = kggml::whisper::check_context_params(params, p); s != KGGML_STATUS_OK) return s;
+        kggml::source::ModelReader reader;
+        if (const auto r = kggml::source::ModelReader::open_memory(data, size, reader); !r.ok()) {
+            return fail(r.status, r.message.c_str());
         }
+        kggml::whisper::ReaderInput input(reader, "in memory (" + std::to_string(size) + " bytes)");
+        return kggml::whisper::init_context(input, p, out_context);
+    });
+}
 
-        {
-            // Distinguish a missing file from a corrupt one (whisper.cpp reports both as NULL).
-            std::FILE * f = std::fopen(model_path, "rb");
-            if (f == nullptr) {
-                return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                            (std::string("cannot open model file '") + model_path + "'").c_str());
-            }
-            // Read-only existence probe: a failing fclose() cannot lose data.
-            static_cast<void>(std::fclose(f));
-        }
-        kggml::whisper::AheadsChoice aheads;
-        if (p.alignment_heads != KGGML_WHISPER_AHEADS_NONE) {
-            // #303: the preset must be known before whisper.cpp loads the model, which only validates it while
-            // creating the state (and then fails like a backend would).
-            if (const auto s = kggml::whisper::alignment_heads_for(model_path, p.alignment_heads, aheads);
-                s != KGGML_STATUS_OK) {
-                return s;
-            }
-        }
-
-        const auto resolved = kggml::whisper::resolve_backend(p.backend);
-        whisper_context_params cparams = whisper_context_default_params();
-        cparams.use_gpu = resolved.use_gpu; // must be decided before the context (and any backend) exists
-        cparams.flash_attn = p.flash_attn != 0;
-        cparams.gpu_device = p.gpu_device;
-        if (aheads.preset != WHISPER_AHEADS_NONE) {
-            cparams.dtw_token_timestamps = true;
-            cparams.dtw_aheads_preset = aheads.preset;
-            cparams.dtw_n_top = aheads.dtw_n_top;
-            cparams.flash_attn = false; // upstream silently drops DTW with flash attention
-        }
-        if (resolved.use_gpu) {
-            // gpu_device counts the devices of the requested backend; whisper.cpp counts every GPU device.
-            const int index = kggml::whisper::whisper_gpu_index(p.backend, p.gpu_device);
-            if (index < 0) {
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, (std::string(kggml::whisper::backend_name(p.backend)) +
-                                                               " has no GPU device " + std::to_string(p.gpu_device))
-                                                                  .c_str());
-            }
-            cparams.gpu_device = index;
-        }
-
-        bool weights_unallocated = false;
-        {
-            const kggml::whisper::weight_alloc::Scope alloc_scope;
-            context->ctx = whisper_init_from_file_with_params_no_state(model_path, cparams);
-            weights_unallocated = alloc_scope.failed();
-        }
-        if (context->ctx == nullptr && weights_unallocated) {
-            // #274: a weight buffer the backend refused (device memory exhausted, a model too large for the GPU).
-            // On a GPU context that makes the backend unavailable, so WhisperEngine falls back along
-            // ComputeBackend.fallback (Metal / Vulkan -> CPU); on the CPU it is out of memory.
-            const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
-                                        " backend could not allocate the weight buffers of model '" + model_path + "'";
-            kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
-            return fail(resolved.use_gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
-                        message.c_str());
-        }
-        if (context->ctx == nullptr) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("whisper.cpp could not load model '") + model_path + "' (invalid or unsupported)")
-                            .c_str());
-        }
-
-        bool coreml_loaded = false;
-        {
-            kggml::whisper::coreml::Scope gate(resolved.coreml_allowed);
-            context->state = whisper_init_state(context->ctx);
-            coreml_loaded = gate.loaded();
-        }
-        if (context->state == nullptr) {
-            if (resolved.use_gpu) {
-                // #274: the GPU could not create its backend or allocate the KV cache / compute buffers; let
-                // WhisperEngine fall back to the next backend rather than fail the load outright.
-                const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
-                                            " backend could not create the whisper state (compute backend, KV cache "
-                                            "or compute buffer allocation)";
-                kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
-            }
-            return fail(KGGML_STATUS_NATIVE_FAILURE,
-                        "whisper_init_state failed (compute backend or KV cache allocation)");
-        }
-
-        if (kggml::whisper::should_warm_up(resolved.use_gpu)) {
-            // Fail the load (and let the caller fall back along ComputeBackend.fallback) rather than the first
-            // transcription when the backend cannot run this model (#219).
-            const std::string why = kggml::whisper::warm_up(context.get());
-            if (!why.empty()) {
-                const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
-                                            " backend failed the load-time warm-up: " + why;
-                kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
-            }
-        }
-
-        context->use_gpu = resolved.use_gpu;
-        context->alignment_heads = aheads.resolved;
-        context->flash_attn = cparams.flash_attn;
-        context->n_languages = kggml::whisper::model_lang_count(context->ctx);
-        if (p.backend == KGGML_BACKEND_COREML) {
-            if (coreml_loaded) {
-                context->backend = KGGML_BACKEND_COREML;
-            } else if (kggml::whisper::runtime_backend_available(KGGML_BACKEND_METAL)) {
-                context->backend = KGGML_BACKEND_METAL; // .mlmodelc missing: whisper.cpp fell back to the GPU encoder
-            } else {
-                context->backend = KGGML_BACKEND_CPU;
-            }
-        } else {
-            context->backend = p.backend;
-        }
-
-        *out_context = context.release();
+KGGML_WHISPER_API kggml_status kggml_whisper_dup_fd(int32_t fd, int32_t * out_fd) {
+    return guarded(__func__, [&] {
+        if (out_fd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_fd is NULL");
+        *out_fd = -1;
+        kggml::source::UniqueFd copy;
+        if (const auto r = kggml::source::duplicate_fd(fd, copy); !r.ok()) return fail(r.status, r.message.c_str());
+        *out_fd = copy.release();
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_WHISPER_API void kggml_whisper_close_fd(int32_t fd) {
+    const kggml::source::UniqueFd owned(fd); // closes it
 }
 
 KGGML_WHISPER_API void kggml_whisper_free(kggml_whisper_context * context) {

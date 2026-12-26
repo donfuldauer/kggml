@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.StopReason
@@ -87,17 +88,10 @@ public suspend fun LlamaEngine(
     backendConfig: BackendConfig = BackendConfig.DEFAULT,
     contextConfig: LlamaContextConfig = LlamaContextConfig.DEFAULT,
     options: LlamaEngineOptions = LlamaEngineOptions(),
-): LlamaEngine = LlamaEngine.open(
-    modelPath = modelPath,
-    backendConfig = DeviceProfiles.apply(DeviceProfiles.LLAMA, backendConfig),
-    contextConfig = contextConfig,
-    options = options,
-    bridges = LlamaBridgeHolder.platform,
-    availableBackends = { platformAvailableBackends() },
-    dispatcherFactory = SerialDispatcherFactory.Default,
-    autoPolicy = platformLlamaAutoPolicy(),
-    diagnostics = BackendDiagnostics.Runtime,
-)
+): LlamaEngine {
+    requireModelPath(modelPath)
+    return LlamaEngine(ModelSource.Path(modelPath), backendConfig, contextConfig, options)
+}
 
 /**
  * [LlamaEngine] factory with a [kvCache] storage configuration; otherwise identical to the factory without it.
@@ -131,9 +125,57 @@ public suspend fun LlamaEngine(
     contextConfig: LlamaContextConfig = LlamaContextConfig.DEFAULT,
     options: LlamaEngineOptions = LlamaEngineOptions(),
 ): LlamaEngine {
+    requireModelPath(modelPath)
+    return LlamaEngine(ModelSource.Path(modelPath), backendConfig, contextConfig, options, kvCache)
+}
+
+/**
+ * [LlamaEngine] factory for a model that is not a file of its own: a part of an open file ([ModelSource.FileDescriptor],
+ * e.g. an uncompressed Android asset or a document of the Storage Access Framework) or an array ([ModelSource.Bytes]).
+ * Otherwise identical to the factories with a path.
+ *
+ * **Memory.** With [BackendConfig.useMmap] (the default) a file descriptor is memory-mapped like a path when the model's
+ * tensor data starts at a multiple of 32 bytes in the file, which is always so for a file of its own. Inside an APK
+ * uncompressed assets are aligned to 4 bytes only, so most models there are read into memory instead: the weights then
+ * count as the app's own memory, which the system cannot page out, and a warning is logged. For a large model prefer a
+ * document, or copy the asset to a file and load its path. [LlamaEngineOptions.useMlock] together with an offset also
+ * reads into memory. A [ModelSource.Bytes] is always copied.
+ *
+ * **Lifetime.** [source] is used only until this function returns or throws, including the second load of a backend
+ * fallback; a mapping stays valid after its descriptor is closed.
+ *
+ * The projector, LoRA adapters and draft model of [options] are still loaded from paths, and one file of a split GGUF
+ * cannot be loaded from a source.
+ *
+ * Experimental (#418).
+ *
+ * @param source where to read the GGUF model.
+ * @param backendConfig compute backend settings.
+ * @param contextConfig context window and batch settings.
+ * @param options LLM-specific construction options.
+ * @param kvCache the KV cache storage types, see [LlamaEngine.kvCacheConfig].
+ * @throws IllegalArgumentException if [KvCacheConfig.valueType] is quantized and [BackendConfig.useFlashAttention] is
+ *   `false`.
+ * @throws com.donfuldauer.kggml.core.ModelLoadException if the source cannot be read, is truncated or is not a loadable
+ *   GGUF model, or the projector is missing or does not match the model.
+ * @throws InvalidInputException if [source] is a file descriptor on Windows, a projector is set without the multimodal
+ *   add-on installed, or the model cannot use the types of [kvCache].
+ * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
+ * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights, the projector weights or the KV cache cannot be
+ *   allocated.
+ * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
+ */
+@ExperimentalKggmlApi
+public suspend fun LlamaEngine(
+    source: ModelSource,
+    backendConfig: BackendConfig = BackendConfig.DEFAULT,
+    contextConfig: LlamaContextConfig = LlamaContextConfig.DEFAULT,
+    options: LlamaEngineOptions = LlamaEngineOptions(),
+    kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
+): LlamaEngine {
     requireFlashAttentionFor(kvCache, backendConfig)
     return LlamaEngine.open(
-        modelPath = modelPath,
+        modelPath = source.pathOrEmpty(),
         backendConfig = kvCacheProfiled(kvCache, DeviceProfiles.apply(DeviceProfiles.LLAMA, backendConfig)),
         contextConfig = contextConfig,
         options = options,
@@ -143,6 +185,7 @@ public suspend fun LlamaEngine(
         autoPolicy = platformLlamaAutoPolicy(),
         diagnostics = BackendDiagnostics.Runtime,
         kvCache = kvCache,
+        source = source,
     )
 }
 
@@ -287,7 +330,7 @@ internal class PromptInput(
  * within one graph step. The engine stays usable afterwards.
  */
 public class LlamaEngine internal constructor(
-    /** Path of the loaded GGUF model. */
+    /** Path of the loaded GGUF model; empty when it was loaded from another [ModelSource] than a path. */
     public val modelPath: String,
     /** The backend configuration this engine was loaded with. */
     override val backendConfig: BackendConfig,
@@ -305,12 +348,17 @@ public class LlamaEngine internal constructor(
     public val kvCacheConfig: KvCacheConfig = KvCacheConfig.DEFAULT,
     /** The clock of [loadMs] and of every generation's [com.donfuldauer.kggml.core.InferenceTimings] (#413). */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** Where to load this engine's own model from (#418); `null` with [shared]. */
+    source: ModelSource? = null,
     /** The model of a [LlamaModel] (#415) with a reference this engine owns, or `null` to load one of its own. */
     shared: LoadedModel? = null,
 ) : InferenceEngine {
 
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val loaded = AtomicReference<LlamaLoaded?>(null)
+
+    /** What [loadOwnModel] loads; dropped once loaded, so that a [ModelSource.Bytes] does not stay in memory. */
+    private val pendingSource = AtomicReference(source)
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
 
@@ -1284,7 +1332,8 @@ public class LlamaEngine internal constructor(
 
             override fun discard(bridge: NativeLlamaBridge) = freeContext(bridge)
         }
-        return ModelLoader(modelPath, backendConfig, options, availableBackends, autoPolicy, diagnostics)
+        val source = checkNotNull(pendingSource.exchange(null)) { "no model to load" }
+        return ModelLoader(source, backendConfig, options, availableBackends, autoPolicy, diagnostics)
             .load(bridge, probe)
             .also { base = it }
     }
@@ -1559,8 +1608,8 @@ public class LlamaEngine internal constructor(
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
             kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
             timeSource: TimeSource = TimeSource.Monotonic,
+            source: ModelSource = ModelSource.Path(modelPath),
         ): LlamaEngine {
-            requireModelPath(modelPath)
             requireOneSequenceFor(options.draftModel, contextConfig)
             val engine = LlamaEngine(
                 modelPath,
@@ -1574,6 +1623,7 @@ public class LlamaEngine internal constructor(
                 diagnostics,
                 kvCache,
                 timeSource,
+                source,
             )
             engine.start()
             return engine

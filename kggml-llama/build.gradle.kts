@@ -1,3 +1,5 @@
+import com.donfuldauer.kggml.buildlogic.generatedDeviceTestAssets
+
 plugins {
     // Shared engine build (kggml.kmp.engine, build-logic/): targets, `jni` source set, kggml-llama cinterop,
     // native helper tasks (buildNativeHost, nativeCtest, buildNativeAndroid) and native-backed test wiring,
@@ -33,3 +35,6 @@ tasks.named<Test>("jvmTest") {
         inputs.files(fileTree(dir)).withPropertyName("vulkanAddonDir").withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }
+
+// The tiny model of AndroidAssetModelTest, an uncompressed asset of the device-test APK (issue #418).
+generatedDeviceTestAssets(mainClass = "com.donfuldauer.kggml.llama.DeviceTestAssets", uncompressed = "gguf")

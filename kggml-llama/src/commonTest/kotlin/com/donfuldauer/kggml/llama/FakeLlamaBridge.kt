@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ModelSource
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
@@ -24,8 +25,9 @@ internal suspend fun openTestEngine(
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
     kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
     timeSource: TimeSource = TimeSource.Monotonic,
+    source: ModelSource = ModelSource.Path("/models/tiny.gguf"),
 ): LlamaEngine = LlamaEngine.open(
-    "/models/tiny.gguf",
+    source.pathOrEmpty(),
     config,
     contextConfig,
     options,
@@ -36,6 +38,7 @@ internal suspend fun openTestEngine(
     diagnostics,
     kvCache,
     timeSource,
+    source,
 )
 
 /** Opens a [LlamaModel] on [bridge], with [requested] as the configuration before the device profile. */
@@ -47,8 +50,9 @@ internal suspend fun openTestModel(
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
     requested: BackendConfig = config,
+    source: ModelSource = ModelSource.Path("/models/tiny.gguf"),
 ): LlamaModel = LlamaModel.open(
-    "/models/tiny.gguf",
+    source,
     requested,
     config,
     options,
@@ -324,7 +328,8 @@ internal class FakeLlamaBridge(
     override fun statusName(status: Int): String = "STATUS_$status"
     override fun lastError(): String = lastErrorText
 
-    override fun modelLoad(path: String, params: RawModelParams): RawHandleResult {
+    override fun modelLoad(source: ModelSource, params: RawModelParams): RawHandleResult {
+        val path = (source as? ModelSource.Path)?.path ?: source.toString()
         loads.add(path to params)
         val status = if ("missing" in path) LlamaStatus.MODEL_LOAD_FAILED else loadStatus(params.backend)
         if (status != LlamaStatus.OK) {

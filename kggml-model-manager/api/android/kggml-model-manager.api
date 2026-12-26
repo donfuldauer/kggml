@@ -594,7 +594,9 @@ public final class com/donfuldauer/kggml/models/ModelHeaderInfo$Whisper : com/do
 
 public final class com/donfuldauer/kggml/models/ModelInspector {
 	public static final field INSTANCE Lcom/donfuldauer/kggml/models/ModelInspector;
+	public final fun inspect (Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/models/ModelFileSystem;)Lcom/donfuldauer/kggml/models/ModelHeaderInfo;
 	public final fun inspect (Lcom/donfuldauer/kggml/models/ModelByteSource;)Lcom/donfuldauer/kggml/models/ModelHeaderInfo;
+	public static synthetic fun inspect$default (Lcom/donfuldauer/kggml/models/ModelInspector;Lcom/donfuldauer/kggml/core/ModelSource;Lcom/donfuldauer/kggml/models/ModelFileSystem;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/ModelHeaderInfo;
 	public final fun inspectFile (Ljava/lang/String;Lcom/donfuldauer/kggml/models/ModelFileSystem;)Lcom/donfuldauer/kggml/models/ModelHeaderInfo;
 	public static synthetic fun inspectFile$default (Lcom/donfuldauer/kggml/models/ModelInspector;Ljava/lang/String;Lcom/donfuldauer/kggml/models/ModelFileSystem;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/ModelHeaderInfo;
 }
