@@ -283,6 +283,15 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_load_control_net(kggml_dif
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_make_dit_model(kggml_diffusion_context * context);
 
+/** The sigma of timestep `t` in the noise schedule of such a context (#567). */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_t_to_sigma(const kggml_diffusion_context * context, float t,
+                                                                 float * out_sigma);
+
+/** The `steps` + 1 sigmas (`n_floats`) of stable-diffusion.cpp's `scheduler` (scheduler_t) for such a context (#569). */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_schedule(const kggml_diffusion_context * context,
+                                                               int32_t scheduler, int32_t steps, float * out,
+                                                               size_t n_floats);
+
 /** How often the fake diffusion model of such a context ran (#423), over its lifetime. */
 KGGML_DIFFUSION_API int32_t kggml_diffusion_test_model_computes(const kggml_diffusion_context * context);
 

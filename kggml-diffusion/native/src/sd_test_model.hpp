@@ -23,6 +23,12 @@ void kggml_sd_test_model_make_image_model(sd_ctx_t * sd_ctx);
 /// kggml_diffusion_test_make_dit_model() (#423).
 void kggml_sd_test_model_make_dit(sd_ctx_t * sd_ctx);
 
+/// kggml_diffusion_test_t_to_sigma() (#567).
+float kggml_sd_test_model_t_to_sigma(const sd_ctx_t * sd_ctx, float t);
+
+/// kggml_diffusion_test_schedule() (#569).
+std::vector<float> kggml_sd_test_model_schedule(const sd_ctx_t * sd_ctx, int32_t scheduler, int32_t steps);
+
 /// kggml_diffusion_test_model_computes() (#423).
 int32_t kggml_sd_test_model_computes(const sd_ctx_t * sd_ctx);
 

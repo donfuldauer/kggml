@@ -188,11 +188,14 @@ set_property(
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/control.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/denoiser.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/sample-cache.cpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/sample-cache.h"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/preprocessing.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp"
 )
-# The patched copies of src/stable-diffusion.cpp, (#317) src/model.cpp and (#419) src/util.cpp replace the submodule's.
-foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp util.cpp)
+# The patched copies of src/stable-diffusion.cpp, (#317) src/model.cpp, (#419) src/util.cpp and (#567)
+# src/sample-cache.cpp replace the submodule's.
+foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp util.cpp sample-cache.cpp)
     list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/${_kggml_sd_patched_source}" _kggml_sd_main_index)
     if(_kggml_sd_main_index EQUAL -1)
         message(

@@ -40,6 +40,7 @@ add_executable(
     test_control.cpp
     test_backend_spec.cpp
     test_preview.cpp
+    test_schedule.cpp
     test_vocab.cpp
     test_lora.cpp
     fixtures.cpp
