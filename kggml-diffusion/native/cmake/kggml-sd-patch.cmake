@@ -107,8 +107,14 @@
 #
 # #567: DiscreteScheduler::get_sigmas() counts its timesteps down to 0 in float, so for some step counts (22; also 20 where
 # the compiler fuses the multiply and the subtraction, e.g. on ARM64) the last one lands just below 0 and
-# CompVisDenoiser::t_to_sigma() read log_sigmas[-1]. The patched copy of denoiser.hpp clamps it to 0. Its include guard keeps
-# the submodule's copy, which sample-cache.h includes too, out of the patched stable-diffusion.cpp.
+# CompVisDenoiser::t_to_sigma() read log_sigmas[-1]. The patched copy of denoiser.hpp clamps it to the table, as upstream
+# does since. sample-cache.cpp and sample-cache.h, which include denoiser.hpp too, are copied verbatim next to it, so the
+# whole library sees one definition (ucache.hpp and easycache.hpp come after it: include guard).
+#
+# #569: the same copy handles the step counts at the ends of the range. With 1 step GITSScheduler read before its table and
+# KarrasScheduler / ExponentialScheduler divided by 0 (a NaN sigma); the fixes are upstream's. linear_interp() (AYS and
+# GITS) limited only the last position to the reference range, but the ones before it are summed up in float and can pass
+# the end too (from 8283 steps on x86_64), and then read past it: every position is limited.
 #
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
@@ -463,6 +469,47 @@ int32_t kggml_sd_cache_modes(const sd_ctx_t* sd_ctx) noexcept {
 "
         PARENT_SCOPE
     )
+endfunction()
+
+# #567, #569: keeps the sampling schedules inside their tables and finite for every step count.
+function(_kggml_sd_patch_denoiser content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+        "        int low_idx     = static_cast<int>(std::floor(t));\n"
+        "        t               = std::max(0.0f, std::min(t, static_cast<float>(TIMESTEPS - 1)));  // kggml #567
+        int low_idx     = static_cast<int>(std::floor(t));\n"
+        "#567 t_to_sigma clamp"
+    )
+    _kggml_sd_replace_once(_content
+        "(log_sigma_max - log_sigma_min) / (n - 1);"
+        "(log_sigma_max - log_sigma_min) / std::max((float)n - 1.f, 1.f);  // kggml #569"
+        "#569 exponential schedule"
+    )
+    _kggml_sd_replace_once(_content
+        "(float)i / ((float)n - 1.f) * (min_inv_rho - max_inv_rho)"
+        "(float)i / std::max((float)n - 1.f, 1.f) * (min_inv_rho - max_inv_rho)"
+        "#569 Karras schedule"
+    )
+    _kggml_sd_replace_once(_content
+        "        if (n <= 20) {
+            sigmas = (selected_noise)[n - 2];\n"
+        "        if (n == 1) {  // kggml #569: the tables start at two steps
+            sigmas = {selected_noise.front().front(), 0.0f};
+        } else if (n <= 20) {
+            sigmas = (selected_noise)[n - 2];\n"
+        "#569 GITS schedule"
+    )
+    _kggml_sd_replace_once(_content
+        "        new_x.back() = ref_x.back();
+    }\n"
+        "        new_x.back() = ref_x.back();
+    }
+    for (float& x : new_x) {  // kggml #569
+        x = std::max(ref_x.front(), std::min(x, ref_x.back()));
+    }\n"
+        "#569 interpolation range"
+    )
+    set(${content_var} "${_content}" PARENT_SCOPE)
 endfunction()
 
 # #291: opens a VAE phase scope at the start of encode_to_vae_latents() and decode_first_stage().
@@ -943,16 +990,19 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_write_if_changed("${out_dir}/control.hpp" "${_control}")
 
     file(READ "${src_dir}/denoiser.hpp" _denoiser)
-    _kggml_sd_replace_once(_denoiser
-        "        int low_idx     = static_cast<int>(std::floor(t));\n"
-        "        t               = std::max(t, 0.0f);  // kggml #567: rounding can leave the last timestep just below 0\n        int low_idx     = static_cast<int>(std::floor(t));\n"
-        "#567 t_to_sigma clamp"
-    )
+    _kggml_sd_patch_denoiser(_denoiser)
     _kggml_sd_write_if_changed("${out_dir}/denoiser.hpp" "${_denoiser}")
 
-    # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` / `"lora.hpp"` (#411) resolve to
-    # this directory.
-    foreach(_header diffusion_model.hpp hidream_o1.hpp pmid.hpp)
+    # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` / `"lora.hpp"` (#411) /
+    # `"denoiser.hpp"` (#567) resolve to this directory.
+    foreach(
+        _header
+        diffusion_model.hpp
+        hidream_o1.hpp
+        pmid.hpp
+        sample-cache.h
+        sample-cache.cpp
+    )
         file(READ "${src_dir}/${_header}" _content)
         _kggml_sd_write_if_changed("${out_dir}/${_header}" "${_content}")
     endforeach()
