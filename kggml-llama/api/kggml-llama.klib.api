@@ -768,6 +768,31 @@ final class com.donfuldauer.kggml.llama/LlamaLoraAdapter { // com.donfuldauer.kg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaLoraAdapter.toString|toString(){}[0]
 }
 
+final class com.donfuldauer.kggml.llama/LlamaModel : kotlin/AutoCloseable { // com.donfuldauer.kggml.llama/LlamaModel|null[0]
+    final val activeBackend // com.donfuldauer.kggml.llama/LlamaModel.activeBackend|{}activeBackend[0]
+        final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.llama/LlamaModel.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    final val activeDeviceName // com.donfuldauer.kggml.llama/LlamaModel.activeDeviceName|{}activeDeviceName[0]
+        final fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaModel.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
+    final val backendConfig // com.donfuldauer.kggml.llama/LlamaModel.backendConfig|{}backendConfig[0]
+        final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.llama/LlamaModel.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    final val backendFallbackReason // com.donfuldauer.kggml.llama/LlamaModel.backendFallbackReason|{}backendFallbackReason[0]
+        final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaModel.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
+    final val isClosed // com.donfuldauer.kggml.llama/LlamaModel.isClosed|{}isClosed[0]
+        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModel.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+    final val loadMs // com.donfuldauer.kggml.llama/LlamaModel.loadMs|{}loadMs[0]
+        final fun <get-loadMs>(): kotlin/Double // com.donfuldauer.kggml.llama/LlamaModel.loadMs.<get-loadMs>|<get-loadMs>(){}[0]
+    final val modelInfo // com.donfuldauer.kggml.llama/LlamaModel.modelInfo|{}modelInfo[0]
+        final fun <get-modelInfo>(): com.donfuldauer.kggml.llama/LlamaModelInfo // com.donfuldauer.kggml.llama/LlamaModel.modelInfo.<get-modelInfo>|<get-modelInfo>(){}[0]
+    final val modelPath // com.donfuldauer.kggml.llama/LlamaModel.modelPath|{}modelPath[0]
+        final fun <get-modelPath>(): kotlin/String // com.donfuldauer.kggml.llama/LlamaModel.modelPath.<get-modelPath>|<get-modelPath>(){}[0]
+    final val options // com.donfuldauer.kggml.llama/LlamaModel.options|{}options[0]
+        final fun <get-options>(): com.donfuldauer.kggml.llama/LlamaModelOptions // com.donfuldauer.kggml.llama/LlamaModel.options.<get-options>|<get-options>(){}[0]
+
+    final fun close() // com.donfuldauer.kggml.llama/LlamaModel.close|close(){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.llama/LlamaModel.closeAndAwait|closeAndAwait(){}[0]
+    final suspend fun newEngine(com.donfuldauer.kggml.llama/LlamaContextConfig = ..., com.donfuldauer.kggml.llama/KvCacheConfig = ..., com.donfuldauer.kggml.llama/LlamaDraftModel? = ..., kotlin/Int? = ...): com.donfuldauer.kggml.llama/LlamaEngine // com.donfuldauer.kggml.llama/LlamaModel.newEngine|newEngine(com.donfuldauer.kggml.llama.LlamaContextConfig;com.donfuldauer.kggml.llama.KvCacheConfig;com.donfuldauer.kggml.llama.LlamaDraftModel?;kotlin.Int?){}[0]
+}
+
 final class com.donfuldauer.kggml.llama/LlamaModelInfo { // com.donfuldauer.kggml.llama/LlamaModelInfo|null[0]
     constructor <init>(kotlin/String, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Long, kotlin/Int, kotlin/Int, kotlin/Boolean) // com.donfuldauer.kggml.llama/LlamaModelInfo.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
     constructor <init>(kotlin/String, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Long, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Boolean = ..., kotlin.collections/List<kotlin/String> = ...) // com.donfuldauer.kggml.llama/LlamaModelInfo.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<kotlin.String>){}[0]
@@ -814,6 +839,37 @@ final class com.donfuldauer.kggml.llama/LlamaModelInfo { // com.donfuldauer.kggm
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaModelInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.llama/LlamaModelOptions { // com.donfuldauer.kggml.llama/LlamaModelOptions|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ...) // com.donfuldauer.kggml.llama/LlamaModelOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>){}[0]
+
+    final val allowBackendFallback // com.donfuldauer.kggml.llama/LlamaModelOptions.allowBackendFallback|{}allowBackendFallback[0]
+        final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
+    final val gpuDevice // com.donfuldauer.kggml.llama/LlamaModelOptions.gpuDevice|{}gpuDevice[0]
+        final fun <get-gpuDevice>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.gpuDevice.<get-gpuDevice>|<get-gpuDevice>(){}[0]
+    final val imageMaxTokens // com.donfuldauer.kggml.llama/LlamaModelOptions.imageMaxTokens|{}imageMaxTokens[0]
+        final fun <get-imageMaxTokens>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.imageMaxTokens.<get-imageMaxTokens>|<get-imageMaxTokens>(){}[0]
+    final val imageMinTokens // com.donfuldauer.kggml.llama/LlamaModelOptions.imageMinTokens|{}imageMinTokens[0]
+        final fun <get-imageMinTokens>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.imageMinTokens.<get-imageMinTokens>|<get-imageMinTokens>(){}[0]
+    final val loraAdapters // com.donfuldauer.kggml.llama/LlamaModelOptions.loraAdapters|{}loraAdapters[0]
+        final fun <get-loraAdapters>(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> // com.donfuldauer.kggml.llama/LlamaModelOptions.loraAdapters.<get-loraAdapters>|<get-loraAdapters>(){}[0]
+    final val projectorPath // com.donfuldauer.kggml.llama/LlamaModelOptions.projectorPath|{}projectorPath[0]
+        final fun <get-projectorPath>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaModelOptions.projectorPath.<get-projectorPath>|<get-projectorPath>(){}[0]
+    final val useMlock // com.donfuldauer.kggml.llama/LlamaModelOptions.useMlock|{}useMlock[0]
+        final fun <get-useMlock>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelOptions.useMlock.<get-useMlock>|<get-useMlock>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaModelOptions.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.component6|component6(){}[0]
+    final fun component7(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> // com.donfuldauer.kggml.llama/LlamaModelOptions.component7|component7(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ...): com.donfuldauer.kggml.llama/LlamaModelOptions // com.donfuldauer.kggml.llama/LlamaModelOptions.copy|copy(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaModelOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaModelOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaModelOptions.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.llama/LlamaNativeInfo { // com.donfuldauer.kggml.llama/LlamaNativeInfo|null[0]
@@ -1112,3 +1168,4 @@ sealed class com.donfuldauer.kggml.llama/Mirostat { // com.donfuldauer.kggml.lla
 
 final suspend fun com.donfuldauer.kggml.llama/LlamaEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.llama/LlamaContextConfig = ..., com.donfuldauer.kggml.llama/LlamaEngineOptions = ...): com.donfuldauer.kggml.llama/LlamaEngine // com.donfuldauer.kggml.llama/LlamaEngine|LlamaEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.llama.LlamaContextConfig;com.donfuldauer.kggml.llama.LlamaEngineOptions){}[0]
 final suspend fun com.donfuldauer.kggml.llama/LlamaEngine(kotlin/String, com.donfuldauer.kggml.llama/KvCacheConfig, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.llama/LlamaContextConfig = ..., com.donfuldauer.kggml.llama/LlamaEngineOptions = ...): com.donfuldauer.kggml.llama/LlamaEngine // com.donfuldauer.kggml.llama/LlamaEngine|LlamaEngine(kotlin.String;com.donfuldauer.kggml.llama.KvCacheConfig;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.llama.LlamaContextConfig;com.donfuldauer.kggml.llama.LlamaEngineOptions){}[0]
+final suspend fun com.donfuldauer.kggml.llama/LlamaModel(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.llama/LlamaModelOptions = ...): com.donfuldauer.kggml.llama/LlamaModel // com.donfuldauer.kggml.llama/LlamaModel|LlamaModel(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.llama.LlamaModelOptions){}[0]

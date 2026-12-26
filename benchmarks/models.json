@@ -81,7 +81,8 @@
       "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE",
       "set": "ci",
       "embeddings": true,
-      "parallel": true
+      "parallel": true,
+      "shared": true
     },
     {
       "id": "llama-qwen05-q40",

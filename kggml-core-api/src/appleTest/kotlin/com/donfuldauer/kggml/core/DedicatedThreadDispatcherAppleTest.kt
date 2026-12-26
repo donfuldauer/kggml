@@ -25,7 +25,14 @@ import platform.posix.usleep
 
 /** The Kotlin/Native side of [SerialExecutor]'s dedicated thread (#534). */
 class DedicatedThreadDispatcherAppleTest {
-    private fun liveThreads(name: String): Int = Worker.activeWorkers.count { it.name.startsWith(name) }
+    private fun liveThreads(name: String): Int = Worker.activeWorkers.count { nameIfLive(it)?.startsWith(name) == true }
+
+    /** `null` when [worker] ended after `activeWorkers` listed it: `Worker.name` then throws (#572). */
+    private fun nameIfLive(worker: Worker): String? = try {
+        worker.name
+    } catch (_: IllegalStateException) {
+        null
+    }
 
     private suspend fun awaitThreads(name: String, count: Int) {
         withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (liveThreads(name) != count) delay(1) } }

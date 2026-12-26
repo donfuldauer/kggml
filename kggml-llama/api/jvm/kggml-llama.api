@@ -674,6 +674,22 @@ public final class com/donfuldauer/kggml/llama/LlamaLoraAdapter {
 public abstract interface class com/donfuldauer/kggml/llama/LlamaMedia {
 }
 
+public final class com/donfuldauer/kggml/llama/LlamaModel : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun getActiveDeviceName ()Ljava/lang/String;
+	public final fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun getBackendFallbackReason ()Ljava/lang/String;
+	public final fun getLoadMs ()D
+	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public final fun getModelPath ()Ljava/lang/String;
+	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/LlamaModelOptions;
+	public final fun isClosed ()Z
+	public final fun newEngine (Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/llama/LlamaDraftModel;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun newEngine$default (Lcom/donfuldauer/kggml/llama/LlamaModel;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/llama/LlamaDraftModel;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
 public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 	public fun <init> (Ljava/lang/String;IIIIJJIIZ)V
 	public fun <init> (Ljava/lang/String;IIIIJJIIZZLjava/util/List;)V
@@ -708,6 +724,36 @@ public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
 	public final fun getVocabularySize ()I
 	public fun hashCode ()I
 	public final fun isReranker ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaModelKt {
+	public static final fun LlamaModel (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun LlamaModel$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaModelOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaModelOptions {
+	public fun <init> ()V
+	public fun <init> (IZZLjava/lang/String;IILjava/util/List;)V
+	public synthetic fun <init> (IZZLjava/lang/String;IILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Z
+	public final fun component3 ()Z
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun component7 ()Ljava/util/List;
+	public final fun copy (IZZLjava/lang/String;IILjava/util/List;)Lcom/donfuldauer/kggml/llama/LlamaModelOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaModelOptions;IZZLjava/lang/String;IILjava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaModelOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowBackendFallback ()Z
+	public final fun getGpuDevice ()I
+	public final fun getImageMaxTokens ()I
+	public final fun getImageMinTokens ()I
+	public final fun getLoraAdapters ()Ljava/util/List;
+	public final fun getProjectorPath ()Ljava/lang/String;
+	public final fun getUseMlock ()Z
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 

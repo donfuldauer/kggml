@@ -269,6 +269,7 @@ endif()
 set(_kggml_own_sources
     src/kggml_llama.cpp
     src/addon.cpp
+    src/compute_lock.cpp
     src/errors.cpp
     src/chat_template.cpp
     src/tts_prompt.cpp

@@ -64,6 +64,25 @@ class RamEstimateTest {
     }
 
     @Test
+    fun enginesOfASharedModelCountItsWeightsOnce() {
+        val header = llama(8192)
+        val (large, small) = listOf(4096L, 1024L).map { estimateLlmPeakRam(header, LlmRamEstimateOptions(contextLength = it)) }
+        assertEquals(large, sharedModelPeakRam(listOf(large)))
+        assertEquals(
+            PeakRamEstimate(
+                weightsBytes = large.weightsBytes,
+                kvCacheBytes = large.kvCacheBytes + 2 * small.kvCacheBytes,
+                computeBytes = large.computeBytes + 2 * small.computeBytes,
+                overheadBytes = large.overheadBytes,
+            ),
+            sharedModelPeakRam(listOf(large, small, small)),
+        )
+        assertFailsWith<IllegalArgumentException> { sharedModelPeakRam(emptyList()) }
+        assertFailsWith<IllegalArgumentException> { sharedModelPeakRam(listOf(large, large.copy(weightsBytes = 1))) }
+        assertFailsWith<ModelFormatException> { sharedModelPeakRam(List(2) { large.copy(kvCacheBytes = Long.MAX_VALUE) }) }
+    }
+
+    @Test
     fun whisperEstimate() {
         val h = WhisperModelHeader.parse(ByteArrayModelSource(tinyWhisperGgml()))
         val e = estimateWhisperPeakRam(h)

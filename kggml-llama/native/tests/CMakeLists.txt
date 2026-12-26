@@ -41,6 +41,7 @@ add_executable(
     test_lora.cpp
     test_positions.cpp
     test_rerank.cpp
+    test_shared_model.cpp
     test_speculative.cpp
     tiny_model.cpp
 )
@@ -72,6 +73,7 @@ add_executable(
     kggml_llama_mtmd_tests
     test_mtmd.cpp
     test_mtmd_audio.cpp
+    test_mtmd_shared.cpp
     test_mtmd_tts.cpp
     test_mtmd_video.cpp
     tiny_model.cpp

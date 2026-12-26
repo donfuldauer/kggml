@@ -88,6 +88,17 @@ const ModeCase kSupported[] = {
 
 } // namespace
 
+// #567: the discrete scheduler's last timestep rounds to just below 0 with these step counts (22 everywhere, 20 where the
+// compiler fuses the multiply and the subtraction), which read before the sigma table; the sanitizer builds report it.
+TEST(DiffusionSchedule, StepCountsWhoseLastTimestepRoundsBelowZeroStayInTheTable) {
+    const ContextPtr c = image_model(false);
+    for (const int32_t steps : {20, 22}) {
+        kggml_diffusion_generate_params p = request(KGGML_DIFFUSION_CACHE_NONE);
+        p.sample_steps = steps;
+        EXPECT_EQ(generate(c.get(), p).progress_steps, steps);
+    }
+}
+
 TEST(DiffusionCache, ContextInfoNamesTheModesOfTheModel) {
     kggml_diffusion_context_info info{};
     ASSERT_EQ(kggml_diffusion_context_get_info(image_model(false).get(), &info), KGGML_STATUS_OK);

@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.OutOfMemoryException
+import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TokenEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +56,20 @@ class LlamaLoraTest {
             val embedding = bridge.loraSets.items.last()
             assertNotEquals(generation.first, embedding.first)
             assertEquals(generation.second, embedding.second)
+        }
+    }
+
+    @Test
+    fun anEngineLoadsTheAdaptersItWasCreatedWith() = runTest {
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("a"))
+        val adapters = two.loraAdapters.toMutableList()
+        val clearing = SerialDispatcherFactory { name ->
+            adapters.clear() // after the factory was called, before anything is loaded
+            SerialDispatcherFactory.Default.create(name)
+        }
+        openTestEngine(bridge, options = LlamaEngineOptions(loraAdapters = adapters), dispatcherFactory = clearing).use { engine ->
+            assertEquals(listOf("/a/first.gguf", "/a/second.gguf"), bridge.loraLoads.items)
+            assertEquals(listOf(1f, 0.5f), engine.loraScales)
         }
     }
 

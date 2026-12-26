@@ -56,6 +56,7 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * @param readFile reads a whole file (the WAV input).
  * @param log receives progress lines.
+ * @param residentMb the resident memory of this process in MiB, `null` where it cannot be read.
  */
 @Suppress("TooManyFunctions") // One function per engine workload, plus the shared measuring helpers.
 internal class BenchmarkRunner(
@@ -63,9 +64,10 @@ internal class BenchmarkRunner(
     private val readFile: (String) -> ByteArray,
     private val log: (String) -> Unit = {},
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val residentMb: () -> Double? = { null },
 ) {
     /** One scenario's measurements before they are summarized. */
-    private class Measurement(
+    internal class Measurement(
         val backend: BackendSection,
         val metrics: Map<String, List<Double>>,
         val details: Map<String, JsonPrimitive>,
@@ -116,6 +118,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.LlamaSpeculative -> llamaSpeculative(scenario)
         is BenchmarkScenario.LlamaEmbeddings -> llamaEmbeddings(scenario)
         is BenchmarkScenario.LlamaParallel -> llamaParallel(scenario)
+        is BenchmarkScenario.LlamaShared -> SharedModelBenchmark(options, timeSource, residentMb).run(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
         is BenchmarkScenario.DiffusionStepCache -> diffusionStepCache(scenario)
         is BenchmarkScenario.TranscribeRun -> transcribe(scenario)
@@ -798,6 +801,7 @@ internal class BenchmarkRunner(
             is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
             is BenchmarkScenario.LlamaEmbeddings -> listOf(scenario.modelPath)
             is BenchmarkScenario.LlamaParallel -> listOf(scenario.modelPath)
+            is BenchmarkScenario.LlamaShared -> listOf(scenario.modelPath)
             is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
             is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
             is BenchmarkScenario.DiffusionStepCache ->
@@ -823,13 +827,13 @@ internal class BenchmarkRunner(
 }
 
 /** The llama workloads' context: [BenchmarkScenario.LlamaGenerate.CONTEXT_LENGTH], one 512-token batch. */
-private fun llamaContextConfig(): LlamaContextConfig = LlamaContextConfig(
+internal fun llamaContextConfig(): LlamaContextConfig = LlamaContextConfig(
     contextLength = BenchmarkScenario.LlamaGenerate.CONTEXT_LENGTH,
     batchSize = BenchmarkScenario.LlamaGenerate.BATCH_SIZE,
 )
 
 /** The llama workloads' generation: the token budget and seed of [BenchmarkScenario.LlamaGenerate], full prefill. */
-private fun llamaGeneration(temperature: Float): GenerationOptions = GenerationOptions(
+internal fun llamaGeneration(temperature: Float): GenerationOptions = GenerationOptions(
     maxTokens = BenchmarkScenario.LlamaGenerate.MAX_TOKENS,
     temperature = temperature,
     seed = BenchmarkScenario.LlamaGenerate.SEED,
@@ -837,7 +841,7 @@ private fun llamaGeneration(temperature: Float): GenerationOptions = GenerationO
 )
 
 /** The backend this llama engine ran on, [requested] being the asked-for one. */
-private fun LlamaEngine.backendSection(requested: ComputeBackend): BackendSection = BackendSection(
+internal fun LlamaEngine.backendSection(requested: ComputeBackend): BackendSection = BackendSection(
     requested = requested.name,
     active = activeBackend.name,
     threads = BenchmarkRunner.resolvedThreads(backendConfig),
@@ -846,7 +850,7 @@ private fun LlamaEngine.backendSection(requested: ComputeBackend): BackendSectio
 )
 
 /** Runs [block] and then closes the engine, waiting for its native teardown. */
-private suspend fun <R> InferenceEngine.closing(block: suspend () -> R): R = try {
+internal suspend fun <R> InferenceEngine.closing(block: suspend () -> R): R = try {
     block()
 } finally {
     closeAndAwait()

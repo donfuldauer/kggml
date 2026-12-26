@@ -496,3 +496,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#568] On real GPUs that report `KHR_coopmat` (AMD, Intel, and NVIDIA with `GGML_VK_DISABLE_COOPMAT2=1`), ggml's
   `MUL_MAT`, `MUL_MAT_ID` and `FLASH_ATTN_EXT` match the CPU with and without cooperative matrices —
   [`kggml-runtime-vulkan/README.md` ("Cooperative matrices")](../kggml-runtime-vulkan/README.md#cooperative-matrices)
+- [ ] [#415] Two engines of one `LlamaModel` generate at the same time on Metal, Vulkan and OpenCL devices with the
+  output of each alone, taking turns on OpenCL —
+  [`kggml-llama/README.md` ("Manual verification", step 17)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

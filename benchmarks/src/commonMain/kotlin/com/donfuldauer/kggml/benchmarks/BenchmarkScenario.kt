@@ -115,6 +115,24 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * [LlamaParallel]'s prompts, one per engine, on [ENGINES] engines of one `LlamaModel` (#415), which generate at the
+     * same time on a share of the CPU threads each, against one engine with all of them; and the resident memory each
+     * further engine adds. `invalid` when that is
+     * [MAX_WEIGHTS_SHARE] of the weights or more, as if the engine had loaded them again, or when a generation is
+     * shorter than [LlamaParallel.MIN_GENERATED_TOKENS].
+     */
+    data class LlamaShared(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val ENGINES: Int = LlamaParallel.SEQUENCES
+            const val MAX_WEIGHTS_SHARE: Double = 0.5
+
+            /** Whether engines that added [engineMb] each share weights of [weightsMb]; `true` when nothing was measured. */
+            fun sharesWeights(engineMb: List<Double>, weightsMb: Double): Boolean =
+                engineMb.all { it < weightsMb * MAX_WEIGHTS_SHARE }
+        }
+    }
+
     /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
     data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -201,6 +219,7 @@ internal sealed interface BenchmarkScenario {
                 )
                 LlamaWorkload.EMBEDDINGS -> LlamaEmbeddings(id, model)
                 LlamaWorkload.PARALLEL -> LlamaParallel(id, model)
+                LlamaWorkload.SHARED -> LlamaShared(id, model)
             }
         }
     }

@@ -65,18 +65,21 @@ Android NDK's does not, and clang reported it as an unused variable (#197).
 Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`libvulkan-dev`) and `glslc` (the
 `glslc` package, or the NDK's when `ANDROID_NDK_HOME` is set); the module links the runtime's `libggml-base.so.1` and the
 user's `libvulkan.so.1`. Ggml ignores CPU-type Vulkan devices unless `GGML_VK_VISIBLE_DEVICES` selects one, which is how
-CI tests the module on Mesa's lavapipe.
+CI tests the module on Mesa's lavapipe. It sets
+`GGML_VK_DISABLE_COOPMAT=1` there, because lavapipe in Mesa 26 computes some
+matrix sizes wrongly through cooperative matrices (mesa#16880, #568).
 
 ### Cooperative matrices
 
 On a GPU that reports `KHR_coopmat` (ggml prints it as `matrix cores` when it finds the device), ggml multiplies
 matrices with `VK_KHR_cooperative_matrix`. Kggml leaves this on.
 
-**Mesa's lavapipe computes wrong results with it** (#568, seen on Mesa 26.2.4): `mul_mat` leaves rows unwritten when the
-result does not fill whole 8x8 tiles. The fault is in Mesa's software rasterizer, not in ggml's shaders or in GPU drivers:
-llvmpipe treats a subgroup barrier as a barrier of the whole workgroup and drops the subgroups that still have work when
-the first one finishes ([mesa#16880](https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16880), open in December
-2026). Set the environment variable `GGML_VK_DISABLE_COOPMAT=1` before the runtime loads when you run on lavapipe.
+CI turns that off on lavapipe (see above): llvmpipe treats a subgroup barrier as a barrier of the whole workgroup and
+drops the subgroups that still have work when the first one finishes, so rows of a result that does not fill whole 8x8
+tiles stay unwritten ([mesa#16880](https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16880)). The bug is in that
+software driver, not in ggml's shaders. Remove `GGML_VK_DISABLE_COOPMAT` from the lavapipe step of `ci.yml`, the note
+above and the entry in `docs/KNOWN_LIMITATIONS.md` once the runner's Mesa has a fix and the `MUL_MAT` part of the check
+below passes on lavapipe (`GGML_VK_VISIBLE_DEVICES=0`) with cooperative matrices on.
 
 **Checking a real GPU:** ggml's own test compares the GPU with the CPU. In a checkout with its submodules, with a Vulkan
 driver, the Vulkan loader's development files, `glslc` and the SPIR-V headers installed (Debian / Ubuntu:

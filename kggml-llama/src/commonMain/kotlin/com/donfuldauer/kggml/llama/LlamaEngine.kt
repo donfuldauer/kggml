@@ -13,7 +13,6 @@ import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
-import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.BackendOutcome
 import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
@@ -201,22 +200,19 @@ internal expect fun platformLlamaAutoPolicy(): LlamaAutoPolicy
 
 /** What a successful [LlamaEngine] load produced; replaced as a whole, read through one atomic reference. */
 private class LlamaLoaded(
-    val outcome: BackendOutcome,
-    val usesGpu: Boolean,
-    val info: LlamaModelInfo,
+    val base: LoadedModel,
     /** The effective context window and whether it can shift (#290). */
     val window: ContextWindow,
-    /** What the projector accepts (all `false` without one). */
-    caps: RawMtmdCaps,
-    override val chatTemplate: String?,
 ) : LoadedModelView {
-    override val supportsVision: Boolean = caps.vision
-    override val supportsAudio: Boolean = caps.audio
+    val outcome: BackendOutcome get() = base.outcome
+    val info: LlamaModelInfo get() = base.info
+    override val chatTemplate: String? get() = base.chatTemplate
+    override val supportsVision: Boolean get() = base.caps.vision
+    override val supportsAudio: Boolean get() = base.caps.audio
 
     /** The audio encoder's sample rate when [supportsAudio], else `null`. */
-    val audioSampleRate: Int? = caps.audioSampleRate.takeIf { caps.audio && it > 0 }
+    val audioSampleRate: Int? get() = base.caps.audioSampleRate.takeIf { supportsAudio && it > 0 }
 
-    val backend: ComputeBackend get() = outcome.backend
     override val contextLength: Int get() = window.length
     override val supportsContextShift: Boolean get() = window.canShift
     override val bosToken: Int get() = info.bosToken
@@ -266,7 +262,8 @@ internal class PromptInput(
  * Create instances with the [LlamaEngine] factory function. Engines are ordinary objects — never singletons — and
  * any number of them (with the same or different models and backends) can coexist and run concurrently: each owns
  * its native model, KV-cache context and a dedicated single-threaded dispatcher ([SerialExecutor]) that serializes
- * loading, every inference call and the native release in [close].
+ * loading, every inference call and the native release in [close]. Engines created with [LlamaModel.newEngine]
+ * (experimental) share one loaded model instead of owning a copy each.
  *
  * **Session.** The engine keeps one conversation in its KV cache: the tokens of the last prompt and of everything
  * generated after it. A new [generate] reuses the longest common token prefix with that session
@@ -308,6 +305,8 @@ public class LlamaEngine internal constructor(
     public val kvCacheConfig: KvCacheConfig = KvCacheConfig.DEFAULT,
     /** The clock of [loadMs] and of every generation's [com.donfuldauer.kggml.core.InferenceTimings] (#413). */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** The model of a [LlamaModel] (#415) with a reference this engine owns, or `null` to load one of its own. */
+    shared: LoadedModel? = null,
 ) : InferenceEngine {
 
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
@@ -322,9 +321,12 @@ public class LlamaEngine internal constructor(
     private val loadTime = AtomicReference(0.0)
 
     // Native handles and session state: only touched on the executor thread.
-    private var model: Long = 0L
+
+    /** The model this engine holds a reference to, from the start when it is shared; released in [freeAll]. */
+    private var base: LoadedModel? = shared
+    private val model: Long get() = base?.handle ?: 0L
+    private val projector: Long get() = base?.projector ?: 0L
     private var context: Long = 0L
-    private var projector: Long = 0L
 
     /** The context of [embed]. */
     private val embeddingContext = LlamaPooledContext(contextConfig.embeddingPooling.nativeValue)
@@ -332,7 +334,7 @@ public class LlamaEngine internal constructor(
     /** The context of [rerank] (#416). */
     private val rankContext = LlamaPooledContext(POOLING_RANK)
 
-    /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296); freed in [freeAll] after the contexts. */
+    /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296) at this engine's scales; the model owns them. */
     private val loras = LlamaLoras(options.loraAdapters, { longArrayOf(context, embeddingContext.handle, rankContext.handle) }) {
         clearSessionOnThread(it).also { shifting.reset() }
     }
@@ -348,7 +350,6 @@ public class LlamaEngine internal constructor(
 
     /** Log-probabilities of the sampled tokens (#298), with a cache of the alternatives' pieces; cleared in [freeAll]. */
     private val logprobReader = LogprobReader()
-    private var fingerprint = SessionCodec.Fingerprint(0, 0, 0)
 
     /** Tokens currently held in sequence 0 of the KV cache. */
     private val session = SessionTokens()
@@ -376,7 +377,7 @@ public class LlamaEngine internal constructor(
 
     /** The backend llama.cpp actually runs on (never [ComputeBackend.AUTO]). */
     override val activeBackend: ComputeBackend
-        get() = loadedState().backend
+        get() = loadedState().outcome.backend
 
     /**
      * Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]).
@@ -393,7 +394,7 @@ public class LlamaEngine internal constructor(
 
     /** `true` if at least one GPU device was handed to llama.cpp; always `false` for [ComputeBackend.CPU_ONLY]. */
     public val usesGpu: Boolean
-        get() = loadedState().usesGpu
+        get() = loadedState().base.usesGpu
 
     /** Static properties of the loaded model. */
     public val modelInfo: LlamaModelInfo
@@ -489,7 +490,8 @@ public class LlamaEngine internal constructor(
 
     /**
      * How long loading the model took, in milliseconds: the model, its context (with the GPU warm-up and any backend
-     * fallback), the projector and the draft model, measured on the engine thread. Readable from any thread.
+     * fallback), the projector and the draft model, measured on the engine thread. Readable from any thread. For an engine of
+     * [LlamaModel.newEngine] it covers the engine's own context and draft model only ([LlamaModel.loadMs] has the rest).
      *
      * Experimental (#413): timing statistics may change.
      */
@@ -1134,7 +1136,13 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SESSION_SEQ)
         bridge.check(state.status, "kggml_llama_state_save")
-        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes, loras.digest)
+        SessionCodec.encode(
+            loadedState().base.fingerprint,
+            SessionCodec.CacheTypes.of(kvCacheConfig),
+            session.snapshot(),
+            state.bytes,
+            loras.digest,
+        )
     }
 
     /**
@@ -1156,7 +1164,13 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public suspend fun restoreSession(session: ByteArray): Unit = serial {
         val bridge = bridges.get()
-        val decoded = SessionCodec.decodeFor(session, fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), loras.digest, contextLength)
+        val decoded = SessionCodec.decodeFor(
+            session,
+            loadedState().base.fingerprint,
+            SessionCodec.CacheTypes.of(kvCacheConfig),
+            loras.digest,
+            contextLength,
+        )
         shifting.reset()
         clearSessionOnThread(bridge)
         try {
@@ -1249,109 +1263,58 @@ public class LlamaEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        // A projector needs the multimodal add-on (#450): fail before the model loads.
-        if (options.projectorPath != null && !bridge.mtmdAvailable()) throw LlamaAddons.multimodalMissing()
-        val available = availableBackends()
-        val auto = backendConfig.backend == ComputeBackend.AUTO
-        val candidates = if (auto) autoPolicy.autoCandidates(available) else available
-        var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
-        val fallback = BackendFallbackTracker(backendConfig.backend, diagnostics)
-        fallback.resolved(backend, available, if (auto) autoPolicy.autoReason else null)
-        while (true) {
-            val result = bridge.modelLoad(
-                modelPath,
-                RawModelParams(
-                    backend = LlamaBackendKind.of(backend),
-                    gpuLayers = backendConfig.effectiveGpuLayers(backend),
-                    gpuDevice = options.gpuDevice,
-                    useMmap = backendConfig.useMmap,
-                    useMlock = options.useMlock,
-                ),
-            )
-            val next = backend.fallback
-            if (result.status == LlamaStatus.OK) {
-                if (adopt(bridge, result.handle, backend, fallback, mayFallBack = options.allowBackendFallback && next != null)) {
-                    return
-                }
-                // The context failed its load-time GPU warm-up (#223): try the next backend.
-                backend = next ?: error("adopt() falls back only when a next backend exists")
-                continue
-            }
-            if (result.status != LlamaStatus.BACKEND_UNAVAILABLE || !options.allowBackendFallback || next == null) {
-                throw bridge.nativeError(result.status, "kggml_llama_model_load", backend)
-            }
-            fallback.failed(backend, bridge::lastError) // the thread-local message of the failed load
-            backend = next
-        }
-    }
-
-    /**
-     * Takes ownership of [newModel], creates its context (and projector) and publishes the loaded state. Returns
-     * `false`, with everything freed, when [mayFallBack] and the context create reports `BACKEND_UNAVAILABLE`: a GPU
-     * context whose load-time warm-up failed (#223), e.g. a compute pipeline the driver cannot build, or a projector
-     * whose weights the GPU refused (#276).
-     */
-    private fun adopt(
-        bridge: NativeLlamaBridge,
-        newModel: Long,
-        requested: ComputeBackend,
-        fallback: BackendFallbackTracker,
-        mayFallBack: Boolean,
-    ): Boolean {
-        model = newModel
         try {
-            val raw = bridge.modelInfo(newModel)
-            bridge.check(raw.status, "kggml_llama_model_get_info", requested)
-            if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
-            loras.load(bridge, newModel, requested)
-            val template = bridge.modelChatTemplateOrNull(newModel, requested)
-            val info = raw.toModelInfo(bridge.modelDescription(newModel), bridge.classifier(newModel))
-            val created = bridge.contextCreate(
-                newModel,
-                llamaContextParams(backendConfig, contextConfig, contextConfig.contextLength, contextConfig.batchSize, kvCacheConfig),
-            )
-            // A GPU context that failed its warm-up (#223) or a projector the GPU refused (#276): try the next backend.
-            val adopted = created.status != LlamaStatus.BACKEND_UNAVAILABLE || !mayFallBack
-            if (adopted) {
-                bridge.check(created.status, "kggml_llama_context_create", requested)
-                context = created.handle
-                loras.setOn(bridge, context)
-            } else {
-                fallback.failed(requested, bridge::lastError) // the thread-local message of the failed context create
+            val base = base ?: loadOwnModel(bridge)
+            if (context == 0L) {
+                // A shared model runs on its backend for every engine: a context that fails there has no fallback.
+                bridge.check(openContext(bridge, base.handle, base.loras), "kggml_llama_context_create", base.outcome.backend)
             }
-            val nCtx = if (adopted) bridge.contextSize(context) else null
-            nCtx?.let { bridge.check(it.status, "kggml_llama_context_n_ctx", requested) }
-            val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
-            val caps = when (val path = options.projectorPath) {
-                null -> RawMtmdCaps(LlamaStatus.OK)
-                else -> if (adopted) {
-                    val params = projectorParams(backendConfig, options, backend)
-                    bridge.loadProjector(newModel, path, params, fallback.takeIf { mayFallBack }) { projector = it }
-                } else {
-                    null
-                }
-            }
-            if (nCtx != null && caps != null) {
-                loadDraft(bridge, backend, nCtx.value)
-                fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
-                loaded.store(
-                    LlamaLoaded(
-                        outcome = fallback.outcome(backend, options.gpuDevice),
-                        usesGpu = raw.usesGpu,
-                        info = info,
-                        window = ContextWindow(nCtx.value, bridge.contextCanShift(context, requested), raw.maxPositions),
-                        caps = caps,
-                        chatTemplate = template,
-                    ),
-                )
-            } else {
-                freeAll()
-            }
-            return nCtx != null && caps != null
+            publish(bridge, base)
         } catch (failure: Throwable) {
             freeAll()
             throw failure
         }
+    }
+
+    /** Loads a model of this engine's own; its generation context is what tells whether a backend works. */
+    private fun loadOwnModel(bridge: NativeLlamaBridge): LoadedModel {
+        val probe = object : ProbeContext {
+            override fun open(bridge: NativeLlamaBridge, model: ProbedModel, loras: LoadedLoras): Int =
+                openContext(bridge, model.handle, loras)
+
+            override fun discard(bridge: NativeLlamaBridge) = freeContext(bridge)
+        }
+        return ModelLoader(modelPath, backendConfig, options, availableBackends, autoPolicy, diagnostics)
+            .load(bridge, probe)
+            .also { base = it }
+    }
+
+    /** Creates the generation context on [model] with its adapters set and returns the native status of its creation. */
+    private fun openContext(bridge: NativeLlamaBridge, model: Long, adapters: LoadedLoras): Int {
+        val created = bridge.contextCreate(
+            model,
+            llamaContextParams(backendConfig, contextConfig, contextConfig.contextLength, contextConfig.batchSize, kvCacheConfig),
+        )
+        if (created.status == LlamaStatus.OK) {
+            context = created.handle
+            loras.bind(adapters)
+            loras.setOn(bridge, context)
+        }
+        return created.status
+    }
+
+    /** Loads the draft model and publishes the state of the engine, whose generation context is on [base]. */
+    private fun publish(bridge: NativeLlamaBridge, base: LoadedModel) {
+        val backend = base.outcome.backend
+        val size = bridge.contextSize(context)
+        bridge.check(size.status, "kggml_llama_context_n_ctx", backend)
+        loadDraft(bridge, backend, size.value)
+        loaded.store(LlamaLoaded(base, ContextWindow(size.value, bridge.contextCanShift(context, backend), base.maxPositions)))
+    }
+
+    private fun freeContext(bridge: NativeLlamaBridge) {
+        if (context != 0L) bridge.contextFree(context)
+        context = 0L
     }
 
     /** Loads the draft model (#299) on the [backend] the model ended up on, with a context of [length] like the model's. */
@@ -1379,7 +1342,17 @@ public class LlamaEngine internal constructor(
     private fun freeAll() {
         // No abort may reach a context once it is freed (a generation suspended in `send` keeps the gate armed).
         abortGate.disarm()
-        val bridge = runCatching { bridges.get() }.getOrNull() ?: return
+        try {
+            runCatching { bridges.get() }.getOrNull()?.let(::freeOwn)
+        } finally {
+            // After every context: the last engine of a model (its only one, unless it is shared) frees it.
+            base?.release()
+            base = null
+        }
+    }
+
+    /** Frees every native object of this engine; its model, which other engines may use too, stays. */
+    private fun freeOwn(bridge: NativeLlamaBridge) {
         samplers.free(bridge)
         draft.freeLinks(bridge) // the speculative object and the draft context, before every other context (#299)
         logprobReader.clear()
@@ -1387,14 +1360,8 @@ public class LlamaEngine internal constructor(
         chatTemplates.free(bridge)
         embeddingContext.free(bridge)
         rankContext.free(bridge)
-        if (context != 0L) bridge.contextFree(context)
-        if (projector != 0L) bridge.mtmdFree(projector)
-        loras.free(bridge) // after every context they were set on, before their model (#296)
+        freeContext(bridge)
         draft.freeModel(bridge)
-        if (model != 0L) bridge.modelFree(model)
-        context = 0L
-        projector = 0L
-        model = 0L
         session.set(IntArray(0), 0)
     }
 
@@ -1593,16 +1560,13 @@ public class LlamaEngine internal constructor(
             kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
             timeSource: TimeSource = TimeSource.Monotonic,
         ): LlamaEngine {
-            require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
-            require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
-            require(options.draftModel == null || contextConfig.maxSequences == 1) {
-                "speculative decoding (LlamaEngineOptions.draftModel) needs LlamaContextConfig.maxSequences = 1"
-            }
+            requireModelPath(modelPath)
+            requireOneSequenceFor(options.draftModel, contextConfig)
             val engine = LlamaEngine(
                 modelPath,
                 backendConfig,
                 contextConfig,
-                options,
+                options.copy(loraAdapters = options.loraAdapters.toList()), // the caller may change theirs while it loads
                 bridges,
                 availableBackends,
                 dispatcherFactory,
@@ -1617,11 +1581,24 @@ public class LlamaEngine internal constructor(
     }
 }
 
+/** Rejects a [modelPath] that cannot name a file. */
+internal fun requireModelPath(modelPath: String) {
+    require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
+    require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
+}
+
+/** Rejects a [draftModel] with a context of several sequences, which speculative decoding does not support. */
+internal fun requireOneSequenceFor(draftModel: LlamaDraftModel?, contextConfig: LlamaContextConfig) {
+    require(draftModel == null || contextConfig.maxSequences == 1) {
+        "speculative decoding (LlamaEngineOptions.draftModel) needs LlamaContextConfig.maxSequences = 1"
+    }
+}
+
 /**
  * The native context parameters of a [LlamaEngine] context of [length] tokens: the generation context with the
  * [kvCache] types, or the embedding context (F16) when [kvCache] is `null`.
  */
-private fun llamaContextParams(
+internal fun llamaContextParams(
     backendConfig: BackendConfig,
     contextConfig: LlamaContextConfig,
     length: Int,
@@ -1647,33 +1624,6 @@ private fun llamaContextParams(
         maxOutputs = if (embeddings) 0 else contextConfig.maxOutputs ?: 0,
     )
 }
-
-/** The libmtmd parameters of a projector on [backend] for an engine built with [config] and [options]. */
-private fun projectorParams(config: BackendConfig, options: LlamaEngineOptions, backend: ComputeBackend): RawMtmdParams =
-    RawMtmdParams(
-        backend = LlamaBackendKind.of(backend),
-        threads = if (config.cpuThreads == BackendConfig.AUTO_THREADS) 0 else config.cpuThreads,
-        flashAttention = flashAttentionMode(config),
-        imageMinTokens = options.imageMinTokens,
-        imageMaxTokens = options.imageMaxTokens,
-        warmup = false,
-    )
-
-/** The public [LlamaModelInfo] of a `kggml_llama_model_get_info()` result, the model's [description] and [classifier]. */
-private fun RawModelInfo.toModelInfo(description: String, classifier: RawClassifier): LlamaModelInfo = LlamaModelInfo(
-    description = description,
-    vocabularySize = vocabularySize,
-    trainContextLength = trainContextLength,
-    embeddingSize = embeddingSize,
-    layerCount = layerCount,
-    parameterCount = parameterCount,
-    sizeBytes = sizeBytes,
-    bosToken = bos,
-    eosToken = eos,
-    hasEncoder = hasEncoder,
-    isReranker = classifier.reranker,
-    classifierLabels = classifier.labels,
-)
 
 /** The bytes of every array, in order, in one array. */
 private fun List<ByteArray>.concatenate(): ByteArray {

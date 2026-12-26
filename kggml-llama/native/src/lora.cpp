@@ -5,6 +5,7 @@
 // as typed statuses: a file that is not an adapter, another adapter type, another architecture, an activated LoRA,
 // or header keys of the wrong type (which llama.cpp's own reader would GGML_ASSERT on). The tensor name / shape checks
 // stay llama.cpp's.
+#include "compute_lock.hpp"
 #include "guard.hpp"
 #include "internal.hpp"
 
@@ -22,6 +23,7 @@
 
 kggml_llama_lora::~kggml_llama_lora() {
     if (adapter != nullptr) {
+        const kggml::llama::ComputeLock lock(owner);
         llama_adapter_lora_free(adapter);
     }
 }
@@ -176,7 +178,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_lora_load(kggml_llama_model * model, co
 
         auto lora = std::make_unique<kggml_llama_lora>();
         if (const auto s = kggml::llama::precheck(model, path, lora->info); s != KGGML_STATUS_OK) return s;
-        lora->adapter = llama_adapter_lora_init(model->model, path);
+        lora->owner = model;
+        {
+            const kggml::llama::ComputeLock lock(model);
+            lora->adapter = llama_adapter_lora_init(model->model, path);
+        }
         if (lora->adapter == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         (std::string("llama.cpp rejected the adapter '") + path +
@@ -184,7 +190,6 @@ KGGML_LLAMA_API kggml_status kggml_llama_lora_load(kggml_llama_model * model, co
                          "its buffer could not be allocated; see the native log")
                             .c_str());
         }
-        lora->owner = model;
         *out_lora = lora.release();
         return KGGML_STATUS_OK;
     });

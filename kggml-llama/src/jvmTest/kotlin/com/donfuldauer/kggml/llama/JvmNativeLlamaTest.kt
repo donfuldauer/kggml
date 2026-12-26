@@ -76,6 +76,30 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         }
     }
 
+    /** #415: the shared-model checks on `GPU_VULKAN`, under the conditions of [vulkanQuantizedKvCacheGeneratesTheCpuTokens]. */
+    @Test
+    fun vulkanEnginesShareOneModel() = runBlocking {
+        assumeTrue(System.getProperty("kggml.test.expectVulkanAddon").toBoolean(), "no -Pkggml.test.vulkanAddonDir")
+        val vulkan = BackendConfig(ComputeBackend.GPU_VULKAN, useDeviceProfile = false)
+        LlamaModel(modelPath, vulkan, LlamaModelOptions(allowBackendFallback = false)).use {
+            assertEquals(ComputeBackend.GPU_VULKAN, it.activeBackend)
+        }
+        assertLongEmbeddingMatchesTheCpu(vulkan)
+        NativeSharedModelChecks.enginesGenerateConcurrentlyWithTheirOwnSessions(modelPath, vulkan)
+        NativeSharedModelChecks.enginesOutliveTheModel(modelPath, vulkan)
+    }
+
+    /** A driver that computes wrongly on one engine (#568) must not look like a fault of the shared model. */
+    private suspend fun assertLongEmbeddingMatchesTheCpu(vulkan: BackendConfig) {
+        val context = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingPooling = LlamaPooling.MEAN)
+        val (cpu, gpu) = listOf(BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0), vulkan).map { config ->
+            LlamaEngine(modelPath, config, context, LlamaEngineOptions(allowBackendFallback = false)).use {
+                it.embed("z ab ab ab z z ab ab ab z")
+            }
+        }
+        cpu.forEachIndexed { i, value -> assertEquals(value, gpu[i], 0.01f, "one Vulkan engine differs from the CPU at value $i") }
+    }
+
     @Test
     fun kotlinHead32FixtureIsByteIdenticalToTheNativeTestModel() {
         val sha = MessageDigest.getInstance("SHA-256").digest(TinyLlamaModel.bytes(heads = 1)).joinToString("") { "%02x".format(it) }
