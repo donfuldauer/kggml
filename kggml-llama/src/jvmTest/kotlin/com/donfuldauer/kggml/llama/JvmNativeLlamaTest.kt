@@ -84,8 +84,20 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         LlamaModel(modelPath, vulkan, LlamaModelOptions(allowBackendFallback = false)).use {
             assertEquals(ComputeBackend.GPU_VULKAN, it.activeBackend)
         }
+        assertLongEmbeddingMatchesTheCpu(vulkan)
         NativeSharedModelChecks.enginesGenerateConcurrentlyWithTheirOwnSessions(modelPath, vulkan)
         NativeSharedModelChecks.enginesOutliveTheModel(modelPath, vulkan)
+    }
+
+    /** A driver that computes wrongly on one engine (#568) must not look like a fault of the shared model. */
+    private suspend fun assertLongEmbeddingMatchesTheCpu(vulkan: BackendConfig) {
+        val context = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingPooling = LlamaPooling.MEAN)
+        val (cpu, gpu) = listOf(BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0), vulkan).map { config ->
+            LlamaEngine(modelPath, config, context, LlamaEngineOptions(allowBackendFallback = false)).use {
+                it.embed("z ab ab ab z z ab ab ab z")
+            }
+        }
+        cpu.forEachIndexed { i, value -> assertEquals(value, gpu[i], 0.01f, "one Vulkan engine differs from the CPU at value $i") }
     }
 
     @Test

@@ -65,7 +65,8 @@ Android NDK's does not, and clang reported it as an unused variable (#197).
 Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`libvulkan-dev`) and `glslc` (the
 `glslc` package, or the NDK's when `ANDROID_NDK_HOME` is set); the module links the runtime's `libggml-base.so.1` and the
 user's `libvulkan.so.1`. Ggml ignores CPU-type Vulkan devices unless `GGML_VK_VISIBLE_DEVICES` selects one, which is how
-CI tests the module on Mesa's lavapipe.
+CI tests the module on Mesa's lavapipe. It sets
+`GGML_VK_DISABLE_COOPMAT=1` there, because `mul_mat` through cooperative matrices is wrong for some sizes on Mesa 26 (#568).
 
 Windows x64 uses the same pinned headers with the Vulkan SDK's loader import library (`vulkan-1.lib`) and `glslc`:
 `scripts/ci/setup/windows.ps1 -Vulkan` installs the pinned LunarG SDK (SHA-256 checked) when `VULKAN_SDK` does not
