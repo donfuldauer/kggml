@@ -234,6 +234,12 @@ CI_RULES: tuple[CiRule, ...] = (
         description="Test of the samples' kggml.sdk setting, run by the Ubuntu job's sample packaging steps only",
     ),
     CiRule(
+        category="scripts-test-failed-tests",
+        pattern=re.compile(r"^scripts/tests/test-failed-tests-not-cached\.sh$"),
+        platforms=frozenset({"linux"}),
+        description="Test that Gradle never caches a failed test run, run by the Ubuntu job after `./gradlew check`",
+    ),
+    CiRule(
         category="scripts-hygiene-and-local",
         pattern=re.compile(
             r"^(?:scripts/tests/.*|"
