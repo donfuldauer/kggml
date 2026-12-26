@@ -1008,9 +1008,11 @@ kggml_status prefill_grammar(kggml_llama_sampler & sampler) {
 kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const ScoreOutputs & out) {
     context->logits_valid = false;
     // The whole sequence (p0 = p1 = -1): supported by every memory type, unlike a partial removal.
-    if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id, -1, -1)) {
-        return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not clear the sequence");
-    }
+    const bool emptied = [&] {
+        const ComputeLock lock = memory_lock(context);
+        return llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id, -1, -1);
+    }();
+    if (!emptied) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not clear the sequence");
     const int32_t n_vocab = llama_vocab_n_tokens(context->owner->vocab);
     const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
     const int32_t first_output = out.first_scored - 1;
@@ -1117,7 +1119,10 @@ kggml_status embed_sequences(kggml_llama_context * context, const kggml_llama_to
     context->outputs_count = 0;
     context->seq_outputs.clear();
     if (abort_requested(context)) return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
-    llama_memory_clear(llama_get_memory(context->ctx), /*data=*/false);
+    {
+        const ComputeLock lock = memory_lock(context);
+        llama_memory_clear(llama_get_memory(context->ctx), /*data=*/false);
+    }
     context->shift_pending = false;
     llama_batch_ext * batch = context->batch;
     llama_batch_ext_clear(batch);
@@ -1388,6 +1393,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "model has no vocabulary");
         }
         model->uses_gpu = p.backend != KGGML_BACKEND_CPU;
+        model->edits_use_backend = kggml::llama::edits_use_backend(model->model);
         *out_model = model.release();
         return KGGML_STATUS_OK;
     });
@@ -1722,6 +1728,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             const llama_pos first = std::max<llama_pos>(pos0, stored_before + 1);
             if (first < pos0 + n_tokens) {
                 try {
+                    const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
                     static_cast<void>(llama_memory_seq_rm(memory, seq_id, first, pos0 + n_tokens));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
                 }
@@ -1794,6 +1801,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode_batch(kggml_llama_context * cont
         const auto roll_back = [&]() noexcept {
             for (int32_t i = 0; i < n_tokens; ++i) {
                 try {
+                    const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
                     static_cast<void>(
                         llama_memory_seq_rm(memory, seq_ids[i], ends[static_cast<size_t>(seq_ids[i])], -1));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
@@ -1866,6 +1874,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * con
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         }
         if (p0 < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "p0 must be >= 0");
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id < 0 ? -1 : seq_id, p0, p1 < 0 ? -1 : p1)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "partial sequence removal is not supported by this model's memory");
@@ -1883,6 +1892,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_cp(kggml_llama_context * con
         if (const auto s = kggml::llama::check_seq(context, seq_dst); s != KGGML_STATUS_OK) return s;
         if (seq_src == seq_dst) return fail(KGGML_STATUS_INVALID_ARGUMENT, "seq_src and seq_dst are the same sequence");
         llama_memory_t memory = llama_get_memory(context->ctx);
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         // Whole sequences only: every memory type can copy and remove those (a partial copy asserts in some).
         if (!llama_memory_seq_rm(memory, seq_dst, -1, -1)) {
             return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not empty seq_dst");
@@ -1943,6 +1953,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
                             .c_str());
         }
         const llama_pos end = n_keep + n_discard;
+        const kggml::llama::ComputeLock lock = kggml::llama::memory_lock(context);
         if (!llama_memory_seq_rm(memory, seq_id, n_keep, end)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "partial sequence removal is not supported by this model's memory");

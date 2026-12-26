@@ -38,9 +38,17 @@ private:
     bool aborted_ = false;
 };
 
+/// Whether llama.cpp writes to the backend when it removes cells from `model`'s cache, even without being asked to clear
+/// the data: the compressed cache of DeepSeek-V4 (llama_kv_cache_dsv4) does. Set once, when the model is loaded.
+bool edits_use_backend(const llama_model * model);
+
+/// Held around llama_memory_seq_rm / _seq_cp / _clear(data = false): the ComputeLock where edits_use_backend, which then
+/// waits its turn even after an abort, since the cache must not keep the cells. A no-op for every other model.
+[[nodiscard]] ComputeLock memory_lock(const kggml_llama_context * context) noexcept;
+
 /// llama_memory_clear() under the ComputeLock of the context's model. The data buffers are zeroed too, unless an abort is
 /// requested where the lock is needed: a cancelled engine then empties its cache without waiting for a turn. The cells
-/// alone decide what is read, so that is enough.
+/// alone decide what is read, so that is enough; a model with edits_use_backend always waits.
 void clear_memory_data(const kggml_llama_context * context);
 
 } // namespace kggml::llama

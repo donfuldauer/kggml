@@ -159,7 +159,11 @@ void reset_draft(kggml_llama_speculative * spec) noexcept {
 /// Drops positions >= `keep` of sequence 0 of `context`; clears the whole memory if a partial removal is refused.
 void truncate_seq0(kggml_llama_context * context, size_t keep) {
     llama_memory_t memory = llama_get_memory(context->ctx);
-    if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(keep), -1)) clear_memory_data(context);
+    const bool removed = [&] {
+        const ComputeLock lock = memory_lock(context);
+        return llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(keep), -1);
+    }();
+    if (!removed) clear_memory_data(context);
     context->logits_valid = false;
     context->outputs_count = 0;
 }

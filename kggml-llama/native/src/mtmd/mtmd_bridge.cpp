@@ -759,7 +759,8 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
                 try {
                     const bool decoded = i > 0 || llama_memory_seq_pos_max(memory, seq_id) > stored_before;
                     kggml_llama_addon_context_end_decode(context, 0, decoded ? 1 : 0);
-                    static_cast<void>(llama_memory_seq_rm(memory, seq_id, std::max(pos, stored_before + 1), -1));
+                    // The engine's function: it takes the compute lock where the removal uses the backend.
+                    static_cast<void>(kggml_llama_memory_seq_rm(context, seq_id, std::max(pos, stored_before + 1), -1));
                 } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
                 }
             };

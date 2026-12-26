@@ -45,6 +45,7 @@ struct kggml_llama_model {
     const llama_vocab * vocab = nullptr;
     bool holds_runtime_ref = false;
     int32_t backend = KGGML_BACKEND_CPU; // effective backend
+    bool edits_use_backend = false;      // removing cells writes KV cache data (memory_lock(), compute_lock.hpp)
     bool uses_gpu = false;
 
     kggml_llama_model() = default;

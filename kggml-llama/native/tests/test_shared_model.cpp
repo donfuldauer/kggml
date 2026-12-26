@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -202,6 +203,37 @@ protected:
 
 TEST_F(LlamaComputeLock, SerializedContextsGenerateWhatEachGeneratesAlone) {
     expect_concurrent_equals_alone(model_.get());
+}
+
+TEST_F(LlamaComputeLock, EditsThatUseTheBackendWaitForTheirTurnEvenWhenAborted) {
+    const auto ctx = make_context(model_.get(), small_context_params());
+    const auto prompt = letter_prompt(4);
+    using Edit = std::function<kggml_status()>;
+    const Edit edits[] = {
+        [&] { return kggml_llama_memory_seq_rm(ctx.get(), 0, 0, -1); },
+        [&] { return kggml_llama_memory_clear(ctx.get()); },
+    };
+    kggml_llama_test_force_compute_lock(2); // as for DeepSeek-V4
+    for (const Edit & edit : edits) {
+        kggml_llama_clear_abort(ctx.get());
+        ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        kggml_llama_addon_compute_lock * lock = nullptr;
+        ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model_.get(), nullptr, 0, &lock), KGGML_STATUS_OK);
+        kggml_llama_request_abort(ctx.get());
+        std::atomic<bool> done{false};
+        std::thread cleanup([&] {
+            EXPECT_EQ(edit(), KGGML_STATUS_OK);
+            done = true;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        EXPECT_FALSE(done.load()) << "the edit ran without the lock";
+        kggml_llama_addon_compute_lock_release(lock);
+        cleanup.join();
+        int32_t last = 0;
+        EXPECT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &last), KGGML_STATUS_OK);
+        EXPECT_EQ(last, -1);
+    }
 }
 
 TEST_F(LlamaComputeLock, AnAbortEndsTheWaitForTheLock) {
