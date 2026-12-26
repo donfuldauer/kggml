@@ -493,3 +493,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#551] On a physical iPhone, a Whisper Studio transcription on Metal whose app goes to the background while the
   model is still loading completes on the CPU, and the engine is back on Metal in the foreground (step 5) —
   [`samples/kggml-showcase/README.md` ("iOS background stress")](../samples/kggml-showcase/README.md#ios-background-stress-cpu_only-vs-metal)
+- [ ] [#568] On real GPUs that report `KHR_coopmat` (AMD, Intel, and NVIDIA with `GGML_VK_DISABLE_COOPMAT2=1`), ggml's
+  `MUL_MAT`, `MUL_MAT_ID` and `FLASH_ATTN_EXT` match the CPU with and without cooperative matrices —
+  [`kggml-runtime-vulkan/README.md` ("Cooperative matrices")](../kggml-runtime-vulkan/README.md#cooperative-matrices)

@@ -67,6 +67,35 @@ Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`
 user's `libvulkan.so.1`. Ggml ignores CPU-type Vulkan devices unless `GGML_VK_VISIBLE_DEVICES` selects one, which is how
 CI tests the module on Mesa's lavapipe.
 
+### Cooperative matrices
+
+On a GPU that reports `KHR_coopmat` (ggml prints it as `matrix cores` when it finds the device), ggml multiplies
+matrices with `VK_KHR_cooperative_matrix`. Kggml leaves this on.
+
+**Mesa's lavapipe computes wrong results with it** (#568, seen on Mesa 26.2.4): `mul_mat` leaves rows unwritten when the
+result does not fill whole 8x8 tiles. The fault is in Mesa's software rasterizer, not in ggml's shaders or in GPU drivers:
+llvmpipe treats a subgroup barrier as a barrier of the whole workgroup and drops the subgroups that still have work when
+the first one finishes ([mesa#16880](https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16880), open in December
+2026). Set the environment variable `GGML_VK_DISABLE_COOPMAT=1` before the runtime loads when you run on lavapipe.
+
+**Checking a real GPU:** ggml's own test compares the GPU with the CPU. In a checkout with its submodules, with a Vulkan
+driver, the Vulkan loader's development files, `glslc` and the SPIR-V headers installed (Debian / Ubuntu:
+`libvulkan-dev glslc spirv-headers`; Windows: the Vulkan SDK):
+
+```bash
+cmake -S kggml-runtime/native/third_party/ggml -B build/ggml-vulkan-ops -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_BUILD_TESTS=ON -DGGML_BUILD_EXAMPLES=OFF
+cmake --build build/ggml-vulkan-ops --target test-backend-ops
+export GGML_VK_DISABLE_COOPMAT2=1   # NVIDIA: use the KHR path, as builds whose glslc lacks NV_cooperative_matrix2 do
+build/ggml-vulkan-ops/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT
+GGML_VK_DISABLE_COOPMAT=1 build/ggml-vulkan-ops/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT
+```
+
+The first run must print `matrix cores: KHR_coopmat` and the second `matrix cores: none`; otherwise the check says nothing
+about cooperative matrices. Both must end without a `FAIL`. A case that fails only in the first run is a
+cooperative-matrix fault on that GPU and driver: open an issue with the case, the GPU, the driver version and the
+`ggml_vulkan:` device line.
+
 Windows x64 uses the same pinned headers with the Vulkan SDK's loader import library (`vulkan-1.lib`) and `glslc`:
 `scripts/ci/setup/windows.ps1 -Vulkan` installs the pinned LunarG SDK (SHA-256 checked) when `VULKAN_SDK` does not
 already point at one, and `native/scripts/build-windows-x64.cmd` (cmd, MSVC x64 developer prompt) builds and stages
