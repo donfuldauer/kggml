@@ -76,6 +76,8 @@ on:
       - "!scripts/tests/**"
       # Needs a JDK and the Android SDK, so this workflow's Ubuntu job runs it (ci_samples_packaging).
       - "scripts/tests/test-sample-sdk.sh"
+      # Same needs; the Ubuntu job runs it after `./gradlew check`.
+      - "scripts/tests/test-failed-tests-not-cached.sh"
       - "!scripts/bench/**"
       - "!.sauce/**"
       - "!kggml-benchmark/results/**"
@@ -428,6 +430,11 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
           ./scripts/ci/gradle-strict.sh check $NATIVE_GRADLE_ARGS
+
+      # Issue #571: a failed test run must never come back from the build cache as a pass.
+      - name: Test that failed tests are never cached (scripts/tests/test-failed-tests-not-cached.sh)
+        timeout-minutes: 10
+        run: ./scripts/tests/test-failed-tests-not-cached.sh
 
       # The BOM consumer check resolves what this build published to the build-local repository, so it needs the
       # publications from an earlier invocation (the configuration cache resolves while configuring): publish, then
