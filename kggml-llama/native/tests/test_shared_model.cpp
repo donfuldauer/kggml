@@ -169,8 +169,19 @@ TEST(LlamaSharedModel, ACpuModelNeedsNoComputeLock) {
     const auto model = load_tiny_model();
     ASSERT_TRUE(model);
     kggml_llama_addon_compute_lock * lock = nullptr;
-    EXPECT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, &lock), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, 0, &lock), KGGML_STATUS_OK);
     EXPECT_EQ(lock, nullptr);
+    kggml_llama_addon_compute_lock_release(lock);
+
+    // Unless its projector may run on OpenCL: a second turn then waits, until an abort.
+    const auto ctx = make_context(model.get(), small_context_params());
+    ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, 1, &lock), KGGML_STATUS_OK);
+    ASSERT_NE(lock, nullptr);
+    std::thread abort([&] { kggml_llama_request_abort(ctx.get()); });
+    kggml_llama_addon_compute_lock * second = nullptr;
+    EXPECT_EQ(kggml_llama_addon_compute_lock_acquire(nullptr, ctx.get(), 1, &second), KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(second, nullptr);
+    abort.join();
     kggml_llama_addon_compute_lock_release(lock);
 }
 
@@ -197,7 +208,7 @@ TEST_F(LlamaComputeLock, AnAbortEndsTheWaitForTheLock) {
     const auto ctx = make_context(model_.get(), small_context_params());
     const auto prompt = letter_prompt(4);
     kggml_llama_addon_compute_lock * lock = nullptr;
-    ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model_.get(), nullptr, &lock), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model_.get(), nullptr, 0, &lock), KGGML_STATUS_OK);
     ASSERT_NE(lock, nullptr);
     std::atomic<bool> done{false};
     std::thread decode([&] {

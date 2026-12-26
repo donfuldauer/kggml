@@ -37,16 +37,16 @@ bool needs_lock(const kggml_llama_model * model) noexcept {
 
 } // namespace
 
-ComputeLock::ComputeLock(const kggml_llama_model * model) noexcept {
-    if (!needs_lock(model)) return;
+ComputeLock::ComputeLock(const kggml_llama_model * model, bool always) noexcept {
+    if (!always && !needs_lock(model)) return;
     try {
         if (compute_turns().lock([] { return false; })) guard_.adopt(compute_turns());
     } catch (const std::system_error &) { // NOLINT(bugprone-empty-catch): only for a mutex misuse this class excludes
     }
 }
 
-ComputeLock::ComputeLock(const kggml_llama_context * context) noexcept {
-    if (!needs_lock(context->owner)) return;
+ComputeLock::ComputeLock(const kggml_llama_context * context, bool always) noexcept {
+    if (!always && !needs_lock(context->owner)) return;
     try {
         if (compute_turns().lock([context] { return abort_requested(context); })) {
             guard_.adopt(compute_turns());
@@ -71,15 +71,15 @@ void clear_memory_data(const kggml_llama_context * context) {
 extern "C" {
 
 KGGML_LLAMA_API kggml_status kggml_llama_addon_compute_lock_acquire(const kggml_llama_model * model,
-                                                                    const kggml_llama_context * context,
+                                                                    const kggml_llama_context * context, int32_t always,
                                                                     kggml_llama_addon_compute_lock ** out_lock) {
     *out_lock = nullptr;
     if (context != nullptr) {
-        kggml::llama::ComputeLock lock(context);
+        kggml::llama::ComputeLock lock(context, always != 0);
         if (lock.aborted()) return KGGML_STATUS_CANCELLED;
         if (lock.detach()) *out_lock = &kggml::llama::g_held;
     } else {
-        kggml::llama::ComputeLock lock(model);
+        kggml::llama::ComputeLock lock(model, always != 0);
         if (lock.detach()) *out_lock = &kggml::llama::g_held;
     }
     return KGGML_STATUS_OK;

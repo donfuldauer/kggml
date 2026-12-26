@@ -136,7 +136,9 @@ CPU threads (`details.threadsPerEngine`; with all of them each, ggml's busy-wait
 `concurrentTokensPerSecond` counts the tokens of all four over the wall time; `aloneTokensPerSecond` is one engine with
 all the threads. `engineRssMb` is the resident memory the second, third and fourth engine each added once it had
 generated (listed, not judged; Linux and Android), and `peakRssMb` covers the weights once plus every context. An engine
-that adds half of `details.weightsMb` or more makes the scenario `invalid`: the weights were not shared.
+that adds half of `details.weightsMb` or more makes the scenario `invalid`: the weights were not shared. Where resident
+memory cannot be read (macOS, Windows) that is not checked, and `details.weightsShared` is missing. `loadMs` is
+`LlamaModel.loadMs`: the weights, without any engine's context.
 
 **Step-cache workload (#423, report-only).** A diffusion entry with `"stepCache": true` adds `<id>-step-cache`
 (`--workload step-cache`): a 256×256 image, 20 Euler steps, `cfgScale = 5`, seed 42, first without a step cache and then

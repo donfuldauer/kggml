@@ -163,6 +163,7 @@ internal class LlamaModelTest {
                 assertEquals("warm-up failed", it.backendFallbackReason)
             }
         }
+        awaitCondition { failing.live.isEmpty() } // the fake frees no model while a context is live, whosever it is
         assertFailsWith<BackendUnavailableException> {
             openTestModel(failing, metal, metalAndCpu, LlamaModelOptions(allowBackendFallback = false))
         }

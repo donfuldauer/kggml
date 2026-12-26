@@ -73,6 +73,10 @@ internal class SharedModelBenchmark(
                     put("engines", JsonPrimitive(engines.size))
                     put("threadsPerEngine", JsonPrimitive(threads))
                     put("weightsMb", JsonPrimitive(weightsMb))
+                    // Only where every engine was measured: an unchecked scenario must not read as a verified one.
+                    if (engineMb.size == engines.size - 1) {
+                        put("weightsShared", JsonPrimitive(BenchmarkScenario.LlamaShared.sharesWeights(engineMb, weightsMb)))
+                    }
                     resident.first()?.let { put("oneEngineRssMb", JsonPrimitive(it)) }
                     resident.last()?.let { put("allEnginesRssMb", JsonPrimitive(it)) }
                 },

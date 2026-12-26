@@ -120,7 +120,7 @@ TEST(LlamaMtmdShared, AnAbortEndsTheWaitsForAnotherContextsImage) {
 
         // The first holds the projector and waits for the compute lock held here, the second waits for the projector.
         kggml_llama_addon_compute_lock * lock = nullptr;
-        ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, &lock), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_addon_compute_lock_acquire(model.get(), nullptr, 0, &lock), KGGML_STATUS_OK);
         ASSERT_NE(lock, nullptr);
         std::thread encoding(eval_image, first.get());
         await_waiters(0);

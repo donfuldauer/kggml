@@ -13,10 +13,10 @@ namespace kggml::llama {
 /// models on any other backend. Not recursive. It cannot cover other libraries that use OpenCL.
 class ComputeLock {
 public:
-    /// Waits as long as it takes.
-    explicit ComputeLock(const kggml_llama_model * model) noexcept;
+    /// Waits as long as it takes. `always` takes the lock whatever the model's backend, for work on another one.
+    explicit ComputeLock(const kggml_llama_model * model, bool always = false) noexcept;
     /// Gives up, unlocked, once an abort is requested on `context`: see aborted().
-    explicit ComputeLock(const kggml_llama_context * context) noexcept;
+    explicit ComputeLock(const kggml_llama_context * context, bool always = false) noexcept;
     ~ComputeLock() = default;
 
     ComputeLock(const ComputeLock &) = delete;
