@@ -14,6 +14,8 @@
 //   (C++ all the way; every Android library uses the shared libc++; MSVC's /EHsc could not unwind through
 //   ggml's extern "C" API, but ggml-opencl is built for Android only), which can fail the load and fall back to the CPU
 //   instead of the process dying. graph_compute keeps upstream's abort.
+// The entry points that create, compile kernels for or count references to the device's one shared backend context hold
+// the same mutex in a non-throwing scope (#564).
 //
 // NOT a public header: never installed. The patched ggml-opencl.cpp includes it by absolute path; the runtime's CTest
 // suite tests it with a fake backend buffer (test_backend_transfer.cpp). Header-only and hidden-visibility (each

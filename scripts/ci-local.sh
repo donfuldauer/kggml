@@ -485,13 +485,14 @@ for step in "${all_steps[@]}"; do
       ;;
     native)
       # The runtime and the changed engines (native_modules). The engines link the runtime, so it is always built,
-      # but tested and audited only when it is in scope; a GPU add-on alone has no host build here.
+      # but tested and audited only when it is in scope; a GPU add-on alone has no host build here, except that the
+      # runtime's CTest suite tests the patched OpenCL backend on a stub (kggml-runtime/native/tests/opencl, #564).
       host_engines=()
       for engine in whisper llama diffusion upscaler transcribe; do
         if jvm_in "${engine}"; then host_engines+=("${engine}"); fi
       done
       run_step jni-crit ./scripts/ci/check-jni-critical.sh
-      if [[ "${native_modules}" != "all" && ${#host_engines[@]} -eq 0 ]]; then
+      if [[ "${native_modules}" != "all" && ${#host_engines[@]} -eq 0 ]] && ! native_in opencl; then
         echo "native: no host native module changed (native_modules: ${native_modules}); host builds skipped"
         continue
       fi
@@ -500,6 +501,9 @@ for step in "${all_steps[@]}"; do
         run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
         run_step audit ./scripts/ci/audit-host-linkage.sh
         run_step cpu-static ./scripts/ci/test-cpu-static-variants.sh
+        tidy_modules+=(kggml-runtime)
+      elif native_in opencl; then
+        run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
         tidy_modules+=(kggml-runtime)
       else
         run_step native ./kggml-runtime/native/scripts/build-host.sh --skip-ctest ${clean_flag[@]+"${clean_flag[@]}"}

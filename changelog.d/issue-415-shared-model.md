@@ -5,4 +5,4 @@
 
 ### Fixes
 
-- **Several `LlamaEngine`s on OpenCL at the same time** (#415, `kggml-llama`): ggml's OpenCL backend cannot compute for two contexts at once, so engines on `GPU_OPENCL` could disturb each other's decodes; they now take turns.
+- **Several `LlamaEngine`s on OpenCL at the same time** (#415, `kggml-llama`): engines on `GPU_OPENCL` now take turns decode by decode, in order, and cancelling one that waits ends its wait at once.

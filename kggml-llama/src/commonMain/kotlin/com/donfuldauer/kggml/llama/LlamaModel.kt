@@ -148,7 +148,7 @@ internal class LlamaEnvironment(
  * **Independent engines.** Every engine has its own session, sampling, LoRA scales, embedding contexts and thread, and
  * is used and closed like one created with the [LlamaEngine] factory. Engines generate at the same time and share the
  * CPU cores or the GPU while they do, so each is slower than alone. They take turns in two cases: on the OpenCL
- * backend, which cannot compute for two contexts at once, every decode waits for the one running; and on every backend
+ * backend, which computes one graph at a time, every decode waits for the one running; and on every backend
  * one image or audio clip is encoded at a time per projector. Cancelling or closing an engine that waits ends the wait.
  *
  * **Lifetime.** The weights stay loaded until the model *and* every engine created from it are closed, in any order:

@@ -3,3 +3,9 @@
 # Only upstream code (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp, GoogleTest) may be suppressed here, one
 # entry per finding, each preceded by a comment naming the upstream file/function and why it cannot be fixed in this
 # repository. Never suppress a finding in first-party code (kggml-*/native/src, kggml-*/native/jni): fix it.
+
+# ggml-opencl.cpp, ggml_cl_init() / load_cl_kernels(): the device's one backend context and its kernels are created on
+# first use and kept until the process ends (upstream never deletes them; ggml_cl_free only releases the image pools).
+# Only the stub OpenCL test (kggml-runtime/native/tests/opencl, #564) runs this code on a host.
+leak:^ggml_cl_init
+leak:^load_cl_kernels
