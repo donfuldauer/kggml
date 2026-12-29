@@ -38,6 +38,11 @@
 # whisper_init_with_params_no_state() only deletes the context, which leaks the weight buffers and ggml contexts. The
 # patched copy releases it with whisper_free().
 #
+# #578: whisper_backend_init_gpu() (every context, state and VAD creation) put whisper.cpp's logger back into ggml with
+# ggml_log_set(), an unsynchronized process-wide write that raced between engines loading at the same time and replaced
+# a logger another engine had installed since. The patched copy leaves ggml's logger alone: install_log_filter()
+# (src/kggml_whisper.cpp) sets it once per process, before the first model loads.
+#
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
 #
@@ -297,6 +302,30 @@ function(kggml_patch_whisper src_dir out_dir)
         "${_patched}"
     )
 
+    # #578: loading a model no longer writes ggml's process-wide logger.
+    set(_logger_needle
+        "static ggml_backend_t whisper_backend_init_gpu(const whisper_context_params & params) {
+    ggml_log_set(g_state.log_callback, g_state.log_callback_user_data);
+"
+    )
+    string(FIND "${_patched}" "${_logger_needle}" _at)
+    string(FIND "${_patched}" "${_logger_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#578): expected one ggml_log_set() at the start of whisper_backend_init_gpu; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_logger_needle}"
+        "static ggml_backend_t whisper_backend_init_gpu(const whisper_context_params & params) {
+    // kggml #578: ggml's process-wide logger is set once, by install_log_filter() (upstream set it here every time).
+"
+        _patched
+        "${_patched}"
+    )
+
     # #301: the abortable language detection wrapper is appended; the static function it calls must exist once.
     set(_detect_needle "static int whisper_lang_auto_detect_internal(")
     string(LENGTH "${_patched}" _before)
@@ -415,7 +444,7 @@ int kggml_upstream_vad_n_window(const struct whisper_vad_context * vctx) {
 
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274, #300, #301, #302, #399, #413, #418: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301, #302, #399, #413, #418, #578: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,

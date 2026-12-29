@@ -1556,8 +1556,8 @@ kggml_status init_context(ModelInput & input, const kggml_whisper_context_params
         return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
     }
     context->holds_runtime_ref = true;
-    // whisper.cpp puts its own logger back into ggml whenever it creates a backend; give it ggml's current logger
-    // (the runtime's logcat logger on Android, #220), behind the filter of whisper's per-call VAD lines (#302).
+    // Once per process: puts the filter of whisper's per-call VAD lines (#302) in front of ggml's current logger (the
+    // runtime's logcat logger on Android, #220). Loading a model writes no logger after that (#578).
     install_log_filter();
 
     if (p.backend == KGGML_BACKEND_COREML) {
