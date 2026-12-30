@@ -100,9 +100,11 @@ internal object NativeTempDirs {
      * [owner]'s own directories.
      */
     fun sweep(parent: Path, owner: UserPrincipal) {
-        if (!keepsEntriesOf(parent, owner)) return
         try {
-            Files.newDirectoryStream(parent) { DIRECTORY_NAME.matches(it.fileName.toString()) }.use { dirs ->
+            // Without links, which could be pointed elsewhere while the sweep runs.
+            val directory = parent.toRealPath()
+            if (!keepsEntriesOf(directory, owner)) return
+            Files.newDirectoryStream(directory) { DIRECTORY_NAME.matches(it.fileName.toString()) }.use { dirs ->
                 for (dir in dirs) {
                     if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) && ownerOf(dir) == owner) deleteIfUnused(dir)
                 }
