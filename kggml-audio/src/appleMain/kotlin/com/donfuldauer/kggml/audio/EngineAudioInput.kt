@@ -28,15 +28,17 @@ internal expect fun appleSessionControl(): AudioSessionControl
 
 /**
  * An `AVAudioEngine` input-node tap at the hardware format, converted by an `AVAudioConverter` to the requested
- * format. [start] builds both for the current hardware format, so a restart after a configuration change (a route
- * change: speaker, headset, Bluetooth HFP) follows the new hardware format.
+ * format. [start] makes a new engine, tap and converter for the current hardware format, so a restart after a
+ * configuration change (a route change: speaker, headset, Bluetooth HFP) follows the new hardware format, and no
+ * capture ever starts an engine that a media services reset has orphaned.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class) // NSError out-parameters, ObjC blocks.
 internal class EngineAudioInput : AudioInput {
-    private var engine = AVAudioEngine()
+    private var engine: AVAudioEngine? = null
     private var configurationObserver: NSObjectProtocol? = null
 
     override fun start(format: CaptureFormat, tapMs: Int, listener: AudioInputListener) {
+        val engine = AVAudioEngine().also { this.engine = it }
         val input = engine.inputNode
         val hardware = input.outputFormatForBus(BUS)
         if (hardware.sampleRate <= 0.0 || hardware.channelCount == 0u) {
@@ -83,14 +85,17 @@ internal class EngineAudioInput : AudioInput {
     override fun stop() {
         configurationObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
         configurationObserver = null
-        engine.inputNode.removeTapOnBus(BUS)
-        engine.stop()
+        engine?.run {
+            inputNode.removeTapOnBus(BUS)
+            stop()
+        }
+        engine = null
     }
 
-    override fun recreate() {
+    override fun abandon() {
         configurationObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
         configurationObserver = null
-        engine = AVAudioEngine() // the old one is orphaned: nothing may be called on it any more
+        engine = null // orphaned: nothing may be called on it any more
     }
 
     internal companion object {

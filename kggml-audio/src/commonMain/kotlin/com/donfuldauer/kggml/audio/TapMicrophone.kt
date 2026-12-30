@@ -87,18 +87,19 @@ internal interface AudioInputListener {
 /** A push-based input (an `AVAudioEngine` input-node tap and its converter). */
 internal interface AudioInput {
     /**
-     * Starts delivering audio converted to [format] to [listener], in taps of about [tapMs] milliseconds.
+     * Starts delivering audio converted to [format] to [listener], in taps of about [tapMs] milliseconds. Every start
+     * makes new platform audio objects: a media services reset kills the existing ones, also while nothing captures.
      *
      * @throws AudioCaptureException [AudioCaptureException.Reason.DEVICE_LOST] when there is no input, or
      *   [AudioCaptureException.Reason.UNAVAILABLE] when it cannot start.
      */
     fun start(format: CaptureFormat, tapMs: Int, listener: AudioInputListener)
 
-    /** Stops delivering audio; no listener call follows its return. */
+    /** Stops delivering audio and drops the platform's audio objects; no listener call follows its return. */
     fun stop()
 
-    /** Drops the platform's audio objects, dead after a media services reset, so that [start] makes new ones. */
-    fun recreate()
+    /** [stop] after a media services reset: drops the dead platform audio objects without calling them. */
+    fun abandon()
 }
 
 /**
@@ -111,8 +112,9 @@ internal interface AudioInput {
  * - an interruption ends capture with [AudioCaptureException.Reason.INTERRUPTED];
  * - a configuration change restarts the input for the new hardware format, transparently. While the system switches
  *   devices there may be no usable input for a moment (0 Hz while a Bluetooth headset connects), so a failed restart is
- *   repeated after each of [RESTART_DELAYS_MS]; when there is still no input, capture ends with
- *   [AudioCaptureException.Reason.DEVICE_LOST];
+ *   repeated after each of [RESTART_DELAYS_MS]; then capture ends with the last failure,
+ *   [AudioCaptureException.Reason.DEVICE_LOST] without an input or [AudioCaptureException.Reason.UNAVAILABLE] when it
+ *   does not start;
  * - a media services reset activates the session again and restarts a new input the same way.
  *
  * Restarts run in the capture's scope on [restartContext], never on the thread that delivers the notification: for
@@ -198,7 +200,7 @@ internal class TapMicrophone(
         /** One pending restart is enough for any number of notifications: it reads the then current hardware format. */
         private val restarts = Channel<Unit>(Channel.CONFLATED)
 
-        /** Set by a media services reset until a restart has replaced the dead audio objects. */
+        /** Set by a media services reset until the dead audio objects are dropped. */
         private val servicesReset = AtomicBoolean(false)
 
         fun start() = lock.withLock { input.start(format, tapMs, this) }
@@ -206,7 +208,7 @@ internal class TapMicrophone(
         fun close() = lock.withLock {
             closed = true
             val _ = restarts.close() // false when already closed
-            input.stop()
+            if (servicesReset.load()) input.abandon() else input.stop()
         }
 
         override fun onSamples(samples: FloatArray) = assembler.add(samples) { chunk -> sink.onChunk(chunk) }
@@ -240,13 +242,7 @@ internal class TapMicrophone(
         private fun restart(): Throwable? = try {
             lock.withLock {
                 if (!closed) {
-                    if (servicesReset.load()) {
-                        reactivateSession()
-                        input.recreate()
-                        servicesReset.store(false)
-                    } else {
-                        input.stop()
-                    }
+                    if (servicesReset.exchange(false)) recoverFromReset() else input.stop()
                     input.start(format, tapMs, this)
                 }
             }
@@ -255,6 +251,21 @@ internal class TapMicrophone(
             @Suppress("TooGenericExceptionCaught") e: Throwable, // Reported to the collector, typed.
         ) {
             e
+        }
+
+        /**
+         * The reset was taken off [servicesReset] before, so another one arriving meanwhile is served by the restart it
+         * queued. When this fails, the repeated restart has to do it again.
+         */
+        private fun recoverFromReset() {
+            var recovered = false
+            try {
+                input.abandon()
+                reactivateSession()
+                recovered = true
+            } finally {
+                if (!recovered) servicesReset.store(true)
+            }
         }
 
         override fun onError(error: Throwable) = sink.onError(error)

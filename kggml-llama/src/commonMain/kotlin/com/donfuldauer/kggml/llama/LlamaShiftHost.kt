@@ -46,6 +46,8 @@ internal suspend fun LlamaEngine.throwNativeError(status: Int, error: InferenceE
     throw error
 }
 
+internal const val NUL_WITH_MEDIA: String = "a prompt with media must not contain NUL (U+0000)"
+
 /**
  * Tokenizes a multimodal prompt (media preprocessed in memory) with [projector] and returns the chunks handle. Each
  * media item is checked against what [loaded]'s projector accepts first, so the native side never sees an image
@@ -57,7 +59,7 @@ internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: Loade
     }
     // libmtmd takes the prompt as a C string: everything after a NUL would be dropped (#535).
     val rejection = mediaRejection(prompt.media, loaded)
-        ?: "a prompt with media must not contain NUL (U+0000)".takeIf { '\u0000' in prompt.text }
+        ?: NUL_WITH_MEDIA.takeIf { '\u0000' in prompt.text }
     if (rejection != null) throw InvalidInputException(rejection)
     val text = prompt.textWithMarkers(mtmdDefaultMarker())
     val result = mtmdTokenize(projector, text, prompt.media.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)

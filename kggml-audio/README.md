@@ -62,7 +62,7 @@ dangerous permission to every app that links it. Request it before collecting `f
 - A route change (speaker, headset, AirPods / Bluetooth HFP at 16 or 8 kHz) rebuilds the input tap and converter for
   the new hardware format without interrupting the flow, which keeps delivering the configured format. While no input
   is usable (a headset that is still connecting), the restart is repeated for about 3 seconds; then the flow ends with
-  `DEVICE_LOST`.
+  `DEVICE_LOST`, or with `UNAVAILABLE` when there is an input but the audio engine does not start.
 - When iOS restarts its media services, the session is activated again (unless `UNMANAGED`) and capture continues with
   a new engine.
 - Background capture needs the `audio` background mode (`UIBackgroundModes`) and an active session, and Whisper must

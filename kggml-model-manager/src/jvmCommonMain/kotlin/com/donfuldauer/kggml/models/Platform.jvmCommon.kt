@@ -99,7 +99,7 @@ public object JavaModelFileSystem : ModelFileSystem {
         @ExperimentalKggmlApi
         override fun sync() = try {
             out.flush()
-            out.fd.sync()
+            out.channel.force(true) // unlike FileDescriptor.sync(), also flushes the drive's cache on macOS (F_FULLFSYNC)
         } catch (e: IOException) {
             throw ModelFileSystemException("sync failed: ${e.message}", e)
         }

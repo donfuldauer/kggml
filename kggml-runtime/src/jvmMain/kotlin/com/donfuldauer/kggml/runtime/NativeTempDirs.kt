@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.UserPrincipal
 
 /**
  * The private temporary directories bundled native libraries are extracted to.
@@ -42,16 +43,30 @@ internal object NativeTempDirs {
     /** Creates a private directory named [prefix] and a number in [parent] (the system's temporary directory). */
     @Synchronized
     fun create(prefix: String, parent: Path = systemTempDir()): File {
+        val dir = createMarked(prefix, parent)
         if (!swept) {
             swept = true
-            sweep(parent)
+            ownerOf(dir)?.let { sweep(parent, it) }
         }
+        return dir.toFile()
+    }
+
+    private fun createMarked(prefix: String, parent: Path): Path {
         repeat(CREATE_ATTEMPTS - 1) {
             val dir = Files.createTempDirectory(parent, prefix)
-            if (markInUse(dir)) return dir.toFile()
+            if (markInUse(dir)) return dir
         }
         // Without its in-use file: such a directory is never swept.
-        return Files.createTempDirectory(parent, prefix).toFile().apply { deleteOnExit() }
+        return Files.createTempDirectory(parent, prefix).apply { toFile().deleteOnExit() }
+    }
+
+    /** The owner of [path] itself, never of a link's target; `null` when the file system does not tell. */
+    private fun ownerOf(path: Path): UserPrincipal? = try {
+        Files.getOwner(path, LinkOption.NOFOLLOW_LINKS)
+    } catch (_: IOException) {
+        null
+    } catch (_: UnsupportedOperationException) {
+        null
     }
 
     /**
@@ -73,11 +88,17 @@ internal object NativeTempDirs {
         }
     }
 
-    /** Deletes the directories in [parent] whose process has ended. Best effort: never throws. */
-    fun sweep(parent: Path) {
+    /**
+     * Deletes the directories of [owner], this process's user, in [parent] whose process has ended. Best effort: never
+     * throws. A directory of another user is left alone: that user could replace it by a link to one of [owner]'s
+     * directories while it is emptied. Nobody else can do that to [owner]'s own (a shared temporary directory is sticky).
+     */
+    fun sweep(parent: Path, owner: UserPrincipal) {
         try {
             Files.newDirectoryStream(parent) { DIRECTORY_NAME.matches(it.fileName.toString()) }.use { dirs ->
-                for (dir in dirs) if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) deleteIfUnused(dir)
+                for (dir in dirs) {
+                    if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) && ownerOf(dir) == owner) deleteIfUnused(dir)
+                }
             }
         } catch (_: IOException) {
             // Not readable: nothing is swept.
@@ -100,7 +121,7 @@ internal object NativeTempDirs {
             }
             Files.delete(dir)
         } catch (_: IOException) {
-            // Another user's directory, or another process is sweeping it.
+            // Another process is sweeping it.
         }
     }
 

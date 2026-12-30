@@ -258,7 +258,8 @@ internal class ChatTemplateCache {
 
 /**
  * The first message-list rule [messages] break, or `null`: not empty, a final USER message or an ASSISTANT message to
- * continue ([requireUserLast]), and SYSTEM messages only before the first other message.
+ * continue ([requireUserLast]), SYSTEM messages only before the first other message, and with media no NUL character:
+ * libmtmd and the builtin formats read C strings, so the text after it would be dropped (#535).
  */
 internal fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boolean): String? {
     val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
@@ -268,6 +269,7 @@ internal fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boo
         requireUserLast && messages.last().role == ChatRole.SYSTEM ->
             "the last message must be a USER message, or an ASSISTANT message to continue, was ${messages.last().role}"
         late != null -> "SYSTEM message $late follows a non-system message; system messages must come first"
+        messages.any { it.media.isNotEmpty() } && messages.any { '\u0000' in it.content } -> NUL_WITH_MEDIA
         else -> null
     }
 }

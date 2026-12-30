@@ -191,7 +191,7 @@ class TapMicrophoneTest {
         val received = mutableListOf<FloatArray>()
         val job = launch { MicrophoneCapture(config, tap(session, input)).frames().take(1).collect { received += it } }
         session.onReset!!.invoke()
-        assertEquals(listOf("start:16000/1/10", "recreate", "start:16000/1/10"), input.calls)
+        assertEquals(listOf("start:16000/1/10", "abandon", "start:16000/1/10"), input.calls)
         assertEquals(2, session.calls.count { it == "activate:RECORD" }, "${session.calls}")
         input.listener!!.onSamples(ramp(0, 160))
         job.join()
@@ -201,13 +201,58 @@ class TapMicrophoneTest {
     }
 
     @Test
+    fun aSecondResetDuringARestartIsServedToo() = runTest(StandardTestDispatcher()) {
+        val session = FakeSession()
+        val input = FakeInput()
+        val job = launch { MicrophoneCapture(config, tap(session, input)).frames().collect() }
+        runCurrent()
+        input.onAbandon = {
+            input.onAbandon = {}
+            session.onReset!!.invoke() // while the first reset is served
+        }
+        session.onReset!!.invoke()
+        runCurrent()
+        val start = "start:16000/1/10"
+        assertEquals(listOf(start, "abandon", start, "abandon", start), input.calls)
+        assertEquals(3, session.calls.count { it == "activate:RECORD" }, "${session.calls}")
+        job.cancel()
+    }
+
+    @Test
+    fun aResetWhoseSessionCannotBeActivatedYetIsServedAgain() = runTest(StandardTestDispatcher()) {
+        val session = FakeSession()
+        val input = FakeInput()
+        val job = launch { MicrophoneCapture(config, tap(session, input)).frames().collect() }
+        runCurrent()
+        session.activateError = AudioCaptureException(AudioCaptureException.Reason.UNAVAILABLE, "busy")
+        session.onReset!!.invoke()
+        runCurrent()
+        session.activateError = null
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("start:16000/1/10", "abandon", "abandon", "start:16000/1/10"), input.calls)
+        job.cancel()
+    }
+
+    @Test
+    fun aCaptureEndingBeforeItsResetIsServedNeverCallsTheDeadInput() = runTest(StandardTestDispatcher()) {
+        val session = FakeSession()
+        val input = FakeInput()
+        val job = launch { MicrophoneCapture(config, tap(session, input)).frames().collect() }
+        runCurrent()
+        session.onReset!!.invoke()
+        job.cancel()
+        job.join()
+        assertEquals(listOf("start:16000/1/10", "abandon"), input.calls)
+    }
+
+    @Test
     fun aMediaServicesResetLeavesAnUnmanagedSessionAlone() = runTest(UnconfinedTestDispatcher()) {
         val session = FakeSession()
         val input = FakeInput()
         val unmanaged = config.copy(appleSession = AppleAudioSession.UNMANAGED)
         val job = launch { MicrophoneCapture(unmanaged, tap(session, input)).frames().collect() }
         session.onReset!!.invoke()
-        assertEquals(listOf("start:16000/1/10", "recreate", "start:16000/1/10"), input.calls)
+        assertEquals(listOf("start:16000/1/10", "abandon", "start:16000/1/10"), input.calls)
         assertTrue(session.calls.none { it.startsWith("activate") }, "${session.calls}")
         job.cancel()
     }

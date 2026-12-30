@@ -12,7 +12,7 @@
 - **Microphone capture recovers from audio system changes** (#529, #530, `:kggml-audio`): on iOS a capture continues after the system's media services were reset and when a new route needs a moment to become ready, and on iOS and macOS a route change during start or stop can no longer deadlock.
 - **Downloads on Apple platforms are streamed** (#532, `:kggml-model-manager`): `NSURLSessionHttpTransport` holds a few megabytes of a response at most, also when a server ignores `Range` and sends the whole file, on every supported OS version.
 - **Read errors are not the end of a file** (#533, `:kggml-model-manager`): on Apple platforms a failed read of a model file throws `ModelFileSystemException`, and `Sha256` never returns the hash of only a part of a file.
-- **Finished downloads survive a power loss** (#539, `:kggml-model-manager`): a file's bytes are written to the storage device before it gets its final name.
+- **No incomplete model after a power loss** (#539, `:kggml-model-manager`): a download's bytes are on the storage device before the file gets its final name. If the power fails before the new name is stored, the `.part` file is still there and the download resumes from it.
 - **NUL characters in multimodal prompts** (#535, `kggml-llama`): a prompt with media that contains a NUL character fails with `InvalidInputException` on every platform. On Apple platforms the text after it was dropped silently.
 - **Silero VAD follow-ups** (#467, `kggml-whisper`): a stream keeps its voice detector when the engine reloads its model, so the VAD file may be gone by then, and in the C ABI a detection retried after `BUFFER_TOO_SMALL` honours an abort and never returns the regions of earlier audio.
 

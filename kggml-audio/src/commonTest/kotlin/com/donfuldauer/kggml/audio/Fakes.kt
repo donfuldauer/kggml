@@ -104,6 +104,7 @@ internal class FakeInput : AudioInput {
     var startError: (() -> Throwable)? = null
     var onStart: (AudioInputListener) -> Unit = {}
     var beforeStart: () -> Unit = {}
+    var onAbandon: () -> Unit = {}
 
     override fun start(format: CaptureFormat, tapMs: Int, listener: AudioInputListener) {
         calls += "start:${format.sampleRate}/${format.channels}/$tapMs"
@@ -118,9 +119,10 @@ internal class FakeInput : AudioInput {
         listener = null
     }
 
-    override fun recreate() {
-        calls += "recreate"
+    override fun abandon() {
+        calls += "abandon"
         listener = null
+        onAbandon()
     }
 }
 

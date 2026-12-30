@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.UserPrincipal
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +27,9 @@ class NativeTempDirsTest {
         if (inUse != null) File(this, inUse).writeText("")
     }
 
-    private fun sweep() = NativeTempDirs.sweep(parent.toPath())
+    private val owner = Files.getOwner(parent.toPath())
+
+    private fun sweep() = NativeTempDirs.sweep(parent.toPath(), owner)
 
     @Test
     fun directoriesOfEndedProcessesAreDeleted() {
@@ -59,7 +62,7 @@ class NativeTempDirsTest {
         sweep(missing = File(parent, "missing"))
     }
 
-    private fun sweep(missing: File) = NativeTempDirs.sweep(missing.toPath()) // must not throw
+    private fun sweep(missing: File) = NativeTempDirs.sweep(missing.toPath(), owner) // must not throw
 
     @Test
     fun createdDirectoriesSurviveASweepOfTheirOwnProcess() {
@@ -70,6 +73,13 @@ class NativeTempDirsTest {
         assertTrue(File(first, "library").isFile)
         assertTrue(second.isDirectory)
         assertEquals(1, second.list().orEmpty().size, "the in-use file: ${second.list()?.toList()}")
+    }
+
+    @Test
+    fun aDirectoryOfAnotherUserIsKept() {
+        val dir = leftover("kggml-native-1")
+        NativeTempDirs.sweep(parent.toPath(), UserPrincipal { "somebody else" })
+        assertTrue(File(dir, "ggml-base.dll").isFile)
     }
 
     @Test
