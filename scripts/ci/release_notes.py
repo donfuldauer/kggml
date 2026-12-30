@@ -514,6 +514,20 @@ def render(version: str, unreleased: bool, require_previous: bool) -> str:
     return fill_template(template, values, flags)
 
 
+def open_fence(lines: list[str]) -> str:
+    """The line that closes the code block `lines` end in (the opener's indentation and characters), or ""."""
+    fence = ""
+    for line in lines:
+        m = verify_docs.FENCE.match(line)
+        if not m:
+            continue
+        if not fence:
+            fence = m[1] + m[2]
+        elif m[2].startswith(fence.strip()) and not m[3].strip():
+            fence = ""
+    return fence
+
+
 def shorten(notes: str, version: str, limit: int) -> str:
     """The notes, cut after a whole line when they are longer than `limit`, with a last line that says so."""
     if len(notes) <= limit:
@@ -522,15 +536,14 @@ def shorten(notes: str, version: str, limit: int) -> str:
         "\n\n**Preview cut here: the full notes are too long for this page.** "
         f"Read the {version} section of `CHANGELOG.md`.\n"
     )
-    fence = "\n```"
-    room = limit - len(end) - len(fence)
-    cut = notes.rfind("\n", 0, room + 1) if room > 0 else -1
-    if cut <= 0:
-        raise NotesError(f"--max-chars {limit}: too small for any of the notes")
-    kept = notes[:cut].rstrip()
-    if sum(line.startswith("```") for line in kept.splitlines()) % 2:
-        kept += fence
-    return kept + end
+    lines = notes[: max(limit, 0) + 1].split("\n")[:-1]
+    while lines:
+        fence = open_fence(lines)
+        short = "\n".join(lines).rstrip() + (f"\n{fence}" if fence else "") + end
+        if len(short) <= limit:
+            return short
+        lines.pop()
+    raise NotesError(f"--max-chars {limit}: too small for any of the notes")
 
 
 # --------------------------------------------------------------------------------------------------------------
