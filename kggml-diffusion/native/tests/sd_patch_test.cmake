@@ -314,6 +314,13 @@ if(NOT EXISTS "${KGGML_SD_WORK_DIR}/ok/util.cpp")
     message(FATAL_ERROR "util.cpp was not copied next to the patched preprocessing.hpp")
 endif()
 
+# #578: log_printf() of the util.cpp copy formats into a buffer per thread.
+file(READ "${KGGML_SD_WORK_DIR}/ok/util.cpp" _patched_util)
+string(FIND "${_patched_util}" "    thread_local static char log_buffer[LOG_BUFFER_SIZE + 1];" _log_buffer)
+if(_log_buffer EQUAL -1)
+    message(FATAL_ERROR "the patched util.cpp lacks the #578 thread-local log buffer")
+endif()
+
 # #419: a copy without one of the patched ControlNet or Canny sites makes the patch fail, naming #419.
 set(_index 0)
 foreach(

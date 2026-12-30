@@ -1008,13 +1008,19 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     endforeach()
 endfunction()
 
-# #419: writes the corrected preprocessing.hpp (preprocess_canny()) and, so that its quoted include finds it, a verbatim
-# util.cpp next to it. Apart from kggml_patch_stable_diffusion(): :kggml-upscaler has a util.cpp of its own (#292).
+# #419: writes the corrected preprocessing.hpp (preprocess_canny()) and, so that its quoted include finds it, a copy of
+# util.cpp next to it. #578: that copy's log_printf() formats into a buffer per thread; upstream's threads, such as those
+# loading a model's tensors, all wrote one static buffer. Apart from kggml_patch_stable_diffusion(): :kggml-upscaler has a util.cpp of its own (#292).
 function(kggml_patch_sd_preprocessing src_dir out_dir)
     file(READ "${src_dir}/preprocessing.hpp" _preprocessing)
     _kggml_sd_patch_canny(_preprocessing)
     _kggml_sd_write_if_changed("${out_dir}/preprocessing.hpp" "${_preprocessing}")
     file(READ "${src_dir}/util.cpp" _util)
+    _kggml_sd_replace_once(_util
+        "    static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
+        "    // kggml #578: one buffer per thread (upstream shared one between every thread that logs).\n    thread_local static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
+        "#578 util.cpp thread-local log buffer"
+    )
     _kggml_sd_write_if_changed("${out_dir}/util.cpp" "${_util}")
 endfunction()
 

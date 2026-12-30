@@ -1,5 +1,6 @@
 // Whisper models loaded from a descriptor range and from memory (#418): the same transcription as from the path,
 // range / truncation errors, and what a load does to the caller's descriptor.
+#include "ggml.h"
 #include "kggml_whisper.h"
 #include "tiny_model.hpp"
 
@@ -237,6 +238,26 @@ TEST(WhisperModelSource, OneDescriptorServesSeveralLoadsAtOnce) {
         ASSERT_TRUE(c);
         EXPECT_EQ(transcribe(c.get()), path_text());
     }
+}
+
+// #578: ggml's logger is process-wide and unsynchronized, so a load must not write it once the log filter is in.
+TEST(WhisperModelSource, ALoadLeavesTheLoggerOfTheProcessAlone) {
+    const Container file;
+    ASSERT_TRUE(init_fd(file.fd(), Container::kOffset, model_size())); // installs the log filter
+    ggml_log_callback saved = nullptr;
+    void * saved_data = nullptr;
+    ggml_log_get(&saved, &saved_data);
+    const ggml_log_callback other = [](ggml_log_level, const char *, void *) {};
+    int marker = 0;
+    ggml_log_set(other, &marker);
+    const bool loaded = init_fd(file.fd(), Container::kOffset, model_size()) != nullptr;
+    ggml_log_callback current = nullptr;
+    void * current_data = nullptr;
+    ggml_log_get(&current, &current_data);
+    ggml_log_set(saved, saved_data);
+    EXPECT_TRUE(loaded);
+    EXPECT_EQ(current, other);
+    EXPECT_EQ(current_data, &marker);
 }
 
 TEST(WhisperModelSource, ADuplicateOutlivesTheOriginalDescriptor) {
