@@ -50,15 +50,21 @@ dangerous permission to every app that links it. Request it before collecting `f
   permission fails with `PERMISSION_DENIED` without touching the audio session.
 - `MicrophoneConfig.appleSession` decides who owns the `AVAudioSession`:
   - `RECORD` (default): category `record`, mode `measurement`, option `duckOthers` (Apple's setup for speech
-    recognition). Activated when capture starts; deactivated with `notifyOthersOnDeactivation` when it ends.
+    recognition). Activated when capture starts; deactivated with `notifyOthersOnDeactivation` when the last
+    running capture ends.
   - `PLAY_AND_RECORD`: category `playAndRecord`, mode `default`, options `defaultToSpeaker`, `allowBluetooth` (HFP) and
-    `duckOthers`, for apps that also play audio. Activated and deactivated the same way.
+    `duckOthers`, for apps that also play audio while capturing. Activated and deactivated the same way.
   - `UNMANAGED`: the library never touches the session; configure and activate a record-capable category yourself.
+    Use it when the app keeps playing audio after a capture ends: an app has one session, so deactivating it would stop
+    that playback too.
 - An interruption (a phone call, Siri, an alarm) ends the flow with `INTERRUPTED`. There is no automatic resume, so a
   gap is never hidden: collect again once the interruption has ended.
 - A route change (speaker, headset, AirPods / Bluetooth HFP at 16 or 8 kHz) rebuilds the input tap and converter for
-  the new hardware format without interrupting the flow, which keeps delivering the configured format. When no input
-  is left, the flow ends with `DEVICE_LOST`.
+  the new hardware format without interrupting the flow, which keeps delivering the configured format. While no input
+  is usable (a headset that is still connecting), the restart is repeated for about 3 seconds; then the flow ends with
+  `DEVICE_LOST`.
+- When iOS restarts its media services, the session is activated again (unless `UNMANAGED`) and capture continues with
+  a new engine.
 - Background capture needs the `audio` background mode (`UIBackgroundModes`) and an active session, and Whisper must
   stay off the GPU in the background: see the root README, ["iOS background audio"](../README.md#ios-background-audio).
 
@@ -98,6 +104,8 @@ real hardware ([`docs/MANUAL_VERIFICATION.md`](../docs/MANUAL_VERIFICATION.md)):
      `AudioCaptureException: The audio session was interrupted (a call, Siri or an alarm); collect again once it
      ends`, the message of that reason only. After hanging up, start dictation again: it works;
    - connect AirPods (or another Bluetooth headset) mid-dictation and keep speaking: dictation continues without an
-     error and transcribes the headset microphone;
+     error and transcribes the headset microphone. Switch the headset off and on again a few times: dictation never
+     hangs;
+   - Settings → Developer → Reset Media Services while dictating: dictation continues without an error;
    - with the `audio` background mode enabled (the showcase's iOS app has it), lock the screen while speaking: capture
      continues and the text appears when the app is reopened.

@@ -55,7 +55,10 @@ internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: Loade
     if (projector == 0L) {
         throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
     }
-    mediaRejection(prompt.media, loaded)?.let { throw InvalidInputException(it) }
+    // libmtmd takes the prompt as a C string: everything after a NUL would be dropped (#535).
+    val rejection = mediaRejection(prompt.media, loaded)
+        ?: "a prompt with media must not contain NUL (U+0000)".takeIf { '\u0000' in prompt.text }
+    if (rejection != null) throw InvalidInputException(rejection)
     val text = prompt.textWithMarkers(mtmdDefaultMarker())
     val result = mtmdTokenize(projector, text, prompt.media.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
     check(result.status, "kggml_llama_mtmd_tokenize_media")

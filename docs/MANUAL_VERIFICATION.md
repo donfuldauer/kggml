@@ -505,3 +505,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#564] On an Adreno phone, a `WhisperEngine` and a `LlamaEngine` on OpenCL load, compute and close at the same time
   with the output of each alone —
   [`kggml-runtime-opencl/README.md` ("Manual check")](../kggml-runtime-opencl/README.md#manual-check-engines-of-different-modules-on-opencl)
+- [ ] [#529] On a physical iPhone, live dictation survives switching a Bluetooth headset off and on repeatedly and
+  Settings → Developer → Reset Media Services (step 2) —
+  [`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification)

@@ -47,6 +47,10 @@ string(FIND "${_patched_util}" "thread_local static char log_buffer[" _position)
 if(_position EQUAL -1)
     message(FATAL_ERROR "the patched util.cpp does not make log_printf()'s buffer thread_local")
 endif()
+string(FIND "${_patched_util}" "CreateFileA(" _position)
+if(NOT _position EQUAL -1)
+    message(FATAL_ERROR "the patched util.cpp still opens files with ANSI names (#524)")
+endif()
 
 # A source without the patched sites is refused.
 foreach(
@@ -55,6 +59,8 @@ foreach(
     "upscaler.cpp|->load_from_file(esrgan_path, offload_params_to_cpu"
     "upscaler.cpp|UpscalerGGML::upscale_tensor(const sd::Tensor<float>& input_tensor) {"
     "util.cpp|static char log_buffer[LOG_BUFFER_SIZE + 1];"
+    "util.cpp|CreateFileA("
+    "util.cpp|GetFileAttributesA(path.c_str())"
 )
     string(FIND "${_case}" "|" _bar)
     string(SUBSTRING "${_case}" 0 ${_bar} _file)

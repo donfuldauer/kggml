@@ -18,6 +18,7 @@ function(kggml_sd_prepare_sources)
     set(ggml_source_dir "${_kssp_GGML_SOURCE_DIR}")
     set(util_source "${_kssp_UTIL_SOURCE}")
     cmake_path(SET _kggml_sd_tensor_alloc_hpp NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/tensor_alloc.hpp")
+    cmake_path(SET _kggml_sd_utf8_paths_hpp NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_utf8_paths.hpp")
     # src/ggml_graph_cut.cpp does `#include "../ggml/src/ggml-impl.h"` (the vendored ggml submodule, never initialised
     # here) for struct ggml_cgraph's internals. Those internals must be the ones of the ggml we actually link, so a
     # generated shim resolves that include to :kggml-runtime's pinned ggml (same repository, same commit as the shared
@@ -79,6 +80,8 @@ function(kggml_sd_prepare_sources)
     #include \"${_kggml_sd_tensor_alloc_hpp}\"
     #define ggml_backend_alloc_ctx_tensors(ctx, backend) \\
         ::kggml::diffusion::tensor_alloc::alloc_ctx_tensors((ctx), (backend))
+    // #524: model paths are UTF-8 on Windows too (src/sd_utf8_paths.hpp).
+    #include \"${_kggml_sd_utf8_paths_hpp}\"
     "
     )
     # Android (issue #159): the runtime ships the ggml CPU backend as runtime-loaded modules (KGGML_CPU_BACKEND_DL), so

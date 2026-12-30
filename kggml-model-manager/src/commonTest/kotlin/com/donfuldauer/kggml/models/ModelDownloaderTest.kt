@@ -57,6 +57,12 @@ class ModelDownloaderTest {
     }
 
     @Test
+    fun theFinishedFileIsSyncedToStorageBeforeItIsMoved() = runTest {
+        val _ = downloader().downloadTo(request())
+        assertEquals(listOf("sync:$part", "move:$dest"), fs.events) // #539
+    }
+
+    @Test
     fun resumesFromExistingPartialFile() = runTest {
         fs.files[part] = content.copyOf(300)
         val events = downloader().download(request()).toList()

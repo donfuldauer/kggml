@@ -61,4 +61,13 @@ class Sha256Test {
         fs.files["/m.bin"] = data
         assertEquals(Sha256.hashHex(data), Sha256.hashFileHex(fs, "/m.bin", bufferSize = 333))
     }
+
+    @Test
+    fun aFileThatCannotBeReadToItsEndHasNoHash() {
+        val fs = FakeFileSystem()
+        fs.files["/m.bin"] = ByteArray(1_000)
+        fs.shortReads["/m.bin"] = 600 // a failing disk (#533): never the hash of the first 600 bytes
+        val e = assertFailsWith<ModelFileSystemException> { Sha256.hashFileHex(fs, "/m.bin", bufferSize = 333) }
+        assertEquals("read of /m.bin ended after 600 of 1000 bytes", e.message)
+    }
 }

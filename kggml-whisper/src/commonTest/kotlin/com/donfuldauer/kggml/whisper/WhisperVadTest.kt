@@ -312,7 +312,7 @@ class WhisperVadTest {
     }
 
     @Test
-    fun theStreamVadIsReleasedOnCloseAndRecreatedAfterReinitialize() = runTest {
+    fun theStreamVadSurvivesReinitializeAndIsReleasedOnClose() = runTest {
         val bridge = FakeWhisperBridge()
         val engine = openTestEngine(bridge, options = vadOptions)
         val gate = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
@@ -325,17 +325,21 @@ class WhisperVadTest {
         }
         val collecting = async(Dispatchers.Default) { engine.transcribeStream(audio, options = sileroStream).toList() }
         awaitCondition { bridge.vadProbabilityCalls.items.isNotEmpty() }
-        val first = bridge.createdVads.last()
+        val vad = bridge.createdVads.last()
+        val classified = bridge.vadProbabilityCalls.items.size
+        // The VAD runs on the CPU whatever the model's backend: a switch needs neither its file nor a new state (#467).
+        bridge.vadInitStatus = { WhisperStatus.MODEL_LOAD_FAILED }
         val _ = engine.reinitialize(BackendConfig.CPU)
-        assertTrue(first in bridge.freedVads, "reinitialize released the stream's VAD with its state")
+        assertTrue(vad !in bridge.freedVads, "reinitialize keeps the stream's VAD")
         gate.trySend(Unit).getOrThrow()
-        awaitCondition { bridge.createdVads.size == 3 }
-        val second = bridge.createdVads.last()
+        awaitCondition { bridge.vadProbabilityCalls.items.size > classified }
+        assertEquals(vad, bridge.vadProbabilityCalls.items.last().vad)
+        assertTrue(bridge.vadResets.items.isEmpty(), "its detection state is kept too")
         engine.close()
         gate.trySend(Unit).getOrThrow()
         val events = real { collecting.await() }
         assertIs<TranscriptionEvent.Error>(events.last())
-        awaitCondition { second in bridge.freedVads && bridge.liveVadCount == 0 }
+        awaitCondition { vad in bridge.freedVads && bridge.liveVadCount == 0 }
     }
 
     @Test

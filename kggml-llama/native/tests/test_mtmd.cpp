@@ -8,6 +8,8 @@
 #    include "kggml_llama_testing.h"
 #endif
 
+#include <kggml/non_ascii_copy.hpp>
+
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -30,6 +32,19 @@ TEST(LlamaMtmdAddon, VersionMatchesTheEngine) {
     EXPECT_STREQ(kggml_llama_mtmd_version(), kggml_llama_version());
     EXPECT_EQ(kggml_llama_mtmd_check_engine(), KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
     EXPECT_STREQ(kggml_llama_mtmd_default_marker(), "<__media__>");
+}
+
+TEST(LlamaMtmdAddon, LoadsAProjectorFromAPathWithNonAsciiCharacters) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    const NonAsciiCopy copy(tiny_mmproj_path());
+    kggml_llama_mtmd_params p{};
+    ASSERT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_OK);
+    p.n_threads = 1;
+    kggml_llama_mtmd * mt = nullptr;
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), copy.path().c_str(), &p, &mt), KGGML_STATUS_OK)
+        << kggml_llama_mtmd_last_error();
+    kggml_llama_mtmd_free(mt);
 }
 
 TEST(LlamaMtmdAddon, NullArgumentsAreRejectedWithTheAddonsOwnError) {

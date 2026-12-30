@@ -609,8 +609,9 @@ public class LlamaEngine internal constructor(
      *
      * An empty [images] list is the same as [generate] without images.
      *
-     * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector, a marker / image count mismatch, an
-     * image libmtmd cannot decode, or a prompt (text + image embeddings) that does not fit the context.
+     * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector, a marker / image count mismatch, a
+     * NUL character (U+0000) in the prompt, an image libmtmd cannot decode, or a prompt (text + image embeddings) that
+     * does not fit the context.
      *
      * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
      *
@@ -645,9 +646,9 @@ public class LlamaEngine internal constructor(
      *
      * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector; an image without [supportsVision],
      * a clip without [supportsAudio] or a video without [supportsVideo] (the message names the media index); a marker /
-     * media count mismatch; undecodable bytes (including audio bytes in [LlamaImage.Encoded]); a clip shorter than 2
-     * samples after conversion; a video with more frames than the model takes (the message names the cap); a prompt
-     * that does not fit the context.
+     * media count mismatch; a NUL character (U+0000) in the prompt; undecodable bytes (including audio bytes in
+     * [LlamaImage.Encoded]); a clip shorter than 2 samples after conversion; a video with more frames than the model
+     * takes (the message names the cap); a prompt that does not fit the context.
      *
      * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
      *

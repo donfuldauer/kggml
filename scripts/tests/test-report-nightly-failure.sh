@@ -83,6 +83,15 @@ expect "dry run lists the failed jobs" 0 "- [macOS](https://example/job/1)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "dry run lists the merged pull requests since the last green nightly" 0 "- #9 (o/feat/issue-9-y)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+# The filter the script gives gh, on canned jobs: a job that hit its time limit is "cancelled" (#536).
+filter="$(sed -n "/^failed_jobs=/,/)\"\$/p" "${SCRIPT}" | tr '\n' ' ' | sed "s/^[^']*'//; s/'[^']*\$//")"
+jobs='{"jobs": [{"name": "a", "html_url": "u", "conclusion": "failure"}, {"name": "b", "html_url": "u", "conclusion": "cancelled"},
+  {"name": "c", "html_url": "u", "conclusion": "success"}, {"name": "d", "html_url": "u", "conclusion": "skipped"}]}'
+if [[ "$(jq -r "${filter}" <<<"${jobs}")" == $'- [a](u)\n- [b](u) (cancelled or timed out)' ]]; then
+  ok "failed and cancelled jobs are listed"
+else
+  ko "failed and cancelled jobs are listed"
+fi
 if grep -q "page=2" "${WORK}/calls.log" && ! grep -q "page=3" "${WORK}/calls.log"; then
   ok "pages through the comparison until a short page"
 else

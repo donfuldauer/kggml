@@ -84,6 +84,7 @@ function(kggml_patch_sd_upscaler src_dir out_dir)
         "    // kggml #292: one buffer per thread (upstream shared one between every thread that logs).\n    thread_local static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
         "#292 util.cpp thread-local log buffer"
     )
+    kggml_sd_patch_utf8_paths(_util)
     _kggml_sd_write_if_changed(
         "${out_dir}/util.cpp"
         "// kggml #292: patched copy (kggml-upscaler/native/cmake/kggml-upscaler-patch.cmake)\n${_util}"

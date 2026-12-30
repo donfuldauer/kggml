@@ -6,7 +6,8 @@
 # `gh pr view` (and counts the poll), `gh pr checks`, and the Actions API calls for runs and jobs from it; a file
 # resp.<n>.rc makes `gh pr view` fail with that exit code instead.
 # Optional fixture keys for the workflows a push starts: "workflows" {file name: workflow text} (absent: the
-# repository has no .github/workflows, HTTP 404), "files" [changed file], "base" (default main), "message" (head
+# repository has no .github/workflows, HTTP 404), "files" [changed file, or an entry of the API's list],
+# "base" (default main), "message" (head
 # commit message), "mergeable" (default true). A run "<Name>" is the workflow .github/workflows/<name>.yml.
 # "head" (default abc123), "ref" (default feat/x) and "head_repo" (default o/r) are the PR's head commit, branch and repository; "run_status" /
 # "run_conclusion" {run name: value} and "run_started_at" set the runs' own status, conclusion and start time;
@@ -51,7 +52,7 @@ if args[0] == "api":
         sys.exit(0)
     if path.startswith("repos/o/r/pulls/1/files?"):
         page = int(path.split("page=")[-1])
-        print(json.dumps([{"filename": n} for n in data.get("files", [])] if page == 1 else []))
+        print(json.dumps([n if isinstance(n, dict) else {"filename": n} for n in data.get("files", [])] if page == 1 else []))
         sys.exit(0)
     if path.startswith("repos/o/r/issues/1/events?"):
         page = int(path.split("page=")[-1])
@@ -237,6 +238,9 @@ expect never 2 --queued-deadline 0
 # pull_request_target and a trigger the parser cannot read (flow.yml, reported, not waited for) start nothing here.
 wf filtered last "\"files\": [\"docs/a.md\"], \"runs\": {\"Hygiene\": [$(pass audit)]}"
 expect filtered 0 --queued-deadline 0
+# A rename also matches the filters with its old path: moving a source file to a Markdown one starts Ci (#538).
+wf renamed last "\"files\": [{\"filename\": \"docs/a.md\", \"previous_filename\": \"a.kt\", \"status\": \"renamed\"}], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)]}"
+expect renamed 2 --queued-deadline 0
 wf released last "\"files\": [\"docs/a.md\"], \"base\": \"release/1.0.x\", \"runs\": {\"Hygiene\": [$(pass audit)]}"
 expect released 2 --queued-deadline 0
 wf releasedgreen last "\"files\": [\"docs/a.md\"], \"base\": \"release/1.0.x\", \"runs\": {\"Hygiene\": [$(pass audit)], \"Release\": [$(pass build)]}"

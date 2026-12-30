@@ -2,6 +2,8 @@
 // deallocation (runtime reference counting, live object accounting).
 #include "fixtures.hpp"
 
+#include <kggml/non_ascii_copy.hpp>
+
 #include <atomic>
 #include <cstdio>
 #include <stdexcept>
@@ -80,6 +82,18 @@ TEST(LlamaModel, LoadsTinyModelAndReportsInfo) {
 
     model.reset();
     EXPECT_EQ(kggml_runtime_ref_count(), refs) << "kggml_llama_model_free must release its runtime reference";
+}
+
+TEST(LlamaModel, LoadsFromAPathWithNonAsciiCharacters) {
+    const kggml::test::NonAsciiCopy copy(tiny_model_path());
+    kggml_llama_model_params p{};
+    kggml_llama_model_default_params(&p);
+    for (const int32_t use_mmap : {0, 1}) {
+        p.use_mmap = use_mmap;
+        kggml_llama_model * m = nullptr;
+        EXPECT_EQ(load(copy.path(), &p, &m), KGGML_STATUS_OK) << kggml_llama_last_error();
+        kggml_llama_model_free(m); // before the copy is deleted: Windows keeps a mapped file
+    }
 }
 
 TEST(LlamaModel, LoadWithoutMmapAndVocabOnly) {

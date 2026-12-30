@@ -68,6 +68,7 @@ internal class FakeBlockingMicrophone(
 internal class FakeSession(var permission: RecordPermission = RecordPermission.GRANTED) : AudioSessionControl {
     val calls = mutableListOf<String>()
     var onInterruption: (() -> Unit)? = null
+    var onReset: (() -> Unit)? = null
     var activateError: Throwable? = null
 
     override fun recordPermission(): RecordPermission = permission.also { calls += "permission" }
@@ -89,6 +90,11 @@ internal class FakeSession(var permission: RecordPermission = RecordPermission.G
             onInterruption = null
         }
     }
+
+    override fun observeMediaServicesReset(onReset: () -> Unit): AutoCloseable {
+        this.onReset = onReset
+        return AutoCloseable { this.onReset = null }
+    }
 }
 
 /** An [AudioInput] the test drives through [listener]. */
@@ -97,9 +103,11 @@ internal class FakeInput : AudioInput {
     var listener: AudioInputListener? = null
     var startError: (() -> Throwable)? = null
     var onStart: (AudioInputListener) -> Unit = {}
+    var beforeStart: () -> Unit = {}
 
     override fun start(format: CaptureFormat, tapMs: Int, listener: AudioInputListener) {
         calls += "start:${format.sampleRate}/${format.channels}/$tapMs"
+        beforeStart()
         startError?.let { throw it() }
         this.listener = listener
         onStart(listener)
@@ -107,6 +115,11 @@ internal class FakeInput : AudioInput {
 
     override fun stop() {
         calls += "stop"
+        listener = null
+    }
+
+    override fun recreate() {
+        calls += "recreate"
         listener = null
     }
 }

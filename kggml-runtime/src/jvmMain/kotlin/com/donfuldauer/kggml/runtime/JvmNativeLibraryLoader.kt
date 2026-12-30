@@ -216,7 +216,7 @@ internal object JvmNativeLibraryLoader {
         // The try covers close() too: a stream that fails to close is an add-on that cannot be extracted (#387).
         return try {
             stream.use {
-                val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
+                val dir = NativeTempDirs.create("kggml-addon-")
                 val target = File(dir, fileName)
                 Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 target.deleteOnExit()
@@ -258,7 +258,7 @@ internal object JvmNativeLibraryLoader {
     ) {
         if (fileNames.isEmpty()) throw UnsatisfiedLinkError("Empty Kggml native index for platform '$platform'")
         val dir = resourceDirs[platform]
-            ?: Files.createTempDirectory("kggml-native-").toFile().apply { deleteOnExit() }
+            ?: NativeTempDirs.create("kggml-native-")
         val pending = fileNames.filter { File(dir, it).absolutePath !in loadedResources }
         val extracted = extractResources(dir, platform, pending, "Kggml", openResource)
         for (file in extracted) {

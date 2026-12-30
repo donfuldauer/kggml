@@ -7,6 +7,12 @@ class FakeFileSystem : ModelFileSystem {
     val modified = HashMap<String, Long>()
     var failMoves = false
 
+    /** Every `sync:<path>` and `move:<target>`, in order. */
+    val events = ArrayList<String>()
+
+    /** Paths whose readers end after this many bytes, whatever their size. */
+    val shortReads = HashMap<String, Int>()
+
     /** Called with the path before every [delete]. */
     var onDelete: (String) -> Unit = {}
 
@@ -29,12 +35,17 @@ class FakeFileSystem : ModelFileSystem {
         return files.remove(path) != null
     }
     override fun atomicMove(source: String, target: String) {
+        events += "move:$target"
         if (failMoves) throw ModelFileSystemException("move failed")
         files[target] = files.remove(source) ?: throw ModelFileSystemException("no $source")
     }
     override fun openRead(path: String): ModelByteSource {
         val bytes = files[path] ?: throw ModelFileSystemException("no $path")
-        return ByteArrayModelSource(bytes)
+        val end = shortReads[path] ?: return ByteArrayModelSource(bytes)
+        val readable = ByteArrayModelSource(bytes.copyOf(end))
+        return object : ModelByteSource by readable {
+            override val size: Long = bytes.size.toLong()
+        }
     }
     override fun openAppend(path: String, truncate: Boolean): FileSink {
         if (truncate || path !in files) files[path] = ByteArray(0)
@@ -43,6 +54,9 @@ class FakeFileSystem : ModelFileSystem {
                 files[path] = files.getValue(path) + buffer.copyOfRange(offset, offset + length)
             }
             override fun flush() = Unit
+            override fun sync() {
+                events += "sync:$path"
+            }
             override fun close() = Unit
         }
     }

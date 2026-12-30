@@ -1,7 +1,12 @@
 package com.donfuldauer.kggml.audio
 
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The app's record permission, as the Apple platforms report it. */
 internal enum class RecordPermission { GRANTED, DENIED, UNDETERMINED }
@@ -28,11 +33,40 @@ internal interface AudioSessionControl {
     /** Configures the session for [mode] (never [AppleAudioSession.UNMANAGED]) and activates it. */
     fun activate(mode: AppleAudioSession)
 
+    /** Configures and activates the session again for a capture that has [activate]d it (after a media services reset). */
+    fun reactivate(mode: AppleAudioSession): Unit = activate(mode)
+
     /** Deactivates the session, notifying other apps. */
     fun deactivate()
 
     /** Calls [onBegan] (on any thread) when an interruption begins, until the result is closed. */
     fun observeInterruptions(onBegan: () -> Unit): AutoCloseable
+
+    /**
+     * Calls [onReset] (on any thread) when the system's media services were restarted, until the result is closed: every
+     * audio object is dead then and the session has its default configuration again.
+     */
+    fun observeMediaServicesReset(onReset: () -> Unit): AutoCloseable
+}
+
+/**
+ * [platform], the one audio session of the process, shared by every capture that activates it (#528): only the last
+ * one to end deactivates it, since a deactivation stops the audio of all of them.
+ */
+internal class SharedAudioSession(private val platform: AudioSessionControl) : AudioSessionControl by platform {
+    private val lock = SpinLock()
+    private var users = 0
+
+    override fun activate(mode: AppleAudioSession) = lock.withLock {
+        platform.activate(mode)
+        users++
+        Unit
+    }
+
+    override fun deactivate() = lock.withLock {
+        users--
+        if (users == 0) platform.deactivate()
+    }
 }
 
 /** Receives what an [AudioInput] produces, on its audio thread. */
@@ -40,7 +74,10 @@ internal interface AudioInputListener {
     /** Interleaved float samples in the format the input was started with; any length. */
     fun onSamples(samples: FloatArray)
 
-    /** The hardware configuration changed (a route change): the input stopped and must be restarted. */
+    /**
+     * The hardware configuration changed (a route change): the input stopped and must be restarted. Only records the
+     * request and returns: the system may call it on a thread that stopping or starting the input waits for.
+     */
     fun onConfigurationChange()
 
     /** The input failed. */
@@ -59,6 +96,9 @@ internal interface AudioInput {
 
     /** Stops delivering audio; no listener call follows its return. */
     fun stop()
+
+    /** Drops the platform's audio objects, dead after a media services reset, so that [start] makes new ones. */
+    fun recreate()
 }
 
 /**
@@ -69,12 +109,19 @@ internal interface AudioInput {
  * - [AppleAudioSession.RECORD] / [AppleAudioSession.PLAY_AND_RECORD] activate the session at the start and deactivate
  *   it at the end; [AppleAudioSession.UNMANAGED] never touches it;
  * - an interruption ends capture with [AudioCaptureException.Reason.INTERRUPTED];
- * - a configuration change restarts the input for the new hardware format, transparently; when no input is left, it
- *   ends capture with [AudioCaptureException.Reason.DEVICE_LOST].
+ * - a configuration change restarts the input for the new hardware format, transparently. While the system switches
+ *   devices there may be no usable input for a moment (0 Hz while a Bluetooth headset connects), so a failed restart is
+ *   repeated after each of [RESTART_DELAYS_MS]; when there is still no input, capture ends with
+ *   [AudioCaptureException.Reason.DEVICE_LOST];
+ * - a media services reset activates the session again and restarts a new input the same way.
+ *
+ * Restarts run in the capture's scope on [restartContext], never on the thread that delivers the notification: for
+ * `AVAudioEngine` that is an internal queue which tearing the engine down can wait for (#530).
  */
 internal class TapMicrophone(
     private val session: AudioSessionControl,
     private val input: AudioInput,
+    private val restartContext: CoroutineContext = Dispatchers.Default,
 ) : PlatformMicrophone {
     override suspend fun format(config: MicrophoneConfig): CaptureFormat =
         CaptureFormat(config.sampleRate, config.channels)
@@ -95,11 +142,13 @@ internal class TapMicrophone(
         }
         val manageSession = config.appleSession != AppleAudioSession.UNMANAGED
         if (manageSession) session.activate(config.appleSession)
-        var interruptions: AutoCloseable? = null
+        val observers = mutableListOf<AutoCloseable>()
         val format = CaptureFormat(config.sampleRate, config.channels)
-        val listener = TapListener(input, format, config.chunkMs, sink)
+        val listener = TapListener(input, format, config.chunkMs, sink) {
+            if (manageSession) session.reactivate(config.appleSession)
+        }
         try {
-            interruptions = session.observeInterruptions {
+            observers += session.observeInterruptions {
                 sink.onError(
                     AudioCaptureException(
                         AudioCaptureException.Reason.INTERRUPTED,
@@ -107,73 +156,120 @@ internal class TapMicrophone(
                     ),
                 )
             }
+            observers += session.observeMediaServicesReset(listener::onMediaServicesReset)
             listener.start()
+            val _ = scope.launch(restartContext) { listener.runRestarts() } // ends when the listener is closed
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Throwable, // Undo the session setup, then rethrow unchanged.
         ) {
             // Closed under the listener's lock, so a configuration restart racing the failed start cannot run after it.
             val _ = runCatching { listener.close() }
-            interruptions?.close()
+            observers.forEach { it.close() }
             if (manageSession) session.deactivate()
             throw e
         }
-        val observer = interruptions
         return AutoCloseable {
             try {
                 listener.close()
             } finally {
-                observer.close()
+                observers.forEach { it.close() }
                 if (manageSession) session.deactivate()
             }
         }
     }
 
     /**
-     * Assembles the input's samples into chunks and restarts the input after a configuration change. Starting,
-     * restarting and closing are serialized, and a restart after [close] does nothing, so a configuration change racing
-     * the end of capture never leaves the input running.
+     * Assembles the input's samples into chunks and restarts the input after a configuration change or a media services
+     * reset. Both only queue a request, which [runRestarts] serves. Starting, restarting and closing are serialized, and
+     * a restart after [close] does nothing, so a configuration change racing the end of capture never leaves the input
+     * running. [reactivateSession] sets the session up again after a reset.
      */
     private class TapListener(
         private val input: AudioInput,
         private val format: CaptureFormat,
         private val tapMs: Int,
         private val sink: CaptureSink,
+        private val reactivateSession: () -> Unit,
     ) : AudioInputListener {
         private val assembler = ChunkAssembler(format.samplesIn(tapMs))
         private val lock = SpinLock()
         private var closed = false
 
+        /** One pending restart is enough for any number of notifications: it reads the then current hardware format. */
+        private val restarts = Channel<Unit>(Channel.CONFLATED)
+
+        /** Set by a media services reset until a restart has replaced the dead audio objects. */
+        private val servicesReset = AtomicBoolean(false)
+
         fun start() = lock.withLock { input.start(format, tapMs, this) }
 
         fun close() = lock.withLock {
             closed = true
+            val _ = restarts.close() // false when already closed
             input.stop()
         }
 
         override fun onSamples(samples: FloatArray) = assembler.add(samples) { chunk -> sink.onChunk(chunk) }
 
         override fun onConfigurationChange() {
-            try {
-                lock.withLock {
-                    if (!closed) {
-                        input.stop()
-                        input.start(format, tapMs, this)
-                    }
+            val _ = restarts.trySend(Unit) // fails only once closed
+        }
+
+        fun onMediaServicesReset() {
+            servicesReset.store(true)
+            val _ = restarts.trySend(Unit) // fails only once closed
+        }
+
+        /** Serves restart requests until [close]; reports to the sink when the input cannot be restarted. */
+        suspend fun runRestarts() {
+            while (restarts.receiveCatching().isSuccess) {
+                var failure = restart()
+                for (delayMs in RESTART_DELAYS_MS) {
+                    if (failure == null) break
+                    delay(delayMs)
+                    failure = restart()
                 }
-            } catch (
-                @Suppress("TooGenericExceptionCaught") e: Throwable, // Reported to the collector, typed.
-            ) {
-                sink.onError(e)
+                if (failure != null) {
+                    sink.onError(failure)
+                    return
+                }
             }
         }
 
+        /** Restarts the input unless closed; returns why it could not. */
+        private fun restart(): Throwable? = try {
+            lock.withLock {
+                if (!closed) {
+                    if (servicesReset.load()) {
+                        reactivateSession()
+                        input.recreate()
+                        servicesReset.store(false)
+                    } else {
+                        input.stop()
+                    }
+                    input.start(format, tapMs, this)
+                }
+            }
+            null
+        } catch (
+            @Suppress("TooGenericExceptionCaught") e: Throwable, // Reported to the collector, typed.
+        ) {
+            e
+        }
+
         override fun onError(error: Throwable) = sink.onError(error)
+    }
+
+    internal companion object {
+        /** Waits before repeating a failed restart: about 3 s in all, longer than a Bluetooth route change takes. */
+        val RESTART_DELAYS_MS: List<Long> = listOf(100L, 200L, 400L, 800L, 1_500L)
     }
 }
 
 /**
  * A minimal non-reentrant lock for the rare, short sections of [TapMicrophone] (start, restart, stop of the input),
- * which run on the collector's thread and the system's notification thread; `commonMain` has no blocking lock.
+ * which run on the collector's thread and the restart coroutine's, never on a system notification thread; `commonMain`
+ * has no blocking lock.
  */
 internal class SpinLock {
     private val held = AtomicBoolean(false)

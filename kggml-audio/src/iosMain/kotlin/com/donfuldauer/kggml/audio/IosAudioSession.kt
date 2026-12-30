@@ -12,6 +12,7 @@ import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryRecord
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.AVAudioSessionModeMeasurement
 import platform.AVFAudio.setActive
@@ -21,7 +22,10 @@ import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.valueForKey
 
-internal actual fun appleSessionControl(): AudioSessionControl = IosAudioSession
+internal actual fun appleSessionControl(): AudioSessionControl = sharedSession
+
+/** The process has one `AVAudioSession`, so its captures share one use count (#528). */
+private val sharedSession = SharedAudioSession(IosAudioSession)
 
 /** `AVAudioSession.sharedInstance()` as [AudioSessionControl]. */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class) // NSError out-parameters.
@@ -73,6 +77,16 @@ internal object IosAudioSession : AudioSessionControl {
             val type = notification?.userInfo?.get(AVAudioSessionInterruptionTypeKey)
             if (unsignedValueOf(type) == INTERRUPTION_BEGAN) onBegan()
         }
+        return AutoCloseable { center.removeObserver(token) }
+    }
+
+    override fun observeMediaServicesReset(onReset: () -> Unit): AutoCloseable {
+        val center = NSNotificationCenter.defaultCenter
+        val token = center.addObserverForName(
+            AVAudioSessionMediaServicesWereResetNotification,
+            session,
+            null as NSOperationQueue?,
+        ) { _ -> onReset() }
         return AutoCloseable { center.removeObserver(token) }
     }
 

@@ -36,6 +36,8 @@ class JvmEngineLibraryLoaderTest {
         val properties: MutableMap<String, String> = mutableMapOf(),
         val env: MutableMap<String, String> = mutableMapOf(),
         var runtimeFailure: Throwable? = null,
+        /** Fails the load of the library file of this name. */
+        var failingLibrary: String? = null,
         /** The fake jar's resources by path (`/kggml/native/<platform>/<name>`). */
         val resources: MutableMap<String, ByteArray> = mutableMapOf(),
         var runtimeExtractionDir: File? = null,
@@ -46,7 +48,10 @@ class JvmEngineLibraryLoaderTest {
             JvmEngineLibraryLoader.Hooks(
                 systemProperty = { properties[it] },
                 environmentVariable = { env[it] },
-                loadLibraryFile = { synchronized(events) { events += "load:$it" } },
+                loadLibraryFile = {
+                    if (File(it).name == failingLibrary) throw UnsatisfiedLinkError("missing dependency")
+                    synchronized(events) { events += "load:$it" }
+                },
                 loadLibraryByName = { synchronized(events) { events += "loadLibrary:$it" } },
                 loadRuntime = {
                     runtimeFailure?.let { throw it }
@@ -405,6 +410,29 @@ class JvmEngineLibraryLoaderTest {
         val e = assertFailsWith<UnsatisfiedLinkError> { fixture.loader.loadOnce() }
         assertEquals("Bundled Kggml $engine native library '$jniFile' missing for '$PLATFORM'", e.message)
         assertEquals(emptyList(), fixture.events)
+    }
+
+    @Test
+    fun aRetryNeitherReplacesNorReloadsTheLibrariesAlreadyLoaded() = forEachEngine { engine, core, jni ->
+        val coreFile = System.mapLibraryName(core)
+        val jniFile = System.mapLibraryName(jni)
+        for (runtimeDir in listOf(dir("$engine-runtime-extracted"), null)) {
+            val fixture = Fixture(engine, failingLibrary = jniFile, runtimeExtractionDir = runtimeDir)
+            fixture.bundle(coreFile, jniFile)
+            val first = assertFailsWith<UnsatisfiedLinkError> { fixture.loader.load() }
+            val loadedCore = File(fixture.events.single { it.startsWith("load:") }.removePrefix("load:"))
+            // Windows refuses to replace a loaded DLL, which hid the reason of the failure (#525).
+            loadedCore.writeText("loaded")
+            val second = assertFailsWith<UnsatisfiedLinkError> { fixture.loader.load() }
+            assertEquals(first.message, second.message)
+            assertEquals("loaded", loadedCore.readText(), "the loaded library is not extracted again")
+            fixture.failingLibrary = null
+            fixture.loader.load()
+            val loads = fixture.events.filter { it.startsWith("load:") }
+            assertEquals(listOf("load:$loadedCore", loadEvent(loadedCore.parentFile, jni)), loads)
+            assertEquals("jar:$PLATFORM", fixture.loader.origin)
+            if (runtimeDir == null) loadedCore.parentFile.deleteRecursively()
+        }
     }
 
     @Test

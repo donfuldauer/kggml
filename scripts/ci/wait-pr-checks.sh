@@ -304,7 +304,11 @@ def expectations(base):
     changed = []
     for page in range(1, 31):  # the API lists at most 3000 files
         batch = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}/files?per_page=100&page={page}"))
-        changed += [f["filename"] for f in batch]
+        for f in batch:
+            changed.append(f["filename"])
+            # GitHub's path filters also match the old path of a renamed file (#538).
+            if f.get("previous_filename"):
+                changed.append(f["previous_filename"])
         if len(batch) < 100:
             break
     message = json.loads(gh("api", f"repos/{repo}/commits/{sha}"))["commit"]["message"]

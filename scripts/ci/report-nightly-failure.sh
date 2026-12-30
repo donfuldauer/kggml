@@ -58,8 +58,10 @@ esac
 short_sha="${HEAD_SHA:0:12}"
 run_url="https://github.com/${repo}/actions/runs/${RUN_ID}"
 
+# A job that hits its timeout-minutes has the conclusion "cancelled" (#536).
 failed_jobs="$("${GH}" api "repos/${repo}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"')"
+  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
+    | "- [\(.name)](\(.html_url))" + (if .conclusion == "cancelled" then " (cancelled or timed out)" else "" end)')"
 [[ -n "${failed_jobs}" ]] || failed_jobs="- (no failed job reported; see the run)"
 
 # A green weekly run can have skipped the JVM scan (#465). For a JVM failure, compare only against a run

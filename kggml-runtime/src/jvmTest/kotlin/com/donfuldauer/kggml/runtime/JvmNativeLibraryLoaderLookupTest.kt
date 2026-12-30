@@ -79,7 +79,7 @@ class JvmNativeLibraryLoaderLookupTest {
         assertEquals(File(System.getProperty("java.io.tmpdir")).canonicalFile, dir.canonicalFile.parentFile)
         // Every listed library is extracted next to the others before the first one is loaded, so sibling
         // ($ORIGIN / @loader_path) lookups between them resolve.
-        assertEquals(setOf(first, second), dir.list()!!.toSet())
+        assertEquals(setOf(first, second), dir.list()!!.filter { !it.startsWith(".in-use-") }.toSet())
         assertContentEquals(firstBytes, File(dir, first).readBytes())
         assertContentEquals(secondBytes, File(dir, second).readBytes())
         assertNull(loader.origin(), "a failed load must not be recorded as loaded")

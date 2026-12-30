@@ -4,6 +4,7 @@
 #include "tiny_model.hpp"
 
 #include <gtest/gtest.h>
+#include <kggml/non_ascii_copy.hpp>
 
 #include <cstring>
 #include <memory>
@@ -127,6 +128,14 @@ TEST(Context, MultipleIndependentInstances) {
     kggml_whisper_request_abort(a.get());
     EXPECT_EQ(kggml_whisper_abort_requested(a.get()), 1);
     EXPECT_EQ(kggml_whisper_abort_requested(b.get()), 0);
+}
+
+TEST(Context, LoadsFromAPathWithNonAsciiCharacters) {
+    const kggml::test::NonAsciiCopy copy(kggml::test::tiny_model_path());
+    kggml_whisper_context * ctx = nullptr;
+    EXPECT_EQ(kggml_whisper_init_from_file(copy.path().c_str(), nullptr, &ctx), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    kggml_whisper_free(ctx);
 }
 
 TEST(Context, MissingModelIsModelLoadFailed) {

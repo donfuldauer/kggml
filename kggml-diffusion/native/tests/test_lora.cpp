@@ -6,6 +6,8 @@
 
 #include "ggml.h"
 
+#include <kggml/non_ascii_copy.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -156,6 +158,13 @@ TEST(DiffusionLora, UnusableFilesAreRejectedNamingThePath) {
 
 TEST(DiffusionLora, MatchingLoraPassesTheModelCheck) {
     const auto [status, message] = check(write_tiny_lora(TinyLora::Valid));
+    EXPECT_EQ(status, KGGML_STATUS_OK) << message;
+}
+
+TEST(DiffusionLora, LoadsFromAPathWithNonAsciiCharacters) {
+    const NonAsciiCopy copy(write_tiny_lora(TinyLora::Valid));
+    expect_invalid({{copy.path().c_str(), 1.0f}}, "context has no model"); // passes every file check
+    const auto [status, message] = check(copy.path());                     // read by stable-diffusion.cpp
     EXPECT_EQ(status, KGGML_STATUS_OK) << message;
 }
 

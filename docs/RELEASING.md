@@ -64,8 +64,8 @@ the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM ma
    ([Release notes](#release-notes)) before anything is uploaded, so a broken changelog stops the release while it
    can still be fixed (a dry run without that section previews the pending fragments instead).
    On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
-   bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
-   the GitHub release with those notes and the [SBOMs](#sbom).
+   bundle and waits until Central has validated it (and, for a tag push, started publishing it). The job
+   **`github-release`** then drafts the GitHub release with those notes and the [SBOMs](#sbom).
 4. **`api-docs`** (real releases only, [`api-docs.yml`](../.github/workflows/api-docs.yml)): builds the versioned API
    reference from the tag, attaches its archive to the draft release and deploys it to
    <https://donfuldauer.github.io/kggml/> ([API reference](#api-reference)).
@@ -346,6 +346,13 @@ and after a release [`samples-at-tag.yml`](../.github/workflows/samples-at-tag.y
 The App's tags are not signed with a personal key; the release pull request (who approved and merged it) and the
 signed artifacts on Maven Central are the release record. A step that failed can be re-run from its workflow run, or:
 
+- `release.yml` failed after the upload (the draft release, the API reference, post-release): use **Re-run failed
+  jobs**, never "Re-run all jobs". The upload is in the `publish` job, which is not repeated.
+- `release.yml`'s `publish` job failed at the upload although Central received the bundle (its answer was lost, or it
+  was still validating after 30 minutes): look the deployment up in the
+  [Central Portal](https://central.sonatype.com/publishing/deployments). Once Maven Central serves the release, re-run
+  the failed jobs: the upload is skipped and the later jobs run. Until then a second upload would be rejected, since a
+  published version can never be replaced.
 - `tag-release.yml` failed: tag the release pull request's merge commit by hand (below) and push the tag.
 - `post-release.yml` timed out waiting for Maven Central, or the release was `USER_MANAGED`: run it from Actions →
   Post-release → Run workflow with the tag (`v0.2.0`) once Central serves the release. A re-run skips what is

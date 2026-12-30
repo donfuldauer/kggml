@@ -18,9 +18,10 @@ name: Release (Maven Central)
 #                    It renders the GitHub release notes from the release's CHANGELOG.md section
 #                    (scripts/ci/release_notes.py render; docs/RELEASING.md "Release notes"). A real release then uploads
 #                    the bundle with scripts/ci/upload-central-bundle.sh (a tag push publishes AUTOMATIC: the tag is the
-#                    approval; a dispatch chooses, USER_MANAGED by default) and drafts the GitHub release with those
-#                    notes and the CycloneDX SBOMs.
+#                    approval; a dispatch chooses, USER_MANAGED by default).
 #                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh).
+#   github-release   real releases only: drafts the GitHub release with those notes and the CycloneDX SBOMs. If it
+#                    fails, re-run the failed jobs: the upload is not repeated (#537).
 #   api-docs         api-docs.yml, real releases only: builds the versioned API reference from the tag (its version
 #                    label and dropdown), attaches its archive kggml-api-docs-<version>.zip to the draft release and
 #                    deploys the site to GitHub Pages (Settings -> Pages -> Source: GitHub Actions, see docs/RELEASING.md).
@@ -75,8 +76,7 @@ jobs:
     needs: desktop-natives
     runs-on: macos-latest
     timeout-minutes: 150
-    # Read-only GITHUB_TOKEN (OpenSSF Scorecard Token-Permissions, #262): the draft GitHub release is written with a
-    # short-lived release App token created right before that step.
+    # Read-only GITHUB_TOKEN (OpenSSF Scorecard Token-Permissions, #262).
     permissions:
       contents: read
     steps:
@@ -223,9 +223,25 @@ jobs:
           ./scripts/ci/upload-central-bundle.sh build/kggml-central-bundle.zip
           "kggml ${GITHUB_REF_NAME}" "${{ github.event_name == 'workflow_dispatch' && inputs.publishing_type || 'AUTOMATIC' }}"
 
-      # Created after the Maven Central upload (an installation token lives one hour), only for the write below.
+  # A job of its own, so that "Re-run failed jobs" repeats only this and what follows: Maven Central never accepts a
+  # version twice, and re-running `publish` would build and upload the release again (#537). Safe to repeat: it updates a
+  # draft that exists and leaves a published release alone.
+  github-release:
+    name: Draft the GitHub release
+    needs: publish
+    if: github.event_name == 'push' || !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read   # the draft is written with a short-lived release App token
+    steps:
+      - name: Download the bundle's SBOMs and release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kggml-release-${{ github.sha }}
+          path: build
+
       - name: Create a release App token
-        if: env.DRY_RUN != 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -234,19 +250,30 @@ jobs:
           permission-contents: write
 
       - name: Draft a GitHub release with the SBOMs
-        if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: >
-          gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Kggml ${GITHUB_REF_NAME}"
-          --notes-file build/release-notes.md build/kggml-sbom/*.cdx.json
+          GH_REPO: ${{ github.repository }}
+        run: |
+          state="$(gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.tagName == env.GITHUB_REF_NAME) | if .isDraft then "draft" else "published" end')"
+          case "${state}" in
+            published) echo "${GITHUB_REF_NAME} is already published: nothing to draft." ;;
+            draft)
+              gh release edit "${GITHUB_REF_NAME}" --notes-file build/release-notes.md
+              gh release upload "${GITHUB_REF_NAME}" --clobber build/kggml-sbom/*.cdx.json
+              ;;
+            *)
+              gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Kggml ${GITHUB_REF_NAME}" \
+                --notes-file build/release-notes.md build/kggml-sbom/*.cdx.json
+              ;;
+          esac
 
   # After an AUTOMATIC upload (a tag push, or a dispatch that chose it): wait for Maven Central, publish the GitHub
   # release, open the pull request that updates main. A USER_MANAGED release runs post-release.yml by hand once it is
   # published in the Central Portal.
   post-release:
     name: Post-release
-    needs: publish
+    needs: [publish, github-release]
     if: >-
       github.event_name == 'push' ||
       (!inputs.dry_run && inputs.publishing_type == 'AUTOMATIC')
@@ -263,7 +290,7 @@ jobs:
   # releases list it in the version dropdown, deployed to GitHub Pages.
   api-docs:
     name: API reference (GitHub Pages)
-    needs: publish
+    needs: [publish, github-release]
     if: github.event_name == 'push' || !inputs.dry_run
     permissions:
       contents: read    # the archive goes to the draft GitHub release with the release App token

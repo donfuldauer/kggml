@@ -14,4 +14,6 @@ internal object MacosAudioSession : AudioSessionControl {
     override fun deactivate() = Unit
 
     override fun observeInterruptions(onBegan: () -> Unit): AutoCloseable = AutoCloseable {}
+
+    override fun observeMediaServicesReset(onReset: () -> Unit): AutoCloseable = AutoCloseable {}
 }

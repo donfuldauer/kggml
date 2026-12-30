@@ -1002,7 +1002,7 @@ bool parse_header(const RawHeader & raw, ModelHeader & out) {
 
 /// Reads the header of the model at `path`; false for a short file or a wrong magic.
 bool read_header(const char * path, ModelHeader & out) {
-    std::FILE * f = std::fopen(path, "rb");
+    std::FILE * f = ggml_fopen(path, "rb");
     if (f == nullptr) return false;
     RawHeader raw{};
     const size_t got = std::fread(raw.data(), sizeof(int32_t), raw.size(), f);
@@ -1129,7 +1129,7 @@ public:
 
     [[nodiscard]] const std::string & name() const override { return name_; }
     [[nodiscard]] kggml_status probe() const override {
-        std::FILE * f = std::fopen(path_, "rb");
+        std::FILE * f = ggml_fopen(path_, "rb");
         if (f == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED, ("cannot open model file " + name_).c_str());
         }
@@ -1439,6 +1439,7 @@ kggml_status run_vad(const VadRequest & request, const float * samples, size_t n
                      std::vector<float> & spliced, vad::Mapping & mapping,
                      std::vector<kggml_whisper_speech_region> & regions) {
     const auto n = static_cast<int32_t>(n_samples); // check_samples() bounds n_samples by INT_MAX
+    request.vad->cache_valid = false; // a kept detect_speech result is for the immediate retry only (#467)
     if (const auto s = check_segmentable(request.vad, n_samples); s != KGGML_STATUS_OK) return s;
     std::vector<float> probs;
     if (const auto s = vad_probabilities(request.vad, samples, n, true, aborted, trip, probs); s != KGGML_STATUS_OK) {
@@ -2143,10 +2144,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad
             if (s != KGGML_STATUS_OK) return s;
             std::vector<kggml::whisper::vad::Region> cs;
             if (const auto r = kggml::whisper::vad_regions(vad, vad->probs, p, cs); r != KGGML_STATUS_OK) return r;
-            if (vad->abort.load(std::memory_order_acquire)) {
-                return fail(KGGML_STATUS_CANCELLED, "speech detection cancelled");
-            }
             kggml::whisper::to_ms(cs, static_cast<size_t>(n_samples), vad->cache_regions);
+        }
+        // Also for a kept result: an abort requested between the size query and its retry cancels the retry (#467).
+        if (vad->abort.load(std::memory_order_acquire)) {
+            return fail(KGGML_STATUS_CANCELLED, "speech detection cancelled");
         }
         const int32_t n = kggml::whisper::region_count(vad->cache_regions);
         *out_count = n;

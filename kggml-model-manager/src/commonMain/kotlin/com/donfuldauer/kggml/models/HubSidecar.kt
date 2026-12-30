@@ -103,7 +103,7 @@ internal suspend fun ModelCache.writeMetadata(fileName: String, json: String) {
             sink.write(json.encodeToByteArray())
             sink.flush()
         }
-        fileSystem.atomicMove(part, path)
+        fileSystem.publish(part, path)
     }
 }
 

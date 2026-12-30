@@ -3,7 +3,6 @@ package com.donfuldauer.kggml.runtime
 import com.donfuldauer.kggml.core.InternalKggmlApi
 import java.io.File
 import java.io.InputStream
-import java.nio.file.Files
 
 /**
  * Loads the native libraries of one Kggml engine module (`kggml_<engine>` and its JNI bridge `kggml_<engine>_jni`)
@@ -97,6 +96,12 @@ public class JvmEngineLibraryLoader internal constructor(private val engine: Str
     @Volatile
     private var loadedFrom: String? = null
 
+    /** Directory the bundled libraries were loaded from, once one was: a retry after a failure reuses it. */
+    private var resourceDir: File? = null
+
+    /** Bundled file names already loaded: a retry neither replaces (Windows locks a loaded DLL) nor loads them again. */
+    private val loadedResources = HashSet<String>()
+
     /**
      * Human-readable origin of the loaded libraries (a directory, `jar:<platform>` or `java.library.path`); `null`
      * until [load].
@@ -145,7 +150,8 @@ public class JvmEngineLibraryLoader internal constructor(private val engine: Str
 
     /**
      * Extracts and loads the libraries bundled for this platform ([indexFile]); returns `jar:<platform>`, or `null`
-     * when the jar has none for it.
+     * when the jar has none for it. A retry after a failure continues with the libraries not loaded yet, so it reports
+     * why that one fails instead of failing on the ones already loaded (#525).
      */
     private fun loadFromJar(): String? {
         val platform = hooks.platform()
@@ -155,10 +161,16 @@ public class JvmEngineLibraryLoader internal constructor(private val engine: Str
             ?: return null
         val names = JvmNativeLibraryLoader.parseIndex(index)
         if (names.isEmpty()) throw UnsatisfiedLinkError("Empty Kggml $engine native index for platform '$platform'")
-        val dir = hooks.runtimeExtractionDir()?.takeIf { it.isDirectory }
-            ?: Files.createTempDirectory("kggml-$engine-native-").toFile().apply { deleteOnExit() }
-        val files = JvmNativeLibraryLoader.extractResources(dir, platform, names, "Kggml $engine", hooks.openResource)
-        for (file in files) hooks.loadLibraryFile(file.absolutePath)
+        val dir = resourceDir
+            ?: hooks.runtimeExtractionDir()?.takeIf { it.isDirectory }
+            ?: NativeTempDirs.create("kggml-$engine-native-")
+        val pending = names.filter { it !in loadedResources }
+        val files = JvmNativeLibraryLoader.extractResources(dir, platform, pending, "Kggml $engine", hooks.openResource)
+        for (file in files) {
+            hooks.loadLibraryFile(file.absolutePath)
+            loadedResources += file.name
+            resourceDir = dir
+        }
         return "jar:$platform"
     }
 

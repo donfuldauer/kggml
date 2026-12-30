@@ -354,7 +354,7 @@ private fun InstalledModelEffects(
     val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
     LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }
     // The Whisper Studio's Silero VAD toggle follows the downloaded VAD model (#302).
-    val vadModelPath = models.rows.firstOrNull { it.model.kind == ModelKind.VAD && it.isInstalled }?.installedPath
+    val vadModelPath = models.vadModelPath
     LaunchedEffect(whisperStudio, vadModelPath) { whisperStudio.setVadModelPath(vadModelPath) }
 }
 

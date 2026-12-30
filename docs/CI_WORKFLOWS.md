@@ -59,7 +59,7 @@ step a pull request can run. Add `ci:full` to a pull request that changes someth
 cross-compile toolchain, the iOS device build) or that you want checked end to end before it merges.
 
 **Nightly failures.** A pull request can now merge a breakage only the full matrix sees (an iOS device link, a
-Windows ARM64 compile, a sanitizer finding). When the nightly run fails, the `nightly-report` job
+Windows ARM64 compile, a sanitizer finding). When a job of the nightly run fails or hits its time limit, the `nightly-report` job
 ([`scripts/ci/report-nightly-failure.sh`](../scripts/ci/report-nightly-failure.sh), test
 `scripts/tests/test-report-nightly-failure.sh`) opens an issue labelled `nightly-failure`, `infra:ci` and
 `priority:high` listing the failed jobs and the pull requests merged since the last green nightly, or comments on the
