@@ -21,11 +21,13 @@ Every command works on the repository it runs in (KGGML_DOCS_AUDIT_ROOT override
       Adds the `## VERSION — DATE` section to CHANGELOG.md from the fragments (each section's entries in fragment file
       name order) and the known limitations, and deletes the fragments. Fails when there is no fragment entry, unless
       --allow-empty. Prints each changed or deleted file.
-  render VERSION [--unreleased] [--out FILE] [--require-previous]
+  render VERSION [--unreleased] [--out FILE] [--require-previous] [--max-chars N]
       Prints (or writes) the GitHub release notes of VERSION from its CHANGELOG.md section, or, with --unreleased,
       from the pending fragments (a preview of the next release). The previous release is the next lower version in
       CHANGELOG.md; its tag's NOTICE gives the "bumped" marks of the pinned upstream libraries. Without that tag the
       marks are left out with a warning, or, with --require-previous, the command fails.
+      --max-chars cuts notes longer than N characters after a whole line and says so at their end (the preview in the
+      release pull request: GitHub rejects a description over 65,536 characters).
   import VERSION --from FILE
       Copies the VERSION section of another CHANGELOG.md (a release made from a maintenance branch) into this one,
       in version order, unless it has one already. Prints CHANGELOG.md when it changed.
@@ -512,6 +514,25 @@ def render(version: str, unreleased: bool, require_previous: bool) -> str:
     return fill_template(template, values, flags)
 
 
+def shorten(notes: str, version: str, limit: int) -> str:
+    """The notes, cut after a whole line when they are longer than `limit`, with a last line that says so."""
+    if len(notes) <= limit:
+        return notes
+    end = (
+        "\n\n**Preview cut here: the full notes are too long for this page.** "
+        f"Read the {version} section of `CHANGELOG.md`.\n"
+    )
+    fence = "\n```"
+    room = limit - len(end) - len(fence)
+    cut = notes.rfind("\n", 0, room + 1) if room > 0 else -1
+    if cut <= 0:
+        raise NotesError(f"--max-chars {limit}: too small for any of the notes")
+    kept = notes[:cut].rstrip()
+    if sum(line.startswith("```") for line in kept.splitlines()) % 2:
+        kept += fence
+    return kept + end
+
+
 # --------------------------------------------------------------------------------------------------------------
 # check
 
@@ -627,6 +648,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--unreleased", action="store_true")
     p.add_argument("--out")
     p.add_argument("--require-previous", action="store_true")
+    p.add_argument("--max-chars", type=int)
     p = sub.add_parser("import")
     p.add_argument("version")
     p.add_argument("--from", dest="source", required=True)
@@ -643,6 +665,8 @@ def main(argv: list[str]) -> int:
                 print(rel)
         elif args.command == "render":
             notes = render(args.version, args.unreleased, args.require_previous)
+            if args.max_chars is not None:
+                notes = shorten(notes, args.version, args.max_chars)
             if args.out:
                 Path(args.out).write_text(notes, encoding="utf-8")
             else:

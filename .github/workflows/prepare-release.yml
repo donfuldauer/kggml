@@ -97,7 +97,8 @@ jobs:
             python3 -I scripts/ci/release_notes.py release "${version}" >/dev/null
             # The previous release's tag gives the notes' upstream "bumped" marks.
             git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
-            notes="$(python3 -I scripts/ci/release_notes.py render "${version}")"
+            # GitHub rejects a pull request description over 65,536 characters: this leaves room for the text around it.
+            notes="$(python3 -I scripts/ci/release_notes.py render "${version}" --max-chars 60000)"
           fi
 
           bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"

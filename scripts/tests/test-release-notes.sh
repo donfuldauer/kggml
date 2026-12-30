@@ -341,6 +341,22 @@ expect_no_grep "  and no bump marks" "bumped" "${WORK}/notes1"
 expect_no_grep "  no Security section without a Security entry" "## Security" "${WORK}/notes1"
 expect_rc "1.0.0 --require-previous fails without the tag" 2 tool render 1.0.0 --require-previous
 expect_rc "render of a version CHANGELOG.md lacks fails" 2 tool render 9.9.9
+
+notes_length() { python3 -I -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1"; }
+tool render 1.0.0 >"${WORK}/full" 2>/dev/null
+full="$(notes_length "${WORK}/full")"
+expect_rc "--max-chars at the notes' length" 0 tool render 1.0.0 --max-chars "${full}" --out "${WORK}/cut"
+if cmp -s "${WORK}/full" "${WORK}/cut"; then ok "  leaves them alone"; else ko "  leaves them alone"; fi
+within=1 fenced=1
+for ((limit = full - 1; limit >= full / 2; limit -= 37)); do
+  tool render 1.0.0 --max-chars "${limit}" --out "${WORK}/cut" 2>/dev/null
+  (($(notes_length "${WORK}/cut") <= limit)) && grep -qF "Preview cut here" "${WORK}/cut" || within=0
+  (($(grep -c '^```' "${WORK}/cut") % 2 == 0)) || fenced=0
+done
+if ((within)); then ok "--max-chars below it cuts them to the limit and says so"; else ko "--max-chars below it cuts them to the limit and says so"; fi
+if ((fenced)); then ok "  and leaves no code block open"; else ko "  and leaves no code block open"; fi
+expect_rc "--max-chars with no room for any notes fails" 2 tool render 1.0.0 --max-chars 10
+
 sed -i 's/com.donfuldauer:kggml-whisper//' "${repo}/scripts/ci/release-notes-template.md"
 expect_rc "a template missing a published artifact fails" 2 tool render 0.2.0
 expect_grep "  and names it" "kggml-whisper" "${WORK}/out"
