@@ -121,6 +121,10 @@ class RunsForPushTest(unittest.TestCase):
         self.assertIsNone(runs(ci, "main", many))
         self.assertTrue(runs(ci, "main", many[:-1]))
         self.assertTrue(runs(pw.PullRequestTrigger(), "main", many))
+        # A renamed file also matches with its old path, and counts once toward the limit (#538).
+        self.assertTrue(runs(ci, "main", ["README.md"], ["a.kt"]))
+        self.assertTrue(runs(ignore, "main", ["README.md"], ["a.kt"]))
+        self.assertTrue(runs(ci, "main", many[:-1], many[:-1]))
 
 
 class ExpectedWorkflowsTest(unittest.TestCase):

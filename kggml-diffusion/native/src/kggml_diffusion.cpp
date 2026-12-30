@@ -32,6 +32,8 @@
 #include "tensor_alloc.hpp"
 #include "vocab_registry.hpp"
 
+#include <kggml/utf8_path.hpp>
+
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 #    include "kggml_diffusion_testing.h"
 #endif
@@ -664,10 +666,10 @@ kggml_status check_model_file(const char * what, const char * path) {
         return KGGML_STATUS_OK;
     }
     std::error_code ec;
-    if (std::filesystem::is_directory(std::filesystem::path(path), ec)) {
+    if (std::filesystem::is_directory(utf8_path(path), ec)) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string(what) + " '" + path + "' is a directory").c_str());
     }
-    std::FILE * f = std::fopen(path, "rb");
+    std::FILE * f = ggml_fopen(path, "rb");
     if (f == nullptr) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("cannot open ") + what + " '" + path + "'").c_str());
     }
@@ -768,7 +770,7 @@ uint64_t file_bytes(const char * path) {
         return 0;
     }
     std::error_code ec;
-    const auto size = std::filesystem::file_size(std::filesystem::path(path), ec);
+    const auto size = std::filesystem::file_size(utf8_path(path), ec);
     return ec ? 0 : static_cast<uint64_t>(size);
 }
 
@@ -1140,7 +1142,7 @@ kggml_status validate_loras(const kggml_diffusion_generate_params & p, std::vect
         if (!seen.insert(path).second) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("LoRA '" + path + "' is given more than once").c_str());
         }
-        const std::filesystem::path fs_path(path);
+        const std::filesystem::path fs_path = utf8_path(path);
         std::error_code ec;
         const auto status = std::filesystem::status(fs_path, ec);
         if (ec || !std::filesystem::exists(status)) {
@@ -1163,7 +1165,7 @@ kggml_status validate_loras(const kggml_diffusion_generate_params & p, std::vect
                          std::to_string(KGGML_DIFFUSION_MAX_LORA_FILE_BYTES) + "-byte limit")
                             .c_str());
         }
-        std::FILE * f = std::fopen(path.c_str(), "rb");
+        std::FILE * f = ggml_fopen(path.c_str(), "rb");
         if (f == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("cannot open LoRA file '" + path + "'").c_str());
         }
@@ -1176,7 +1178,7 @@ kggml_status validate_loras(const kggml_diffusion_generate_params & p, std::vect
 
 /// lora_file_key() of the file at `path` now, "" when it is gone or cannot be read.
 std::string current_lora_file_key(const std::string & path) {
-    const std::filesystem::path fs_path(path);
+    const std::filesystem::path fs_path = utf8_path(path);
     std::error_code ec;
     const uint64_t size = std::filesystem::file_size(fs_path, ec);
     if (ec) return {};
@@ -2496,7 +2498,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_generate_with_loras(kggml_
         std::vector<std::string> lora_keys;
         if (const auto s = d::validate_loras(p, lora_keys); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::check_loras_against_model(*context, p, lora_keys); s != KGGML_STATUS_OK) return s;
-        if (remove_file != nullptr) std::filesystem::remove(remove_file);
+        if (remove_file != nullptr) std::filesystem::remove(kggml::utf8_path(remove_file));
         std::vector<sd_lora_t> sd_loras;
         sd_loras.reserve(lora_count);
         for (uint32_t i = 0; i < lora_count; ++i) {

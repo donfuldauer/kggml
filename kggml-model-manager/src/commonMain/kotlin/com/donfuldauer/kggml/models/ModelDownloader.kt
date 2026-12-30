@@ -145,7 +145,8 @@ public sealed interface DownloadEvent {
  *   truncated, or the remote file changed: the download restarts from byte 0. A second such body of the same size is
  *   taken as the whole new file. The first restart is free, each further one in the same download uses one of
  *   [maxRetries] (never reset by progress); one more fails with [DownloadSizeMismatchException].
- * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
+ * - The finished file's size and SHA-256 are verified and its bytes synced to the storage device
+ *   ([FileSink.sync]) before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
  * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
  *   they never append to the same partial file; the later one then finds the finished file. "Same" means the same
@@ -265,7 +266,7 @@ public class ModelDownloader(
             fileSystem.delete(part)
             throw ChecksumMismatchException(expectedSha, sha)
         }
-        fileSystem.atomicMove(part, dest)
+        fileSystem.publish(part, dest)
         emit(DownloadEvent.Completed(dest, size, sha, resumedFrom, alreadyPresent = false))
     }
 

@@ -116,6 +116,10 @@
 # GITS) limited only the last position to the reference range, but the ones before it are summed up in float and can pass
 # the end too (from 8283 steps on x86_64), and then read past it: every position is limited.
 #
+# #524: util.cpp's Windows branch asks for file attributes and maps files through the ANSI versions of the Windows API, so a
+# model under a path with non-ASCII characters is not found. The patched copy (kggml_sd_patch_utf8_paths(), also applied to
+# :kggml-upscaler's) calls the wide versions; the std::ifstream uses of every source are handled by src/sd_utf8_paths.hpp.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -271,6 +275,24 @@ function(_kggml_sd_replace_once content_var old new label)
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
     set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
+# #524: util.cpp's Windows file calls take UTF-8 names (kggml::utf8_path(), force-included by kggml-sd-shims.cmake).
+function(kggml_sd_patch_utf8_paths content_var)
+    set(_content "${${content_var}}")
+    foreach(_name filename path)
+        _kggml_sd_replace_once(_content
+            "GetFileAttributesA(${_name}.c_str())"
+            "GetFileAttributesW(kggml::utf8_path(${_name}).c_str())"
+            "#524 GetFileAttributesA(${_name})"
+        )
+    endforeach()
+    _kggml_sd_replace_once(_content
+        "CreateFileA(\n        filename.c_str(),"
+        "CreateFileW(\n        kggml::utf8_path(filename).c_str(),"
+        "#524 CreateFileA"
+    )
+    set(${content_var} "${_content}" PARENT_SCOPE)
 endfunction()
 
 # #317: ModelLoader::load_tensors() uploads through UploadFailures and rethrows a failed upload after the join.
@@ -1021,6 +1043,7 @@ function(kggml_patch_sd_preprocessing src_dir out_dir)
         "    // kggml #578: one buffer per thread (upstream shared one between every thread that logs).\n    thread_local static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
         "#578 util.cpp thread-local log buffer"
     )
+    kggml_sd_patch_utf8_paths(_util)
     _kggml_sd_write_if_changed("${out_dir}/util.cpp" "${_util}")
 endfunction()
 

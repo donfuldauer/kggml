@@ -107,6 +107,18 @@ class LlamaMultimodalTest {
     }
 
     @Test
+    fun aNulInAMediaPromptIsRejectedInsteadOfCuttingThePromptThere() = runTest {
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"))
+        open(bridge).use { engine ->
+            val error = assertIs<TokenEvent.Error>(engine.events("describe\u0000 this", listOf(image)).single()) // #535
+            assertIs<InvalidInputException>(error.exception)
+            assertTrue("NUL" in error.exception.message.orEmpty(), error.exception.message)
+            assertEquals("ok", engine.generateText("hi", GenerationOptions.GREEDY).text)
+        }
+        awaitReleased(bridge)
+    }
+
+    @Test
     fun projectorWithoutTheMultimodalAddonFailsBeforeTheModelLoads() = runTest {
         val bridge = FakeLlamaBridge(multimodalInstalled = false)
         val error = assertFailsWith<InvalidInputException> { open(bridge) }

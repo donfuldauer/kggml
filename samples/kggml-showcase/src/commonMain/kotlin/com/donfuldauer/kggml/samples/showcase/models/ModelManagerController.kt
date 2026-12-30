@@ -89,6 +89,12 @@ data class ModelManagerState(
     val error: String? = null,
 ) {
     fun row(id: String): CatalogRow = rows.first { it.model.id == id }
+
+    /** The installed VAD model the Whisper Studio uses, never a file whose SHA-256 is not the catalog's (#467). */
+    val vadModelPath: String?
+        get() = rows.firstOrNull {
+            it.model.kind == ModelKind.VAD && it.isInstalled && it.verification != Verification.MISMATCH
+        }?.installedPath
 }
 
 /**

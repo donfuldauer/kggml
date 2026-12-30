@@ -113,6 +113,7 @@ abstract interface <#A: out kotlin/AutoCloseable> com.donfuldauer.kggml.models/M
 abstract interface com.donfuldauer.kggml.models/FileSink : kotlin/AutoCloseable { // com.donfuldauer.kggml.models/FileSink|null[0]
     abstract fun flush() // com.donfuldauer.kggml.models/FileSink.flush|flush(){}[0]
     abstract fun write(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.models/FileSink.write|write(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    open fun sync() // com.donfuldauer.kggml.models/FileSink.sync|sync(){}[0]
 }
 
 abstract interface com.donfuldauer.kggml.models/HttpResponse { // com.donfuldauer.kggml.models/HttpResponse|null[0]

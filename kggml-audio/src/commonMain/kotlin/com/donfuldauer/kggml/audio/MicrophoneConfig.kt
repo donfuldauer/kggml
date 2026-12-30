@@ -112,14 +112,15 @@ public enum class CaptureOverflow {
 public enum class AppleAudioSession {
     /**
      * Category `record`, mode `measurement`, option `duckOthers` (Apple's setup for speech recognition): the library
-     * activates the session when capture starts and deactivates it, notifying other apps, when capture ends. The
-     * default.
+     * activates the session when capture starts and deactivates it, notifying other apps, when the last capture
+     * using it ends. The default. An app has one session, so that deactivation also stops audio the app itself is
+     * still playing: use [UNMANAGED] when the app plays audio beyond the capture.
      */
     RECORD,
 
     /**
      * Category `playAndRecord`, mode `default`, options `defaultToSpeaker`, `allowBluetooth` (HFP) and `duckOthers`,
-     * for apps that also play audio: activated and deactivated like [RECORD].
+     * for apps that also play audio while capturing: activated and deactivated like [RECORD].
      */
     PLAY_AND_RECORD,
 

@@ -3,6 +3,7 @@
 
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -93,6 +94,14 @@ public object JavaModelFileSystem : ModelFileSystem {
             out.flush()
         } catch (e: IOException) {
             throw ModelFileSystemException("flush failed: ${e.message}", e)
+        }
+
+        @ExperimentalKggmlApi
+        override fun sync() = try {
+            out.flush()
+            out.channel.force(true) // unlike FileDescriptor.sync(), also flushes the drive's cache on macOS (F_FULLFSYNC)
+        } catch (e: IOException) {
+            throw ModelFileSystemException("sync failed: ${e.message}", e)
         }
 
         override fun close() = out.close()

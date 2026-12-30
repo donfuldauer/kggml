@@ -178,6 +178,7 @@ class LlamaChatTest {
                 listOf(ChatMessage.system("only")) to "last message",
                 listOf(ChatMessage.user("q"), ChatMessage.system("late"), ChatMessage.user("q2")) to "system messages must come first",
                 listOf(ChatMessage.user("$marker no image")) to "1 media marker(s) for 0 media item(s)",
+                listOf(ChatMessage.user("describe\u0000 this", listOf(image))) to "must not contain NUL",
                 listOf(ChatMessage.user("$marker$marker", listOf(image))) to "2 media marker(s) for 1 media item(s)",
             )
             for ((messages, expected) in cases) {

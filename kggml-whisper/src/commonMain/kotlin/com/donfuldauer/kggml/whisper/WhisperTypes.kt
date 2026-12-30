@@ -403,7 +403,9 @@ public enum class WhisperAlignmentHeads {
  * Options of [WhisperEngine.transcribeStream].
  *
  * The stream is segmented into speech turns by a [VadConfig] gate (energy by default, or Silero with
- * [VadConfig.detector]; only audio the detector classifies as speech starts a turn and reaches the model;
+ * [VadConfig.detector]): only audio the detector classifies as speech starts a turn, and audio outside a turn never
+ * reaches the model. A turn is decoded with the audio around its speech too: the pre-roll before it
+ * ([VadConfig.preRollMs]), the unvoiced frames inside it and its trailing silence, and zeros up to 1 s for a shorter one;
  * turns end after [VadConfig.trailingSilenceMs] of silence or are split at [VadConfig.maxTurnMs] <= 30 s, Whisper's
  * encoder window). Each finished turn is decoded once into locked
  * [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment]s; while a turn is still in progress, its audio so

@@ -8,6 +8,7 @@
 #include "whisper.h"
 
 #include <gtest/gtest.h>
+#include <kggml/non_ascii_copy.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -164,6 +165,14 @@ TEST(Vad, LoadsTheFixturesWithTheirWindow) {
         EXPECT_EQ(window, kWindow);
         EXPECT_EQ(kggml_whisper_vad_reset(vad.get()), KGGML_STATUS_OK);
     }
+}
+
+TEST(Vad, LoadsFromAPathWithNonAsciiCharacters) {
+    const kggml::test::NonAsciiCopy copy(kggml::test::tiny_silero_model_path(SileroVariant::ALWAYS));
+    kggml_whisper_vad * vad = nullptr;
+    EXPECT_EQ(kggml_whisper_vad_init_from_file(copy.path().c_str(), kThreads, &vad), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    kggml_whisper_vad_free(vad);
 }
 
 TEST(Vad, InitErrors) {
@@ -363,6 +372,25 @@ TEST(Vad, DetectSpeechArgumentErrorsAndBufferProtocol) {
     EXPECT_NE(std::string(kggml_whisper_last_error()).find("2147483136"), std::string::npos);
 }
 
+// #467: an abort between the size query and its retry cancels the retry, although the kept result needs no detection.
+TEST(Vad, AbortCancelsTheRetryOfASizeQuery) {
+    const VadPtr vad = make_vad(SileroVariant::ALWAYS);
+    const std::vector<float> pcm = bursts(16000 * 3);
+    const auto n = static_cast<int32_t>(pcm.size());
+    int32_t count = 0;
+    ASSERT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), n, nullptr, nullptr, 0, &count),
+              KGGML_STATUS_BUFFER_TOO_SMALL);
+    const int32_t capacity = count; // a cancelled call resets `count`
+    std::vector<kggml_whisper_speech_region> regions(static_cast<size_t>(capacity));
+    kggml_whisper_vad_request_abort(vad.get());
+    EXPECT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), n, nullptr, regions.data(), capacity, &count),
+              KGGML_STATUS_CANCELLED);
+    kggml_whisper_vad_clear_abort(vad.get());
+    EXPECT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), n, nullptr, regions.data(), capacity, &count),
+              KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+}
+
 #if defined(KGGML_WHISPER_TEST_HOOKS)
 TEST(Vad, AbortStopsBetweenBlocksAndTheHandleStaysUsable) {
     const VadPtr vad = make_vad(SileroVariant::RANDOM);
@@ -457,6 +485,30 @@ TEST(VadTranscribe, NoSpeechDecodesNothing) {
     float prob = 0.0f;
     ASSERT_EQ(kggml_whisper_result_language(ctx.get(), &lang, &prob), KGGML_STATUS_OK);
     EXPECT_EQ(lang, 0); // the explicit "en"
+}
+
+// #467: a kept size-query result does not outlive a transcription with the same VAD.
+TEST(VadTranscribe, ATranscriptionDropsTheKeptSizeQueryResult) {
+    const ContextPtr ctx = make_context();
+    const VadPtr vad = make_vad(SileroVariant::RANDOM);
+    const auto params = vad_params(vad.get());
+    std::vector<float> buffer = bursts(16000 * 12);
+    const auto n = static_cast<int32_t>(buffer.size());
+    int32_t count = 0;
+    ASSERT_EQ(kggml_whisper_vad_detect_speech(vad.get(), buffer.data(), n, nullptr, nullptr, 0, &count),
+              KGGML_STATUS_BUFFER_TOO_SMALL);
+    const auto first = detect(make_vad(SileroVariant::RANDOM).get(), buffer);
+    ASSERT_EQ(kggml_whisper_transcribe(ctx.get(), buffer.data(), buffer.size(), &params), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+    // The app refills the same buffer with other audio.
+    const std::vector<float> other = bursts(buffer.size(), 500, 2500);
+    std::copy(other.begin(), other.end(), buffer.begin());
+    const auto expected = detect(make_vad(SileroVariant::RANDOM).get(), other);
+    const auto same = [](const kggml_whisper_speech_region & a, const kggml_whisper_speech_region & b) {
+        return a.start_ms == b.start_ms && a.end_ms == b.end_ms;
+    };
+    ASSERT_FALSE(std::equal(first.begin(), first.end(), expected.begin(), expected.end(), same));
+    expect_same_regions(detect(vad.get(), buffer), expected);
 }
 
 TEST(VadTranscribe, SpeechEverywhereDecodesTheWholeInput) {

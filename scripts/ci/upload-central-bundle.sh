@@ -8,7 +8,9 @@
 #   USER_MANAGED (default): Central validates the deployment and the owner presses "Publish" in the portal
 #                           (https://central.sonatype.com/publishing/deployments), which is the last manual gate.
 #   AUTOMATIC:              Central publishes as soon as validation passes. Publishing to Central is permanent.
-# Exit status: 0 validated (USER_MANAGED) or publishing/published (AUTOMATIC), 1 Central rejected the bundle or
+# A bundle whose version Maven Central already serves is not uploaded again (exit 0): a re-run after a later step failed
+# then continues with the steps after the upload (#537).
+# Exit status: 0 validated (USER_MANAGED), publishing/published (AUTOMATIC) or already served, 1 Central rejected the bundle or
 # the request failed (check the deployments page before running it again: Central may hold the bundle although its
 # answer was lost), 2 Central had not finished after the deadline (30 min).
 set -euo pipefail
@@ -17,6 +19,7 @@ bundle="${1:?usage: upload-central-bundle.sh <bundle.zip> <deployment-name> [USE
 name="${2:?deployment name required}"
 publishing_type="${3:-USER_MANAGED}"
 api="${KGGML_CENTRAL_API:-https://central.sonatype.com/api/v1/publisher}"
+repository="${KGGML_CENTRAL_REPOSITORY:-https://repo1.maven.org/maven2}"
 
 case "${publishing_type}" in USER_MANAGED | AUTOMATIC) ;; *)
   echo "FAIL: unknown publishing type ${publishing_type}" >&2
@@ -38,6 +41,23 @@ header_file="$(mktemp)"
 response_file="$(mktemp)"
 trap 'rm -f "${header_file}" "${response_file}"' EXIT
 printf 'Authorization: Bearer %s\n' "${token}" >"${header_file}"
+
+# Published components can never be replaced, so Central would only reject the upload. Any answer but 200 for the BOM's
+# POM (a new version: 404) goes on to the upload, where Central decides.
+bom_pom="$(python3 -I -c '
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+print(next((n for n in names if "/kggml-bom/" in n and n.endswith(".pom")), ""))
+' "${bundle}")"
+[[ -n "${bom_pom}" ]] || {
+  echo "FAIL: ${bundle} holds no kggml-bom POM" >&2
+  exit 1
+}
+served="$(curl --silent --head --output /dev/null --write-out '%{http_code}' --max-time 60 "${repository}/${bom_pom}")" || true
+if [[ "${served}" == 200 ]]; then
+  echo "Maven Central already serves ${bom_pom}: nothing to upload."
+  exit 0
+fi
 
 echo "==> Uploading ${bundle} as '${name}' (${publishing_type})"
 # Not idempotent: every upload Central receives becomes a deployment, also when its answer is lost (a timeout, a 5xx

@@ -127,7 +127,11 @@ public class Sha256 {
         /** SHA-256 of [bytes] as lowercase hex. */
         public fun hashHex(bytes: ByteArray): String = Sha256().update(bytes).digestHex()
 
-        /** SHA-256 of the whole file at [path], read in chunks. */
+        /**
+         * SHA-256 of the whole file at [path], read in chunks.
+         *
+         * @throws ModelFileSystemException if the file cannot be read to its end.
+         */
         public fun hashFileHex(fileSystem: ModelFileSystem, path: String, bufferSize: Int = 1024 * 1024): String {
             val sha = Sha256()
             val buffer = ByteArray(bufferSize)
@@ -139,6 +143,8 @@ public class Sha256 {
                     sha.update(buffer, 0, n)
                     pos += n
                 }
+                // Never the hash of a part of the file (#533).
+                if (pos < source.size) throw ModelFileSystemException("read of $path ended after $pos of ${source.size} bytes")
             }
             return sha.digestHex()
         }

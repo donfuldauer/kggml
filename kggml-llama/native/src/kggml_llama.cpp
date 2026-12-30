@@ -1301,7 +1301,7 @@ public:
 
     [[nodiscard]] const std::string & name() const override { return name_; }
     kggml_status prepare() override {
-        std::FILE * f = std::fopen(path_, "rb");
+        std::FILE * f = ggml_fopen(path_, "rb");
         if (f == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED, ("cannot open model file " + name_).c_str());
         }

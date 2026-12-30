@@ -1408,7 +1408,10 @@ jobs:
     name: Report a failed nightly run
     needs: [classify, linux, sanitizers, macos, windows]
     # !cancelled(), not always(): a superseded pull request run then skips this job instead of showing it cancelled.
-    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    # A job that hits its timeout-minutes ends as `cancelled`, not `failure`, without the run being cancelled (#536).
+    if: >-
+      ${{ !cancelled() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

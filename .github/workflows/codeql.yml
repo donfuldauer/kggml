@@ -141,7 +141,10 @@ jobs:
   scheduled-report:
     name: Report a failed weekly run
     needs: [analyze, analyze-kotlin, sast-coverage]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    # `cancelled`: a job that hit its timeout-minutes (#536).
+    if: >-
+      ${{ !cancelled() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

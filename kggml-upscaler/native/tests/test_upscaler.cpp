@@ -5,6 +5,8 @@
 
 #include "ggml.h"
 
+#include <kggml/non_ascii_copy.hpp>
+
 #if defined(__linux__)
 #    include "ggml-alloc.h"
 
@@ -119,6 +121,13 @@ kggml_status create_from(const std::string & path, kggml_upscaler ** out) {
 }
 
 } // namespace
+
+TEST(UpscalerLoad, LoadsFromAPathWithNonAsciiCharacters) {
+    const NonAsciiCopy copy(tiny_model(2));
+    kggml_upscaler * u = nullptr;
+    EXPECT_EQ(create_from(copy.path(), &u), KGGML_STATUS_OK) << kggml_upscaler_last_error();
+    kggml_upscaler_free(u);
+}
 
 TEST(UpscalerLoad, MissingEmptyGarbageAndNonEsrganFilesFailWithModelLoadFailed) {
     const LoggerFixture logger;

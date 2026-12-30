@@ -516,7 +516,7 @@ kggml_status init_projector(const kggml_llama_model * model, const char * mmproj
     if (p.flash_attn < -1 || p.flash_attn > 1)
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
     {
-        std::FILE * f = std::fopen(mmproj_path, "rb");
+        std::FILE * f = ggml_fopen(mmproj_path, "rb");
         if (f == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                         (std::string("cannot open mmproj file '") + mmproj_path + "'").c_str());

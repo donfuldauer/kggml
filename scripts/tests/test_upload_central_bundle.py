@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for scripts/ci/upload-central-bundle.sh against a loopback stub of the Central Portal API: the bundle is sent
 at most once whatever the answer (a repeated upload would create a second deployment), a failed upload says so instead
-of polling a made-up id, and the status poll survives errors that carry a body. Never contacts Maven Central.
+of polling a made-up id, a version Central already serves is not uploaded again (#537), and the status poll survives
+errors that carry a body. Never contacts Maven Central.
 
 Usage: python3 -I scripts/tests/test_upload_central_bundle.py
 """
@@ -15,21 +16,24 @@ import socket
 import subprocess
 import tempfile
 import threading
+import zipfile
 from pathlib import Path
 from unittest import TestCase, main
 from urllib.parse import parse_qs, urlparse
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ci" / "upload-central-bundle.sh"
 DEPLOYMENT = "77a31678-0000-4000-8000-000000000001"
+BOM_POM = "com/donfuldauer/kggml-bom/0.0.0/kggml-bom-0.0.0.pom"
 VALIDATED = (200, json.dumps({"deploymentState": "VALIDATED"}))
 
 
 class Central(http.server.ThreadingHTTPServer):
     """Answers each endpoint with its scripted (status, body) replies in order, repeating the last one."""
 
-    def __init__(self, uploads: list[tuple[int, str]], statuses: list[tuple[int, str]]) -> None:
+    def __init__(self, uploads: list[tuple[int, str]], statuses: list[tuple[int, str]], served: int = 404) -> None:
         super().__init__(("127.0.0.1", 0), CentralHandler)
         self.replies = {"/upload": uploads, "/status": statuses}
+        self.served = served  # HTTP status of the BOM's POM in the repository
         self.requests: dict[str, list[dict[str, list[str]]]] = {"/upload": [], "/status": []}
 
 
@@ -38,6 +42,10 @@ class CentralHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """Keeps the test output quiet."""
+
+    def do_HEAD(self) -> None:
+        self.send_response(self.server.served if self.path == f"/{BOM_POM}" else 500)
+        self.end_headers()
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -54,12 +62,14 @@ class CentralHandler(http.server.BaseHTTPRequestHandler):
 def upload(api: str) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "bundle.zip"
-        bundle.write_bytes(b"not a real bundle")
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr(BOM_POM, "not a real POM")
         env = {
             "PATH": os.environ["PATH"],
             "TMPDIR": tmp,
             "NO_PROXY": "127.0.0.1",
             "KGGML_CENTRAL_API": api,
+            "KGGML_CENTRAL_REPOSITORY": api,
             "MAVEN_CENTRAL_USERNAME": "user",
             "MAVEN_CENTRAL_PASSWORD": "password",
         }
@@ -73,9 +83,9 @@ def upload(api: str) -> subprocess.CompletedProcess[str]:
 
 class UploadCentralBundleTest(TestCase):
     def run_against(
-        self, uploads: list[tuple[int, str]], statuses: list[tuple[int, str]]
+        self, uploads: list[tuple[int, str]], statuses: list[tuple[int, str]], served: int = 404
     ) -> tuple[subprocess.CompletedProcess[str], Central]:
-        central = Central(uploads, statuses)
+        central = Central(uploads, statuses, served)
         threading.Thread(target=central.serve_forever, daemon=True).start()
         try:
             return upload(f"http://127.0.0.1:{central.server_port}"), central
@@ -88,6 +98,18 @@ class UploadCentralBundleTest(TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(central.requests["/upload"], [{"publishingType": ["USER_MANAGED"]}])
         self.assertEqual(central.requests["/status"], [{"id": [DEPLOYMENT]}])
+
+    def test_a_version_central_serves_is_not_uploaded_again(self) -> None:
+        # A re-run after the upload succeeded and a later step failed (#537).
+        result, central = self.run_against([(201, DEPLOYMENT)], [VALIDATED], served=200)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already serves", result.stdout)
+        self.assertEqual(central.requests["/upload"], [])
+
+    def test_an_unavailable_repository_does_not_stop_the_upload(self) -> None:
+        result, central = self.run_against([(201, DEPLOYMENT)], [VALIDATED], served=429)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(central.requests["/upload"]), 1)
 
     def test_upload_whose_answer_is_lost_is_not_repeated(self) -> None:
         # Central has the bundle, a gateway times out: a second upload would be a second deployment.

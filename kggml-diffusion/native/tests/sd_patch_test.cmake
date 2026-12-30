@@ -321,6 +321,14 @@ if(_log_buffer EQUAL -1)
     message(FATAL_ERROR "the patched util.cpp lacks the #578 thread-local log buffer")
 endif()
 
+# #524: its Windows file calls take UTF-8 names.
+string(FIND "${_patched_util}" "A(filename.c_str())" _ansi_attributes)
+string(FIND "${_patched_util}" "CreateFileA(" _ansi_open)
+string(FIND "${_patched_util}" "CreateFileW(\n        kggml::utf8_path(filename).c_str()," _wide_open)
+if(NOT _ansi_attributes EQUAL -1 OR NOT _ansi_open EQUAL -1 OR _wide_open EQUAL -1)
+    message(FATAL_ERROR "the patched util.cpp still opens files with ANSI names (#524)")
+endif()
+
 # #419: a copy without one of the patched ControlNet or Canny sites makes the patch fail, naming #419.
 set(_index 0)
 foreach(

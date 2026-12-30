@@ -108,4 +108,18 @@ class JavaModelFileSystemTest {
         assertFalse(fs.exists(from))
         assertContentEquals(byteArrayOf(1, 2), File(to).readBytes())
     }
+
+    @Test
+    fun syncWritesEverythingAndKeepsTheSinkUsable() {
+        val file = path("synced.bin")
+        fs.openAppend(file).use { sink ->
+            sink.write(byteArrayOf(1, 2))
+            sink.sync()
+            assertEquals(2L, fs.size(file))
+            sink.write(byteArrayOf(3))
+        }
+        assertContentEquals(byteArrayOf(1, 2, 3), File(file).readBytes())
+        val closed = fs.openAppend(file).apply { close() }
+        assertFailsWith<ModelFileSystemException> { closed.sync() }
+    }
 }

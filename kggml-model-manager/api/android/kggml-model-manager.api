@@ -126,11 +126,13 @@ public final class com/donfuldauer/kggml/models/DownloadTransportException : com
 
 public abstract interface class com/donfuldauer/kggml/models/FileSink : java/lang/AutoCloseable {
 	public abstract fun flush ()V
+	public fun sync ()V
 	public abstract fun write ([BII)V
 	public static synthetic fun write$default (Lcom/donfuldauer/kggml/models/FileSink;[BIIILjava/lang/Object;)V
 }
 
 public final class com/donfuldauer/kggml/models/FileSink$DefaultImpls {
+	public static fun sync (Lcom/donfuldauer/kggml/models/FileSink;)V
 	public static synthetic fun write$default (Lcom/donfuldauer/kggml/models/FileSink;[BIIILjava/lang/Object;)V
 }
 

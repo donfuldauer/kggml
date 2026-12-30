@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+
 /**
  * Minimal blocking file-system API used by the model manager. Paths are platform paths: `/` separated on every
  * supported platform, and `\` separated too on Windows. Call it from an I/O dispatcher.
@@ -47,6 +49,23 @@ public interface FileSink : AutoCloseable {
 
     /** Flushes buffered bytes to the OS. */
     public fun flush()
+
+    /**
+     * [flush]es and waits until everything written to the file, by earlier sinks too, is on the storage device, so
+     * that it survives a power loss. [ModelDownloader] calls this before it moves a finished file to its destination.
+     * The default only flushes: override it in a [ModelFileSystem] on real storage.
+     */
+    @ExperimentalKggmlApi
+    public fun sync(): Unit = flush()
+}
+
+/**
+ * Moves the finished partial file [source] to [target] once its bytes are on the storage device. A rename can reach it
+ * before the data does: after a power loss [target] would then exist with missing content (#539).
+ */
+internal fun ModelFileSystem.publish(source: String, target: String) {
+    openAppend(source).use { it.sync() }
+    atomicMove(source, target)
 }
 
 /** The platform [ModelFileSystem]. */

@@ -65,6 +65,14 @@ class ModelChoicesTest {
     }
 
     @Test
+    fun aVadModelWithAWrongChecksumIsNotUsed() {
+        val vad = installed(model("vad", ModelKind.VAD, "ggml-silero.bin"))
+        assertEquals("/m/ggml-silero.bin", state(listOf(installed(whisper), vad)).vadModelPath)
+        assertNull(state(listOf(vad.copy(verification = Verification.MISMATCH))).vadModelPath) // #467
+        assertNull(state(listOf(CatalogRow(vad.model, phase = DownloadPhase.PARTIAL))).vadModelPath)
+    }
+
+    @Test
     fun choiceCarriesTheInstalledPathAndLabel() {
         val choice = state(listOf(installed(sd))).choicesFor(ModelSlot.DIFFUSION).single()
         assertEquals(ModelChoice("sd", "Model sd", "sd.safetensors", "/m/sd.safetensors", null), choice)

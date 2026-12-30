@@ -301,10 +301,11 @@ def expectations(base):
         with open(cache) as f:
             saved = json.load(f)
         return saved["expected"], saved["unpredictable"], saved["skip_ci"], saved["on_ready"]
-    changed = []
+    changed, renamed_from = [], []
     for page in range(1, 31):  # the API lists at most 3000 files
         batch = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}/files?per_page=100&page={page}"))
         changed += [f["filename"] for f in batch]
+        renamed_from += [f["previous_filename"] for f in batch if f.get("previous_filename")]
         if len(batch) < 100:
             break
     message = json.loads(gh("api", f"repos/{repo}/commits/{sha}"))["commit"]["message"]
@@ -318,7 +319,7 @@ def expectations(base):
         if entry.get("type") == "file" and entry["name"].endswith((".yml", ".yaml")):
             workflows[entry["path"]] = gh("api", f"repos/{repo}/contents/{entry['path']}?ref={sha}",
                                           "-H", "Accept: application/vnd.github.raw+json")
-    expected, unpredictable = pr_workflows.expected_workflows(workflows, base, changed, message)
+    expected, unpredictable = pr_workflows.expected_workflows(workflows, base, changed, message, renamed_from)
     skip_ci = pr_workflows.skips_ci(message)
     on_ready = pr_workflows.reruns_when_ready(workflows)
     with open(cache, "w") as f:

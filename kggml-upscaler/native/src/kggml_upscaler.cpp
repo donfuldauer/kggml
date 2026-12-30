@@ -16,6 +16,8 @@
 #include "internal.hpp"
 #include "tensor_alloc.hpp" // :kggml-diffusion's allocation errors (#276), shared source
 
+#include <kggml/utf8_path.hpp>
+
 #if defined(KGGML_UPSCALER_TEST_HOOKS)
 #    include "kggml_upscaler_testing.h"
 #endif
@@ -281,10 +283,10 @@ kggml_status validate_params(const kggml_upscaler_params & p) {
 /// Distinguishes a missing / unreadable / empty file from a corrupt one (stable-diffusion.cpp reports all as NULL).
 kggml_status check_model_file(const char * path) {
     std::error_code ec;
-    if (std::filesystem::is_directory(std::filesystem::path(path), ec)) {
+    if (std::filesystem::is_directory(utf8_path(path), ec)) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("model path '") + path + "' is a directory").c_str());
     }
-    std::FILE * f = std::fopen(path, "rb");
+    std::FILE * f = ggml_fopen(path, "rb");
     if (f == nullptr) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("cannot open model file '") + path + "'").c_str());
     }
@@ -394,7 +396,7 @@ std::string gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes, uin
 /// Size of the file at `path` in bytes (0 when unreadable).
 uint64_t file_bytes(const char * path) {
     std::error_code ec;
-    const auto size = std::filesystem::file_size(std::filesystem::path(path), ec);
+    const auto size = std::filesystem::file_size(utf8_path(path), ec);
     return ec ? 0 : static_cast<uint64_t>(size);
 }
 

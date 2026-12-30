@@ -26,7 +26,7 @@ import dataclasses
 import json
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -310,8 +310,12 @@ def _matches_ordered(value: str, patterns: Iterable[str]) -> bool:
     return matched
 
 
-def runs_for_push(trigger: PullRequestTrigger, base: str, changed: list[str]) -> bool | None:
-    """Whether a push to a PR into `base` changing `changed` starts the workflow; None when it cannot be told."""
+def runs_for_push(
+    trigger: PullRequestTrigger, base: str, changed: list[str], renamed_from: Sequence[str] = ()
+) -> bool | None:
+    """Whether a push to a PR into `base` changing `changed` starts the workflow; None when it cannot be told.
+    `renamed_from` holds the old paths of renamed files: the filters match them too (#538), but a file
+    counts once."""
     if "opened" not in trigger.types or "synchronize" not in trigger.types:
         return False
     if trigger.branches is not None and not _matches_ordered(base, trigger.branches):
@@ -322,11 +326,12 @@ def runs_for_push(trigger: PullRequestTrigger, base: str, changed: list[str]) ->
         return True
     if len(changed) > PATH_FILTER_FILE_LIMIT:
         return None
-    if trigger.paths is not None and not any(_matches_ordered(f, trigger.paths) for f in changed):
+    paths = [*changed, *renamed_from]
+    if trigger.paths is not None and not any(_matches_ordered(f, trigger.paths) for f in paths):
         return False
     # paths-ignore: the workflow is skipped only when every changed file is ignored.
     return trigger.paths_ignore is None or not all(
-        any(gha_glob_to_regex(p).match(f) for p in trigger.paths_ignore) for f in changed
+        any(gha_glob_to_regex(p).match(f) for p in trigger.paths_ignore) for f in paths
     )
 
 
@@ -337,7 +342,7 @@ def skips_ci(message: str) -> bool:
 
 
 def expected_workflows(
-    workflows: dict[str, str], base: str, changed: list[str], message: str = ""
+    workflows: dict[str, str], base: str, changed: list[str], message: str = "", renamed_from: Sequence[str] = ()
 ) -> tuple[list[str], dict[str, str]]:
     """(paths of the workflows a push to the PR starts, {path: why it cannot be told} for the undecidable ones)."""
     expected: list[str] = []
@@ -352,7 +357,7 @@ def expected_workflows(
             continue
         if trigger is None:
             continue
-        verdict = runs_for_push(trigger, base, changed)
+        verdict = runs_for_push(trigger, base, changed, renamed_from)
         if verdict is None:
             unknown[path] = (
                 f"path filter with {len(changed)} changed files (GitHub's limit is {PATH_FILTER_FILE_LIMIT})"

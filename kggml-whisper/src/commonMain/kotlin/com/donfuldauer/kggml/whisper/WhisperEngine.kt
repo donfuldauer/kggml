@@ -734,6 +734,8 @@ public class WhisperEngine internal constructor(
     /** [close]'s release on the engine thread: the model (and every stream's state and VAD), then the VAD model. */
     private fun freeNative() {
         freeModel()
+        // Also when no model was loaded (a failed reload): the streams' VADs outlive the model.
+        streamSlots.load().forEach { it.release(bridges.get()) }
         val vad = vadHandle
         vadHandle = 0L
         if (vad != 0L) bridges.get().vadFree(vad)
@@ -835,8 +837,9 @@ public class WhisperEngine internal constructor(
         state.store(LoadState(state.load().config, ComputeBackend.CPU_ONLY, usesGpu = false, loaded = false))
         val bridge = bridges.get()
         // States first (they belong to the context). A stream whose state is released here re-creates it lazily on
-        // the next model (reinitialize) or ends with an error (close).
-        streamSlots.load().forEach { it.release(bridge) }
+        // the next model (reinitialize) or ends with an error (close). Its Silero VAD runs on the CPU, independent of the
+        // model: it stays, with its detection state, so a reload never needs the VAD model's file again (#467).
+        streamSlots.load().forEach { it.releaseState(bridge) }
         bridge.free(current)
     }
 
@@ -1079,7 +1082,7 @@ public class WhisperEngine internal constructor(
         slot: StreamSlot,
         block: (probabilities: (frames: FloatArray, samples: Int) -> FloatArray) -> T,
     ): T = executor.execute {
-        val _ = loadedHandle() // the stream's VAD lives and dies with the model (freeModel releases it)
+        val _ = loadedHandle() // fails like every other call on an engine without a model
         val bridge = bridges.get()
         val vad = slot.ensureVad(bridge)
         var failed = WhisperStatus.OK
@@ -1260,8 +1263,8 @@ internal class StreamSlot(
     val hasVad: Boolean get() = vadHandle.load() != 0L
 
     /**
-     * The stream's Silero VAD (#302), loaded from the engine's VAD model with one thread if there is none (stream start,
-     * or after reinitialize). Its LSTM state follows the stream's audio and is never reset between turns.
+     * The stream's Silero VAD (#302), loaded from the engine's VAD model with one thread if there is none (stream start).
+     * Its LSTM state follows the stream's audio: never reset between turns, and kept across reinitialize (#467).
      */
     fun ensureVad(bridge: NativeWhisperBridge): Long {
         vadHandle.load().let { if (it != 0L) return it }
@@ -1284,10 +1287,15 @@ internal class StreamSlot(
         return created.handle
     }
 
-    /** Frees the native state and the stream's VAD, if any. Idempotent. */
-    fun release(bridge: NativeWhisperBridge) {
+    /** Frees the native state, if any, and keeps the stream's VAD (reinitialize). Idempotent. */
+    fun releaseState(bridge: NativeWhisperBridge) {
         val h = stateHandle.exchange(0L)
         if (h != 0L) bridge.stateFree(h)
+    }
+
+    /** Frees the native state and the stream's VAD, if any. Idempotent. */
+    fun release(bridge: NativeWhisperBridge) {
+        releaseState(bridge)
         val vad = vadHandle.exchange(0L)
         if (vad != 0L) bridge.vadFree(vad)
     }

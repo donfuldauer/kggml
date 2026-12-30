@@ -28,15 +28,17 @@ internal expect fun appleSessionControl(): AudioSessionControl
 
 /**
  * An `AVAudioEngine` input-node tap at the hardware format, converted by an `AVAudioConverter` to the requested
- * format. [start] builds both for the current hardware format, so a restart after a configuration change (a route
- * change: speaker, headset, Bluetooth HFP) follows the new hardware format.
+ * format. [start] makes a new engine, tap and converter for the current hardware format, so a restart after a
+ * configuration change (a route change: speaker, headset, Bluetooth HFP) follows the new hardware format, and no
+ * capture ever starts an engine that a media services reset has orphaned.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class) // NSError out-parameters, ObjC blocks.
 internal class EngineAudioInput : AudioInput {
-    private val engine = AVAudioEngine()
+    private var engine: AVAudioEngine? = null
     private var configurationObserver: NSObjectProtocol? = null
 
     override fun start(format: CaptureFormat, tapMs: Int, listener: AudioInputListener) {
+        val engine = AVAudioEngine().also { this.engine = it }
         val input = engine.inputNode
         val hardware = input.outputFormatForBus(BUS)
         if (hardware.sampleRate <= 0.0 || hardware.channelCount == 0u) {
@@ -49,7 +51,7 @@ internal class EngineAudioInput : AudioInput {
             standardFormatWithSampleRate = format.sampleRate.toDouble(),
             channels = format.channels.toUInt(),
         )
-        val converter = AVAudioConverter(fromFormat = hardware, toFormat = target)
+        val converter = converterOf(hardware, target)
         val tapFrames = (hardware.sampleRate * tapMs / MILLIS_PER_SECOND).toUInt().coerceAtLeast(1u)
         input.installTapOnBus(BUS, tapFrames, null) { buffer, _ ->
             if (buffer != null) {
@@ -83,20 +85,39 @@ internal class EngineAudioInput : AudioInput {
     override fun stop() {
         configurationObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
         configurationObserver = null
-        engine.inputNode.removeTapOnBus(BUS)
-        engine.stop()
+        engine?.run {
+            inputNode.removeTapOnBus(BUS)
+            stop()
+        }
+        engine = null
     }
 
-    private companion object {
-        const val BUS = 0uL
-        const val MILLIS_PER_SECOND = 1_000
+    override fun abandon() {
+        configurationObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        configurationObserver = null
+        engine = null // orphaned: nothing may be called on it any more
+    }
+
+    internal companion object {
+        private const val BUS = 0uL
+        private const val MILLIS_PER_SECOND = 1_000
 
         // AVAudioConverterInputStatus raw values (NSInteger), written through a reinterpreted pointer.
-        const val INPUT_HAVE_DATA = 0L
-        const val INPUT_NO_DATA_NOW = 1L
+        private const val INPUT_HAVE_DATA = 0L
+        private const val INPUT_NO_DATA_NOW = 1L
 
         /** Extra output frames beyond the exact rate ratio, for the converter's rounding and filter latency. */
-        const val OUTPUT_SLACK_FRAMES = 64u
+        private const val OUTPUT_SLACK_FRAMES = 64u
+
+        /**
+         * The converter from the [hardware] format to [target]. By default `AVAudioConverter` keeps only the first
+         * channel of stereo input for mono output, losing a voice on the second one, so the two are mixed (#527). More
+         * channels (audio interfaces, whose channels have no speaker layout to mix by) keep the default.
+         */
+        fun converterOf(hardware: AVAudioFormat, target: AVAudioFormat): AVAudioConverter =
+            AVAudioConverter(fromFormat = hardware, toFormat = target).apply {
+                downmix = hardware.channelCount == 2u && target.channelCount == 1u
+            }
 
         /** Converts one tap [buffer] to [target] (deinterleaved float) and interleaves it. */
         fun convert(converter: AVAudioConverter, buffer: AVAudioPCMBuffer, target: AVAudioFormat): FloatArray {
@@ -128,7 +149,7 @@ internal class EngineAudioInput : AudioInput {
         }
 
         /** Copies a (standard, deinterleaved) float buffer into one interleaved array. */
-        fun AVAudioPCMBuffer.toInterleaved(): FloatArray {
+        private fun AVAudioPCMBuffer.toInterleaved(): FloatArray {
             val channels = format.channelCount.toInt()
             val frames = frameLength.toInt()
             val data = floatChannelData ?: return FloatArray(0)

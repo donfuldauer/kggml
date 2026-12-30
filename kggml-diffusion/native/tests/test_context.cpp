@@ -4,6 +4,8 @@
 // leaves no runtime reference or context behind.
 #include "fixtures.hpp"
 
+#include <kggml/non_ascii_copy.hpp>
+
 #include "gguf.h"
 
 #include <filesystem>
@@ -149,6 +151,11 @@ TEST(DiffusionContext, WellFormedGgufThatIsNotADiffusionModelIsModelLoadFailed) 
     // could not be detected.
     EXPECT_TRUE(contains(msg, "(stable-diffusion.cpp: ")) << msg;
     EXPECT_TRUE(contains(msg, "get sd version from file failed")) << msg;
+
+    // The same file under a path with non-ASCII characters is opened and parsed just as well (#524).
+    const NonAsciiCopy copy(path);
+    const std::string non_ascii = expect_create_fails(cpu_params(copy.path()), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_TRUE(contains(non_ascii, "get sd version from file failed")) << non_ascii;
 }
 
 TEST(DiffusionContext, RefusedWeightBufferIsOutOfMemoryInsteadOfAnAbort) {

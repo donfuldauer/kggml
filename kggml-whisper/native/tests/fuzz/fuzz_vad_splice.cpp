@@ -3,7 +3,8 @@
 // Random speech-region lists (sorted and non-overlapping like a detector's, or arbitrary), sample counts, overlaps and
 // timestamps go through splice() and the segment / token time maps. Invariants:
 //   - no crash or out-of-bounds access (ASan + UBSan), whatever the regions;
-//   - the spliced buffer holds every copied region at its mapped place, samples equal to the input's;
+//   - the spliced buffer holds exactly the input's samples of every copied region, at its mapped place, and zeros
+//     everywhere else (every input sample has its own value);
 //   - the time table is strictly increasing in spliced time;
 //   - for detector-like (sorted) regions: both maps are monotonic and stay within the times they map to; a negative
 //     token time (not computed) passes through.
@@ -11,6 +12,7 @@
 #include "vad_splice.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -36,7 +38,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         }
     }
     std::vector<float> pcm(static_cast<size_t>(n_samples));
-    for (int i = 0; i < n_samples; ++i) pcm[static_cast<size_t>(i)] = static_cast<float>(i % 9973) + 1.0f;
+    for (int i = 0; i < n_samples; ++i) pcm[static_cast<size_t>(i)] = static_cast<float>(i) + 1.0f;
 
     std::vector<float> out;
     vad::Mapping mapping;
@@ -51,16 +53,41 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     for (size_t i = 1; i < mapping.table.size(); ++i) {
         KGGML_FUZZ_CHECK(mapping.table[i - 1].processed < mapping.table[i].processed);
     }
-    for (const auto & s : mapping.segments) {
-        const int first = vad::cs_to_samples(s.vad_start);
-        const int src = std::min(vad::cs_to_samples(s.orig_start), n_samples - 1);
-        KGGML_FUZZ_CHECK(first >= 0);
-        if (static_cast<size_t>(first) < out.size() && src >= 0) {
-            // samples_to_cs / cs_to_samples round to 80 samples: compare within that tolerance.
-            const float v = out[static_cast<size_t>(first)];
-            KGGML_FUZZ_CHECK(v == 0.0f || (v >= 1.0f && v <= 9973.0f));
+    // Every region's samples are the input's at its exact offset, followed by a gap of zeros unless it is the last
+    // region, and nothing else is written (#467). The ranges are recomputed here, independent of splice()'s.
+    size_t offset = 0;
+    size_t copied = 0;
+    for (int i = 0; n_samples > 0 && i < n_regions; ++i) {
+        const auto & region = regions[static_cast<size_t>(i)];
+        const auto sample_at = [&](int64_t cs) { return std::clamp(vad::cs_to_samples(cs), 0, n_samples - 1); };
+        const int first = sample_at(region.start);
+        int end = sample_at(region.end);
+        if (i + 1 < n_regions) {
+            const int next_end = std::max(end, sample_at(regions[static_cast<size_t>(i) + 1].end));
+            end = std::min({end + overlap, n_samples - 1, next_end});
+        }
+        if (end <= first) continue;
+        KGGML_FUZZ_CHECK(copied < mapping.segments.size());
+        KGGML_FUZZ_CHECK(mapping.segments[copied].orig_start == region.start);
+        KGGML_FUZZ_CHECK(mapping.segments[copied].vad_start == vad::samples_to_cs(static_cast<int>(offset)));
+        ++copied;
+        const auto length = static_cast<size_t>(end - first);
+        KGGML_FUZZ_CHECK(offset + length <= out.size());
+        KGGML_FUZZ_CHECK(
+            std::equal(pcm.begin() + first, pcm.begin() + end, out.begin() + static_cast<std::ptrdiff_t>(offset)));
+        offset += length;
+        if (i + 1 < n_regions) {
+            const auto gap = static_cast<size_t>(vad::kGapSamples);
+            KGGML_FUZZ_CHECK(offset + gap <= out.size());
+            offset += gap;
+            KGGML_FUZZ_CHECK(std::all_of(out.begin() + static_cast<std::ptrdiff_t>(offset - gap),
+                                         out.begin() + static_cast<std::ptrdiff_t>(offset),
+                                         [](float v) { return v == 0.0f; }));
         }
     }
+    KGGML_FUZZ_CHECK(copied == mapping.segments.size());
+    KGGML_FUZZ_CHECK(
+        std::all_of(out.begin() + static_cast<std::ptrdiff_t>(offset), out.end(), [](float v) { return v == 0.0f; }));
 
     const int n_times = in.range(0, 32);
     std::vector<int64_t> times;

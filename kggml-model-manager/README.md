@@ -54,11 +54,9 @@ same request resumes from it. Failures are thrown from the flow:
   headers travel in clear text. Other schemes (`file:`, `ftp:`) are always refused.
 - Redirects (301, 302, 303, 307, 308) are followed, HTTP to HTTPS included, but a redirect from HTTPS to plain HTTP
   fails with `DownloadProtocolException` before the HTTP URL is contacted. `UrlConnectionHttpTransport` follows
-  redirects itself (at most 20); `NSURLSessionHttpTransport` checks each redirect in a task delegate on iOS 15 /
-  macOS 12 and later, and on older systems refuses a response that ended on plain HTTP.
+  redirects itself (at most 20); `NSURLSessionHttpTransport` checks each redirect in a delegate.
 - `headers` (for example `Authorization`) are sent only to the request's origin (scheme, host, port). When a
-  redirect leaves it, for example to a CDN, only the downloader's `Range` header goes along. On iOS 14 and macOS 11
-  and older, the system drops `Authorization` from every redirect, also within the origin.
+  redirect leaves it, for example to a CDN, only the downloader's `Range` header goes along.
 - A custom `HttpTransport` gets the request URL already checked, but enforces the redirect rules itself.
 
 ## Hugging Face Hub
@@ -143,7 +141,8 @@ reports every `UIApplicationDidReceiveMemoryWarningNotification` as `CRITICAL`.
   `com.sun.net.httpserver` server, including dropped connections, cancellation followed by resume, and servers
   without Range support, plus redirects: same-origin and cross-origin header handling, redirect loops, and an HTTPS
   server (self-signed certificate made with `keytool`) redirecting to plain HTTP, which is refused.
-- `appleTest` checks the headers `NSURLSessionHttpTransport` sends on each redirect, and the refusal of plain HTTP.
+- `appleTest` checks the headers `NSURLSessionHttpTransport` sends on each redirect, the refusal of plain HTTP, and,
+  against a local socket server, that a body is streamed with bounded memory; and read errors of the POSIX file system.
 
 ## Manual verification
 
