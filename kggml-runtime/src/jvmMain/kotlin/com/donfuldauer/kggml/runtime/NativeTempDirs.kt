@@ -23,6 +23,11 @@ import java.nio.file.attribute.UserPrincipal
 internal object NativeTempDirs {
     private const val IN_USE_PREFIX: String = ".in-use-"
     private const val CREATE_ATTEMPTS = 3
+
+    // Bits of a POSIX file mode: write permission of the group and of others (0022), and the sticky bit (01000).
+    private const val WRITABLE_BY_OTHERS = 0x12
+    private const val STICKY = 0x200
+    private const val ROOT_UID = 0
     private val DIRECTORY_NAME = Regex("""kggml-(addon|(.+-)?native)-\d+""")
 
     /** Locks held until the process ends, by their channels. */
@@ -91,9 +96,11 @@ internal object NativeTempDirs {
     /**
      * Deletes the directories of [owner], this process's user, in [parent] whose process has ended. Best effort: never
      * throws. A directory of another user is left alone: that user could replace it by a link to one of [owner]'s
-     * directories while it is emptied. Nobody else can do that to [owner]'s own (a shared temporary directory is sticky).
+     * directories while it is emptied. For the same reason nothing is swept in a [parent] where others can replace
+     * [owner]'s own directories.
      */
     fun sweep(parent: Path, owner: UserPrincipal) {
+        if (!keepsEntriesOf(parent, owner)) return
         try {
             Files.newDirectoryStream(parent) { DIRECTORY_NAME.matches(it.fileName.toString()) }.use { dirs ->
                 for (dir in dirs) {
@@ -104,6 +111,24 @@ internal object NativeTempDirs {
             // Not readable: nothing is swept.
         } catch (_: java.nio.file.DirectoryIteratorException) {
             // The same, while iterating.
+        }
+    }
+
+    /**
+     * Whether only [owner] (and root) can rename or replace [owner]'s directories in [parent]: it belongs to one of
+     * them, and is sticky if others can write to it. Windows has no such mode, and its temporary directory is per user.
+     */
+    private fun keepsEntriesOf(parent: Path, owner: UserPrincipal): Boolean {
+        if (isWindows) return true
+        return try {
+            val attributes = Files.readAttributes(parent, "unix:mode,uid")
+            val mode = attributes["mode"] as Int
+            val trustedOwner = attributes["uid"] == ROOT_UID || Files.getOwner(parent) == owner
+            trustedOwner && (mode and WRITABLE_BY_OTHERS == 0 || mode and STICKY != 0)
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
         }
     }
 

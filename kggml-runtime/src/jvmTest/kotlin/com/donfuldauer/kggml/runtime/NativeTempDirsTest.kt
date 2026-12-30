@@ -83,6 +83,18 @@ class NativeTempDirsTest {
     }
 
     @Test
+    fun aSharedParentIsSweptOnlyWhenSticky() {
+        if ("unix" !in parent.toPath().fileSystem.supportedFileAttributeViews()) return // Windows
+        val dir = leftover("kggml-native-1")
+        Files.setAttribute(parent.toPath(), "unix:mode", 0x1FF) // 0777: others could replace the directory
+        sweep()
+        assertTrue(File(dir, "ggml-base.dll").isFile)
+        Files.setAttribute(parent.toPath(), "unix:mode", 0x3FF) // 01777, as /tmp
+        sweep()
+        assertFalse(dir.exists())
+    }
+
+    @Test
     fun aLinkToADirectoryIsNotFollowed() {
         val target = Files.createTempDirectory("kggml-temp-dirs-target").toFile()
         try {
