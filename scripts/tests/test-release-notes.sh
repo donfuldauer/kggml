@@ -341,6 +341,37 @@ expect_no_grep "  and no bump marks" "bumped" "${WORK}/notes1"
 expect_no_grep "  no Security section without a Security entry" "## Security" "${WORK}/notes1"
 expect_rc "1.0.0 --require-previous fails without the tag" 2 tool render 1.0.0 --require-previous
 expect_rc "render of a version CHANGELOG.md lacks fails" 2 tool render 9.9.9
+
+notes_length() { python3 -I -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1"; }
+tool render 1.0.0 >"${WORK}/full" 2>/dev/null
+full="$(notes_length "${WORK}/full")"
+expect_rc "--max-chars at the notes' length" 0 tool render 1.0.0 --max-chars "${full}" --out "${WORK}/cut"
+if cmp -s "${WORK}/full" "${WORK}/cut"; then ok "  leaves them alone"; else ko "  leaves them alone"; fi
+expect_rc "--max-chars below it" 0 tool render 1.0.0 --max-chars "$((full - 1))" --out "${WORK}/cut"
+expect_grep "  says that they are cut" "Preview cut here" "${WORK}/cut"
+if (($(notes_length "${WORK}/cut") < full)); then ok "  keeps within the limit"; else ko "  keeps within the limit"; fi
+cat >"${WORK}/shorten.py" <<'EOF'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import release_notes
+
+for opener, closer in (("```kotlin", "```"), ("~~~kotlin", "~~~"), ("````md", "````"), ("  ```kotlin", "  ```")):
+    inner = "```" if closer == "````" else "code"
+    notes = "\n".join(["## Title", "", opener, *[inner] * 60, closer, "", *["- entry"] * 60, ""])
+    inside = 0
+    for limit in range(200, len(notes)):
+        short = release_notes.shorten(notes, "1.0.0", limit)
+        kept, notice, _ = short.partition("\n\n**Preview cut here")
+        lines = kept.split("\n")
+        assert notice and len(short) <= limit, (opener, limit)
+        assert lines.count(closer) == 1, (opener, limit)
+        inside += lines[-1] == closer
+    assert inside > 50, (opener, inside)
+EOF
+expect_rc "  and closes the code block it cuts, whatever its fence" 0 python3 -I "${WORK}/shorten.py" "${REPO_ROOT}/scripts/ci"
+expect_rc "--max-chars with no room for any notes fails" 2 tool render 1.0.0 --max-chars 10
+
 sed -i 's/com.donfuldauer:kggml-whisper//' "${repo}/scripts/ci/release-notes-template.md"
 expect_rc "a template missing a published artifact fails" 2 tool render 0.2.0
 expect_grep "  and names it" "kggml-whisper" "${WORK}/out"

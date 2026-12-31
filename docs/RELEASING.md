@@ -238,7 +238,7 @@ Three workflows turn a release into one decision: merging the release pull reque
    version in `samples/*/gradle/libs.versions.toml`, [`release_versions.py`](../scripts/ci/release_versions.py)
    `set-sample-version`), and folds the pending `changelog.d/` fragments into the new `## 0.2.0` section of
    `CHANGELOG.md` ([Release notes](#release-notes)), and nothing else. Its description previews the GitHub release
-   notes. Its CI builds the samples against its own commit (`-Pkggml.sdk=checkout`,
+   notes (cut, with a line saying so, when they are too long for a pull request description). Its CI builds the samples against its own commit (`-Pkggml.sdk=checkout`,
    [the samples' Kggml version](#the-samples-kggml-version)).
 2. **Decide:** review the pull request, including the release notes preview, and polish the `CHANGELOG.md` section
    in it if needed (a summary paragraph under the heading, order and wording of the entries). Merge it once CI passes: on a `prepare-release/v*` branch `ci.yml` runs the full matrix (every platform, the release dry run, sample packaging, cross-compiles, the iOS device slice, sanitizers; [CI tiers](CI_WORKFLOWS.md#ci-tiers)), which ordinary pull requests leave to the nightly run. **Merging
