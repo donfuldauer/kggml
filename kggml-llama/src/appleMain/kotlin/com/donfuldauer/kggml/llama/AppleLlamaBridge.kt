@@ -111,7 +111,9 @@ import platform.posix.size_tVar
  * methods are the multimodal add-on's ([LlamaMultimodalBridge], #450). Chat-template text is small and is copied into `memScoped` native
  * memory (`allocArrayOf`), passed with its exact length. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The
- * library is linked dynamically (`KggmlLlama.framework`), so there is nothing to load at runtime.
+ * library is linked statically through the klibs (#285): the prelinked `libkggml_llama.a` is embedded in this module's
+ * cinterop klib and its ggml resolves against `:kggml-runtime`'s `libkggml_runtime.a` at the app's final link, so there
+ * is nothing to load at runtime.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object AppleLlamaBridge : NativeLlamaBridge {
