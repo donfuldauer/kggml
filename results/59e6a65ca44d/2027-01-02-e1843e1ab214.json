@@ -1,0 +1,826 @@
+{
+  "schemaVersion": 1,
+  "kggmlVersion": "0.8.0-SNAPSHOT",
+  "commit": "e1843e1ab214cfbc2150fce85bb018fef76393df",
+  "timestamp": "2027-01-02T16:08:31Z",
+  "trigger": "schedule",
+  "host": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpuModel": "Apple M1 (Virtual)",
+    "logicalCores": 3,
+    "memoryMb": 7168,
+    "runner": "macos-latest",
+    "fingerprint": "59e6a65ca44d"
+  },
+  "runtime": {
+    "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+    "whisperCommit": "197887742188b0ca0368e350b6815e57a80e1375",
+    "llamaCommit": "7b74cb92d67384373e87512f4ffd2dbef756b944",
+    "diffusionCommit": "3b4d26f3d92c8db0199d7326f66260f4c18f4b41",
+    "transcribeCommit": "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+    "cpuBackendVariant": null
+  },
+  "scenarios": [
+    {
+      "id": "noop",
+      "model": null,
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "peakRssMb": {
+          "median": 73.5,
+          "min": 73.5,
+          "max": 73.5,
+          "cv": 0.0,
+          "samples": [
+            73.5
+          ]
+        }
+      },
+      "details": {
+        "ggmlVersion": "1.1.1",
+        "peakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "whisper-tiny-en-q8",
+      "model": "whisper-tiny-en-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": true
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 125.215834,
+          "min": 105.272,
+          "max": 335.089375,
+          "cv": 0.5514,
+          "samples": [
+            335.089375,
+            125.215834,
+            105.272
+          ]
+        },
+        "transcribeMs": {
+          "median": 273.025459,
+          "min": 234.426041,
+          "max": 297.024917,
+          "cv": 0.0766,
+          "samples": [
+            270.778541,
+            283.192416,
+            297.024917,
+            273.025459,
+            234.426041
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.024820496272727272,
+          "min": 0.021311458272727273,
+          "max": 0.027002265181818183,
+          "cv": 0.0766,
+          "samples": [
+            0.024616231000000002,
+            0.02574476509090909,
+            0.027002265181818183,
+            0.024820496272727272,
+            0.021311458272727273
+          ]
+        },
+        "peakRssMb": {
+          "median": 123.6,
+          "min": 123.6,
+          "max": 123.6,
+          "cv": 0.0,
+          "samples": [
+            123.6
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "transcriptChars": 105,
+        "peakRssRawMb": 197.1,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "whisper-tiny-en-q8-stream",
+      "model": "whisper-tiny-en-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": true
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 204.931917,
+          "min": 126.429875,
+          "max": 208.662292,
+          "cv": 0.2106,
+          "samples": [
+            204.931917,
+            208.662292,
+            126.429875
+          ]
+        },
+        "streamMs": {
+          "median": 629.978584,
+          "min": 600.532417,
+          "max": 800.408375,
+          "cv": 0.1242,
+          "samples": [
+            800.408375,
+            600.532417,
+            783.259208,
+            629.978584,
+            626.348541
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.05727078036363636,
+          "min": 0.05459385609090909,
+          "max": 0.07276439772727272,
+          "cv": 0.1242,
+          "samples": [
+            0.07276439772727272,
+            0.05459385609090909,
+            0.07120538254545454,
+            0.05727078036363636,
+            0.05694077645454545
+          ]
+        },
+        "peakRssMb": {
+          "median": 245.3,
+          "min": 245.3,
+          "max": 245.3,
+          "cv": 0.0,
+          "samples": [
+            245.3
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "encoderWindow": "full",
+        "segments": 3,
+        "transcriptChars": 111,
+        "wordErrorRate": 0.09090909090909091,
+        "peakRssRawMb": 318.8,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "whisper-tiny-en-q8-stream-fit-audio",
+      "model": "whisper-tiny-en-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": true
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 176.297334,
+          "min": 171.954958,
+          "max": 320.426458,
+          "cv": 0.3095,
+          "samples": [
+            320.426458,
+            171.954958,
+            176.297334
+          ]
+        },
+        "streamMs": {
+          "median": 818.21675,
+          "min": 657.303791,
+          "max": 1129.673583,
+          "cv": 0.1916,
+          "samples": [
+            807.558125,
+            1038.310292,
+            1129.673583,
+            657.303791,
+            818.21675
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.07438334090909092,
+          "min": 0.0597548900909091,
+          "max": 0.10269759845454546,
+          "cv": 0.1916,
+          "samples": [
+            0.073414375,
+            0.09439184472727272,
+            0.10269759845454546,
+            0.0597548900909091,
+            0.07438334090909092
+          ]
+        },
+        "peakRssMb": {
+          "median": 384.3,
+          "min": 384.3,
+          "max": 384.3,
+          "cv": 0.0,
+          "samples": [
+            384.3
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "encoderWindow": "fit-audio",
+        "segments": 3,
+        "transcriptChars": 1098,
+        "wordErrorRate": 8.136363636363637,
+        "peakRssRawMb": 457.8,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "moonshine-streaming-tiny-q8",
+      "model": "moonshine-streaming-tiny-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 56.587875,
+          "min": 45.275625,
+          "max": 103.308959,
+          "cv": 0.3673,
+          "samples": [
+            103.308959,
+            45.275625,
+            56.587875
+          ]
+        },
+        "transcribeMs": {
+          "median": 193.440667,
+          "min": 175.216917,
+          "max": 420.492875,
+          "cv": 0.3792,
+          "samples": [
+            193.440667,
+            247.957292,
+            420.492875,
+            179.748209,
+            175.216917
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.01758551518181818,
+          "min": 0.015928810636363637,
+          "max": 0.038226625,
+          "cv": 0.3792,
+          "samples": [
+            0.01758551518181818,
+            0.022541572,
+            0.038226625,
+            0.016340746272727275,
+            0.015928810636363637
+          ]
+        },
+        "peakRssMb": {
+          "median": 188.7,
+          "min": 188.7,
+          "max": 188.7,
+          "cv": 0.0,
+          "samples": [
+            188.7
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "family": "moonshine_streaming",
+        "segments": 1,
+        "transcriptChars": 108,
+        "wordErrorRate": 0.0,
+        "peakRssRawMb": 262.2,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "moonshine-streaming-tiny-q8-stream",
+      "model": "moonshine-streaming-tiny-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 53.9145,
+          "min": 48.919166,
+          "max": 85.563875,
+          "cv": 0.2584,
+          "samples": [
+            85.563875,
+            48.919166,
+            53.9145
+          ]
+        },
+        "streamMs": {
+          "median": 4907.090083,
+          "min": 3531.183625,
+          "max": 9155.946792,
+          "cv": 0.3708,
+          "samples": [
+            4907.090083,
+            3531.183625,
+            9155.946792,
+            3960.471292,
+            5359.2715
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.4460990984545455,
+          "min": 0.3210166931818182,
+          "max": 0.8323587992727274,
+          "cv": 0.3708,
+          "samples": [
+            0.4460990984545455,
+            0.3210166931818182,
+            0.8323587992727274,
+            0.36004284472727277,
+            0.4872065
+          ]
+        },
+        "peakRssMb": {
+          "median": 172.9,
+          "min": 172.9,
+          "max": 172.9,
+          "cv": 0.0,
+          "samples": [
+            172.9
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "family": "moonshine_streaming",
+        "segments": 15,
+        "transcriptChars": 107,
+        "wordErrorRate": 0.0,
+        "peakRssRawMb": 246.4,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "llama-qwen05-q4km",
+      "model": "llama-qwen05-q4km",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 1126.46975,
+          "min": 1119.615,
+          "max": 1920.877208,
+          "cv": 0.2708,
+          "samples": [
+            1920.877208,
+            1126.46975,
+            1119.615
+          ]
+        },
+        "timeToFirstTokenMs": {
+          "median": 990.687,
+          "min": 952.46,
+          "max": 1191.214125,
+          "cv": 0.093,
+          "samples": [
+            1159.265584,
+            1191.214125,
+            952.46,
+            989.649667,
+            990.687
+          ]
+        },
+        "prefillTokensPerSecond": {
+          "median": 531.9540884255067,
+          "min": 442.40576814852665,
+          "max": 553.3040757617117,
+          "cv": 0.09,
+          "samples": [
+            454.5981587597964,
+            442.40576814852665,
+            553.3040757617117,
+            532.5116731434216,
+            531.9540884255067
+          ]
+        },
+        "decodeTokensPerSecond": {
+          "median": 55.592342511485505,
+          "min": 41.16935724219442,
+          "max": 69.39660180938766,
+          "cv": 0.1619,
+          "samples": [
+            41.16935724219442,
+            55.592342511485505,
+            59.17856310138539,
+            54.728388206373985,
+            69.39660180938766
+          ]
+        },
+        "peakRssMb": {
+          "median": 822.2,
+          "min": 822.2,
+          "max": 822.2,
+          "cv": 0.0,
+          "samples": [
+            822.2
+          ]
+        }
+      },
+      "details": {
+        "promptTokens": 527,
+        "generatedTokens": 128,
+        "peakRssRawMb": 895.7,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "llama-qwen05-q4km-embeddings",
+      "model": "llama-qwen05-q4km",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 1021.45325,
+          "min": 953.841333,
+          "max": 1450.468542,
+          "cv": 0.1926,
+          "samples": [
+            1450.468542,
+            1021.45325,
+            953.841333
+          ]
+        },
+        "singleTextsPerSecond": {
+          "median": 7.25639344771908,
+          "min": 2.7155559134669565,
+          "max": 7.693029607315615,
+          "cv": 0.2912,
+          "samples": [
+            7.359758719510079,
+            7.693029607315615,
+            6.512673208823019,
+            7.25639344771908,
+            2.7155559134669565
+          ]
+        },
+        "batchedTextsPerSecond": {
+          "median": 18.76714746933356,
+          "min": 16.216479525823978,
+          "max": 24.089103322793026,
+          "cv": 0.1476,
+          "samples": [
+            24.089103322793026,
+            22.4838559871476,
+            16.216479525823978,
+            18.76714746933356,
+            17.897583455697575
+          ]
+        },
+        "batchedSpeedup": {
+          "median": 2.922626992851657,
+          "min": 2.4899882131126687,
+          "max": 6.590762269684843,
+          "cv": 0.4294,
+          "samples": [
+            3.273083295371479,
+            2.922626992851657,
+            2.4899882131126687,
+            2.586291331161582,
+            6.590762269684843
+          ]
+        },
+        "peakRssMb": {
+          "median": 810.4,
+          "min": 810.4,
+          "max": 810.4,
+          "cv": 0.0,
+          "samples": [
+            810.4
+          ]
+        }
+      },
+      "details": {
+        "texts": 32,
+        "tokens": 585,
+        "embeddingContextLength": 512,
+        "embeddingMaxSequences": 64,
+        "minCosineSimilarity": 0.9970089804812743,
+        "peakRssRawMb": 883.9,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "llama-qwen05-q4km-parallel",
+      "model": "llama-qwen05-q4km",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 1239.877125,
+          "min": 1124.471667,
+          "max": 1896.462458,
+          "cv": 0.2394,
+          "samples": [
+            1896.462458,
+            1239.877125,
+            1124.471667
+          ]
+        },
+        "sequentialTokensPerSecond": {
+          "median": 50.5954788937427,
+          "min": 43.10334908851832,
+          "max": 64.52915927138766,
+          "cv": 0.1443,
+          "samples": [
+            64.52915927138766,
+            52.76830570658307,
+            43.10334908851832,
+            50.5954788937427,
+            45.82582317382188
+          ]
+        },
+        "batchedTokensPerSecond": {
+          "median": 75.26125632470976,
+          "min": 27.091982213849107,
+          "max": 92.32431512308345,
+          "cv": 0.3344,
+          "samples": [
+            89.71984889565293,
+            67.12639800815755,
+            75.26125632470976,
+            27.091982213849107,
+            92.32431512308345
+          ]
+        },
+        "batchedSpeedup": {
+          "median": 1.3903768452696217,
+          "min": 0.53546251179371,
+          "max": 2.014678814887584,
+          "cv": 0.3609,
+          "samples": [
+            1.3903768452696217,
+            1.272096898115553,
+            1.7460651646847907,
+            0.53546251179371,
+            2.014678814887584
+          ]
+        },
+        "peakRssMb": {
+          "median": 810.4,
+          "min": 810.4,
+          "max": 810.4,
+          "cv": 0.0,
+          "samples": [
+            810.4
+          ]
+        }
+      },
+      "details": {
+        "sequences": 4,
+        "promptTokens": 70,
+        "generatedTokens": 256,
+        "equalTexts": 4,
+        "peakRssRawMb": 883.9,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "llama-qwen05-q4km-shared",
+      "model": "llama-qwen05-q4km",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 1295.196875,
+          "min": 1186.337334,
+          "max": 1365.843333,
+          "cv": 0.0576,
+          "samples": [
+            1295.196875,
+            1186.337334,
+            1365.843333
+          ]
+        },
+        "aloneTokensPerSecond": {
+          "median": 60.39236399893228,
+          "min": 54.16120046161456,
+          "max": 63.222263423710295,
+          "cv": 0.055,
+          "samples": [
+            63.222263423710295,
+            60.39236399893228,
+            63.15861669800337,
+            54.16120046161456,
+            59.619008915487136
+          ]
+        },
+        "concurrentTokensPerSecond": {
+          "median": 78.22892166015217,
+          "min": 68.40099328513087,
+          "max": 81.47669832070876,
+          "cv": 0.0577,
+          "samples": [
+            68.40099328513087,
+            78.57853073319325,
+            81.47669832070876,
+            78.22892166015217,
+            77.76338334687662
+          ]
+        },
+        "peakRssMb": {
+          "median": 821.1,
+          "min": 821.1,
+          "max": 821.1,
+          "cv": 0.0,
+          "samples": [
+            821.1
+          ]
+        }
+      },
+      "details": {
+        "engines": 4,
+        "threadsPerEngine": 1,
+        "weightsMb": 462.96337890625,
+        "peakRssRawMb": 894.6,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "diffusion-sdxs-512",
+      "model": "diffusion-sdxs-512",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": false
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 352.098833,
+          "min": 309.486834,
+          "max": 623.451875,
+          "cv": 0.3246,
+          "samples": [
+            623.451875,
+            352.098833,
+            309.486834
+          ]
+        },
+        "generateMs": {
+          "median": 9684.07375,
+          "min": 9432.839292,
+          "max": 12927.435041,
+          "cv": 0.128,
+          "samples": [
+            12927.435041,
+            9786.677041,
+            9684.07375,
+            9669.270375,
+            9432.839292
+          ]
+        },
+        "peakRssMb": {
+          "median": 1413.5,
+          "min": 1413.5,
+          "max": 1413.5,
+          "cv": 0.0,
+          "samples": [
+            1413.5
+          ]
+        }
+      },
+      "details": {
+        "width": 512,
+        "height": 512,
+        "peakRssRawMb": 1487.0,
+        "noopPeakRssRawMb": 73.5
+      }
+    },
+    {
+      "id": "speech-kokoro-82m-f32",
+      "model": "speech-kokoro-82m-f32",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 3,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 571.651125,
+          "min": 512.082583,
+          "max": 896.700209,
+          "cv": 0.256,
+          "samples": [
+            896.700209,
+            571.651125,
+            512.082583
+          ]
+        },
+        "firstAudioMs": {
+          "median": 5161.590292,
+          "min": 4783.602209,
+          "max": 7404.612458,
+          "cv": 0.1724,
+          "samples": [
+            5925.162334,
+            7404.612458,
+            4783.602209,
+            4892.058417,
+            5161.590292
+          ]
+        },
+        "synthesizeMs": {
+          "median": 8441.523333,
+          "min": 8073.244709,
+          "max": 11328.543541,
+          "cv": 0.1329,
+          "samples": [
+            9482.698834,
+            11328.543541,
+            8243.331209,
+            8073.244709,
+            8441.523333
+          ]
+        },
+        "realTimeFactor": {
+          "median": 1.2505960493333332,
+          "min": 1.1960362531851851,
+          "max": 1.6783027468148146,
+          "cv": 0.1329,
+          "samples": [
+            1.4048442717037037,
+            1.6783027468148146,
+            1.2212342531851852,
+            1.1960362531851851,
+            1.2505960493333332
+          ]
+        },
+        "peakRssMb": {
+          "median": 589.2,
+          "min": 589.2,
+          "max": 589.2,
+          "cv": 0.0,
+          "samples": [
+            589.2
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 6750.0,
+        "chunks": 2,
+        "textChars": 94,
+        "voice": "af_heart",
+        "peakRssRawMb": 662.7,
+        "noopPeakRssRawMb": 73.5
+      }
+    }
+  ]
+}
